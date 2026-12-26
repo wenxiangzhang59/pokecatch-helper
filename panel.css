@@ -32,7 +32,7 @@ section>.fold:first-of-type{margin-top:16px}
 .row input[type=number]{width:74px;flex:none}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two>button{padding:9px}.two label{font-size:13px;color:var(--mute)}
 .check{display:block;margin:6px 0;font-size:13px}
-.set{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0;font-size:13px}.set input[type=number]{width:74px}
+.set{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0;font-size:13px}.set input[type=number]{width:62px;padding:4px 8px}
 .bar2{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:10px;border-top:1px solid var(--line)}.bar2 button{padding:4px 14px;font-size:13px}
 .bar2+#boxPreview+.fold{margin-top:4px;border-top:0}
 .tools{display:flex;align-items:center;gap:12px;margin:10px 0 4px;font-size:13px}.tools select{width:auto;flex:1;padding:5px 8px}.tools label{white-space:nowrap}
@@ -77,3 +77,5 @@ footer{text-align:center;color:var(--mute);font-size:12px;padding:0 0 16px}
 #toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 .canlist{border:2px solid var(--good)}
+.have-yes{color:var(--good);border-color:currentColor}.have-lock{color:var(--mid);border-color:currentColor}.have-no{color:var(--mute);border-style:dashed}
+.main small.tag,.main .tag{white-space:nowrap}.num+.num{margin-left:2px}

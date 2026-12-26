@@ -255,6 +255,27 @@ function stageAt(p, cap) {
   const next = p.next.filter(q => q.minLv <= cap && !q.trade).map(q => stageAt(q, cap));
   return [p, ...next].reduce((a, b) => b.bst > a.bst ? b : a);
 }
+// ---------- 长期培养价值 ----------
+// 从 p 一路进化到 f 的路线，按等级取当时能用的形态（交易进化也算）
+function pathTo(p, f) { const r = []; for (let x = f; x; x = byId.get(x.from)) { r.unshift(x); if (x === p) break; } return r; }
+const onPath = (path, lv) => path.filter((x, i) => !i || x.minLv <= lv).pop();
+// 沿最好的进化路线，对一组守关战的加权平均实力分
+function lineAvg(p, leaders) {
+  let best = null;
+  for (const f of finals(p)) {
+    const path = pathTo(p, f);
+    let sum = 0, w = 0; // 越往后的仗越重要：按对手等级加权
+    for (const l of leaders) {
+      const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), lv = Math.max(...foes.map(x => x.lv));
+      sum += lv * memberScore({ p: onPath(path, lv), lv }, foes).score; w += lv;
+    }
+    const avg = sum / w;
+    if (!best || avg > best.avg) best = { avg, final: f, trade: path.slice(1).some(x => x.trade) };
+  }
+  return best;
+}
+const longWord = n => n >= 80 ? "值得长期养" : n >= 50 ? "够用" : "过渡用";
+
 // 游戏里的倒计时文字 → 毫秒
 function parseLeft(t) {
   const c = t.match(/(\d+(?::\d+)+)/);

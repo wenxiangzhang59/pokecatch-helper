@@ -38,6 +38,7 @@
   <div id="teamOut" aria-live="polite"></div>
   <div class="bar2"><span>我的盒子 <b id="boxCount"></b></span><button id="readBox">读取</button></div>
   <div id="boxPreview"></div>
+  <details class="fold" id="longBox"><summary>盒子里最值得长期养的</summary><div id="longList"></div></details>
   <details class="fold"><summary>查看和手动添加</summary>
     <p class="hint">读取前先在游戏里打开“队伍/电脑”。列表长就滚一屏读一次，会累加。被地区锁住的自动跳过。</p>
     <form id="addBox" class="row">
@@ -59,7 +60,7 @@
     <select id="tSort" aria-label="排序方式">
       <option value="rec">按推荐程度</option>
       <option value="vs">按打当前对手</option>
-      <option value="top">按最终潜力</option>
+      <option value="long">按长期培养</option>
       <option value="page">按页面顺序</option>
     </select>
     <label><input type="checkbox" id="tSil"> 只看剪影</label>
@@ -96,16 +97,10 @@
 <section id="berry" hidden>
   <button id="readBerry" class="primary wide">读取剩余时间</button>
   <div id="berries"></div>
-  <details class="fold"><summary>提醒设置</summary>
-    <div class="set"><label for="ahead">提前几分钟提醒</label><input id="ahead" type="number" min="0" max="60"></div>
-    <div class="set"><label for="dur">每个果子持续几分钟</label><input id="dur" type="number" min="5" max="600"></div>
-    <form id="addBerry" class="row">
-      <input name="n" placeholder="加一种果子" aria-label="果子名字" maxlength="12">
-      <button>添加</button>
-    </form>
-  </details>
+  <div class="set"><label><input type="checkbox" id="notify"> 到期弹通知</label>
+    <label id="aheadWrap">提前 <input id="ahead" type="number" min="0" max="60"> 分钟</label></div>
   <details class="fold"><summary>说明</summary>
-    <p class="hint">读取前先回到冒险主界面，之后又吃了新的再读一次。经验果子是凰梨果，金币果子是兰萨果，各 +25%。</p>
+    <p class="hint">读取前先回到冒险主界面，之后又吃了新的再读一次。打开背包再读，会更新剩余数量。经验果子是凰梨果，金币果子是兰萨果，各 +25%。</p>
     <p class="hint">自动吃果子会被游戏规则算作弊，所以这里只提醒。</p>
     <p class="hint">浏览器在运行才会弹通知。没弹的话，检查系统里 Edge 的通知权限。</p>
   </details>
@@ -114,6 +109,7 @@
 <footer id="ver"></footer>
 <div id="toast" role="status"></div>
 <script src="data.js"></script>
+<script src="long.js"></script>
 <script src="logic.js"></script>
 <script src="panel.js"></script>
 </body>

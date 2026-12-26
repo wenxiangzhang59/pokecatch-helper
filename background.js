@@ -9,7 +9,8 @@ chrome.action.onClicked.addListener((tab) => {
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (!a.name.startsWith("berry:")) return;
   const id = a.name.slice(6);
-  const { berries = [] } = await chrome.storage.local.get("berries");
+  const { berries = [], notify = true } = await chrome.storage.local.get(["berries", "notify"]);
+  if (!notify) return;
   const b = berries.find((x) => x.id === id);
   if (!b || !b.end) return;
   const left = Math.round((b.end - Date.now()) / 60000);
@@ -17,7 +18,7 @@ chrome.alarms.onAlarm.addListener(async (a) => {
     type: "basic",
     iconUrl: "icon.png",
     title: left > 0 ? `${b.name}还剩约 ${left} 分钟` : `${b.name}到时间了`,
-    message: "记得回游戏里自己吃一个，再到小参谋里点一下“刚吃了”。",
+    message: "记得回游戏里自己吃一个，再到小参谋点“读取剩余时间”。",
     priority: 2
   });
 });
