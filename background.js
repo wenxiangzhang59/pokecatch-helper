@@ -7,14 +7,16 @@ chrome.action.onClicked.addListener((tab) => {
 
 // 果子到期、挂机到点：只弹通知，不碰游戏
 chrome.alarms.onAlarm.addListener(async (a) => {
-  if (a.name === "afk") {
+  if (a.name === "afk" || a.name === "afk2") { // afk2：中途没换伙伴时的时间
     const { afk, afkMute, notify = true } = await chrome.storage.local.get(["afk", "afkMute", "notify"]);
     if (!notify || afkMute || !afk) return;
+    const late = a.name === "afk2", stay = afk.stay, rate = late ? stay?.rate : afk.rate, at = stay && new Date(stay.at);
+    if (late && !stay) return;
     chrome.notifications.create("afk", {
       type: "basic",
       iconUrl: "icon.png",
-      title: afk.rate >= 70 ? `可以回来打${afk.boss}了` : "挂机到点了，回来看看",
-      message: `估计通关率约 ${afk.rate}%。` + (afk.rate >= 70 ? "让游戏停在冒险画面并且看得见，会自己打馆主。" : "先回来收经验，再到小参谋看看怎么变强。"),
+      title: rate >= 70 ? `${!late && stay ? "换过伙伴的话，" : ""}可以回来打${afk.boss}了` : "挂机到点了，回来看看",
+      message: `估计通关率约 ${rate}%。` + (!late && stay ? `中途没换伙伴就只有约 ${stay.then}%，${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")} 再叫你一次。` : late ? "这是按没换伙伴算的。" : "") + (rate >= 70 ? "让游戏停在冒险画面并且看得见，会自己打馆主。" : "先回来收经验，再到小参谋看看怎么变强。"),
       priority: 2,
       requireInteraction: true
     });
