@@ -1,6 +1,6 @@
 // 生成 long.js：每只宝可梦的长期培养分。改了 data.js 或评分公式后运行 node tools/build-long.js
 const fs = require("fs"), path = require("path"), dir = path.join(__dirname, "..");
-const src = ["data.js", "logic.js"].map(f => fs.readFileSync(path.join(dir, f), "utf8")).join("\n").replace(/if \(typeof module[\s\S]*$/, "");
+const src = ["data.js", "game.js", "logic.js"].map(f => fs.readFileSync(path.join(dir, f), "utf8")).join("\n").replace(/if \(typeof module[\s\S]*$/, "");
 const out = new Function(src + `
   const regions = [...new Set(LEADERS.map(l => l[0]))], groups = [LEADERS, ...regions.map(r => LEADERS.filter(l => l[0] === r))];
   const base = DEX.filter(p => !p.next.length && !p.legend);           // 和所有非传说的最终形态比

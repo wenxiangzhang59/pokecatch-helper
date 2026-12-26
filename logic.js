@@ -3,6 +3,9 @@ const TYPES = ["一般","格斗","飞行","毒","地面","岩石","虫","幽灵"
 const DEX = DEX_RAW.map(([id,name,tw,en,types,stats,from,family,legend,rate,minLv,trade,gen]) =>
   ({id,name,tw,en,types,stats,from,family,legend:!!legend,rate,minLv,trade:!!trade,gen,bst:stats.reduce((a,b)=>a+b,0)}));
 const byId = new Map(DEX.map(p => [p.id, p]));
+// 进化条件以游戏自己的表为准：到级自动进化，或者要用道具
+for (const [a, b, lv] of LEVEL_EVO) { const q = byId.get(b); q.from = a; q.minLv = lv; q.trade = false; }
+for (const k in ITEM_EVO) { const [a, b] = k.split(">").map(Number), q = byId.get(b); q.from = a; q.item = ITEM_EVO[k]; q.trade = q.item === "link-cable"; q.minLv = byId.get(a).minLv; }
 DEX.forEach(p => p.next = DEX.filter(q => q.from === p.id));
 
 const eff = (atk, defTypes) => defTypes.reduce((m, t) => m * EFF[atk][t], 1);
@@ -212,13 +215,13 @@ function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS } = {}) {
 // 打通一个地区：从几套候选出发，把剩下的每一场都模拟一遍，逐个换人直到没有提升
 function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, current = [] } = {}) {
   const fights = leaders.map(l => { const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })); return { foes, cap: Math.max(...foes.map(f => f.lv)) }; });
-  const path = new Map(), memo = new Map();
-  const at = (m, cap) => { if (!path.has(m.src.id)) path.set(m.src.id, pathTo(m.src, lineAvg(m.src, leaders).final)); return { p: onPath(path.get(m.src.id), cap), lv: cap }; };
+  const memo = new Map();
+  const at = (m, cap) => ({ p: stageAt(m.src, cap), lv: cap });
   // 平均通关率，再看最难的一场，免得卡在某一关
   const rate = t => {
     const key = t.map(m => m.src.id).sort((a, b) => a - b).join();
     if (!memo.has(key)) {
-      const team = [...t].sort((a, b) => a.src.id - b.src.id), r = fights.map(f => winRate(team.map(m => at(m, f.cap)), f.foes, 100)); // 只是比较高低，100 场够用
+      const team = [...t].sort((a, b) => a.src.id - b.src.id), r = fights.map(f => winRate(team.map(m => at(m, f.cap)), f.foes, 200));
       memo.set(key, r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r));
     }
     return memo.get(key);
@@ -226,7 +229,7 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
   const ok = t => new Set(t.map(m => m.src.family)).size === t.length && !(oneLegend && t.filter(m => m.src.legend).length > 1);
   const mine = current.map(id => pool.find(m => m.src.id === id)).filter(Boolean);
   const starts = [longTeam(pool, scoreOf, { oneLegend, leaders }), longTeam(pool, longScore, { oneLegend })];
-  const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 18);
+  const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 24);
   const climb = (team, gain) => {
     let s = rate(team);
     for (let step = 0; step < 6; step++) {
@@ -270,7 +273,7 @@ function reviewTeam(team, pool, extra, foes, cap, { oneLegend = true } = {}) {
   const seen = new Set(team.map(m => m.p.id));
   const cand = [...pool.map(m => ({ ...m, own: true })), ...extra.map(p => ({ p, own: false }))].filter(c => !seen.has(c.p.id) && seen.add(c.p.id));
   // 能在等级上限内进化的也算一种“替换”
-  const evo = base.map(m => m.p.next.filter(q => q.minLv <= cap && !q.trade).map(p => ({ p, own: true, evo: true })));
+  const evo = base.map(m => m.p.next.filter(q => q.minLv <= cap && !q.item).map(p => ({ p, own: true, evo: true })));
   const fast = cand.map(c => ({ ...c, q: memberScore(at(c.p), foes).score })).sort((a, b) => b.q - a.q);
   const top = [...fast.filter(c => c.own).slice(0, 25), ...fast.filter(c => !c.own)];
   members.forEach((mem, i) => {
@@ -328,7 +331,7 @@ function parseChapter(title) {
 
 // 在等级上限内能进化到的最强形态
 function stageAt(p, cap) {
-  const next = p.next.filter(q => q.minLv <= cap && !q.trade).map(q => stageAt(q, cap));
+  const next = p.next.filter(q => q.minLv <= cap && !q.item).map(q => stageAt(q, cap));
   return [p, ...next].reduce((a, b) => b.bst > a.bst ? b : a);
 }
 // ---------- 长期培养价值 ----------
@@ -388,6 +391,65 @@ function whyEach(team, srcs, foes, leaders = []) {
 }
 const longWord = n => n >= 80 ? "值得长期养" : n >= 50 ? "够用" : "过渡用";
 
+// ---------- 现在怎么变强 ----------
+// 把糖果、道具、金币花在一支队伍上，每一步都挑“提升 ÷ 花费”最大的，够稳了就停
+// team：[{src, lv, xp}]，xp 是这一级已经攒了百分之几；res：{items, money, badges, region}
+function fundXp(need, items, money, badges) { // 凑够 need 经验：先用自己的（少浪费），不够再买最划算的
+  const use = {}, buy = {}, ks = Object.keys(CANDY).sort((a, b) => CANDY[b].xp - CANDY[a].xp); let rem = need, pay = 0, cost = 0;
+  const own = (k, n) => { use[k] = (use[k] || 0) + n; rem -= n * CANDY[k].xp; cost += 0.3 * n * CANDY[k].price; };
+  for (const k of ks) { const n = Math.min(items[k] || 0, Math.floor(rem / CANDY[k].xp)); if (n > 0) own(k, n); }
+  if (rem > 0) { const k = [...ks].reverse().find(k => (items[k] || 0) > (use[k] || 0) && CANDY[k].xp >= rem); if (k) own(k, 1); }
+  if (rem > 0) {
+    const shop = ks.filter(k => badges >= CANDY[k].badges), get = (k, n) => { use[k] = (use[k] || 0) + n; buy[k] = (buy[k] || 0) + n; rem -= n * CANDY[k].xp; pay += n * CANDY[k].price; };
+    for (const k of shop) { const n = Math.floor(rem / CANDY[k].xp); if (n > 0) get(k, n); }
+    if (rem > 0) { const k = shop.reduce((a, b) => Math.ceil(rem / CANDY[b].xp) * CANDY[b].price < Math.ceil(rem / CANDY[a].xp) * CANDY[a].price ? b : a); get(k, Math.ceil(rem / CANDY[k].xp)); }
+    if (pay > money) return null;
+  }
+  return { use, buy, pay, cost: cost + pay, xp: Object.entries(use).reduce((a, [k, n]) => a + n * CANDY[k].xp, 0) };
+}
+function spendOn(team, foes, cap, res) {
+  const items = { ...res.items }, t = team.map(m => ({ src: m.src, p: stageAt(m.src, m.lv), lv: m.lv, xp: (m.xp || 0) / 100 * xpNeed(m.lv), use: {}, evo: [] }));
+  let money = res.money || 0; const buy = {}, order = a => a.map(m => ({ p: m.p, lv: m.lv }));
+  const soft = m => { const v = foes.map(f => duel(m.p, m.lv, f.p, f.lv)); return 20 * (0.6 * v.reduce((a, b) => a + b, 0) / v.length + 0.4 * Math.max(...v)); };
+  const val = f => winRate(f, foes, 200) + 0.5 * f.reduce((s, m) => s + soft(m), 0) / f.length;
+  const feed = (m, xp) => { // 和游戏一样：升级扣掉这一级的经验，到上限多的就没了
+    const r = { ...m, xp: m.xp + xp }; while (r.lv < cap && r.xp >= xpNeed(r.lv)) { r.xp -= xpNeed(r.lv); r.lv++; }
+    if (r.lv >= cap) r.xp = 0; r.p = stageAt(m.p, r.lv); return r;
+  };
+  let seq = bestOrder(order(t).map((m, i) => ({ ...m, i })), foes).team.map(m => m.i), cur = val(seq.map(i => order(t)[i]));
+  for (let step = 0; step < 80 && winRate(seq.map(i => order(t)[i]), foes) < 97; step++) {
+    let best = null;
+    const tryIt = (i, next, cost, act) => { const g = val(seq.map(k => { const m = k === i ? next : t[k]; return { p: m.p, lv: m.lv }; })) - cur; if (g > 0.05 && (!best || g / cost > best.r)) best = { r: g / cost, i, next, act, g }; };
+    t.forEach((m, i) => {
+      for (const up of new Set([1, 2, 3, 5, 8, cap - m.lv].filter(n => n > 0 && m.lv + n <= cap))) { // 战力是台阶式的，所以也看一次连升几级
+        let need = -m.xp; for (let l = m.lv; l < m.lv + up; l++) need += xpNeed(l);
+        const f = fundXp(Math.max(1, need), items, money, res.badges); if (f) tryIt(i, feed(m, f.xp), f.cost, f);
+        if ((items[RARE] || 0) >= up) tryIt(i, { ...m, lv: m.lv + up, p: stageAt(m.p, m.lv + up), xp: 0 }, 4000 * up, { use: { [RARE]: up }, buy: {}, pay: 0 });
+      }
+      for (const q of m.p.next) if (q.item) {
+        const [, price, region] = EVO_ITEMS[q.item], own = items[q.item] > 0;
+        if (!own && !(price && price <= money && (!region || (res.regions || []).includes(region)))) continue;
+        tryIt(i, { ...m, p: stageAt(q, m.lv) }, own ? 0.3 * (price || 1e5) : price, { use: { [q.item]: 1 }, buy: own ? {} : { [q.item]: 1 }, pay: own ? 0 : price, evo: q });
+      }
+    });
+    if (!best) break;
+    const { i, next, act } = best;
+    next.use = { ...t[i].use };
+    for (const k in act.use) { const b = act.buy[k] || 0; next.use[k] = (next.use[k] || 0) + act.use[k]; items[k] = (items[k] || 0) - (act.use[k] - b); if (b) buy[k] = (buy[k] || 0) + b; }
+    money -= act.pay; if (act.evo) next.evo = [...t[i].evo, act.evo];
+    t[i] = next; cur += best.g;
+    if (step % 5 === 4) { seq = bestOrder(order(t).map((m, i) => ({ ...m, i })), foes).team.map(m => m.i); cur = val(seq.map(i => order(t)[i])); }
+  }
+  return { team: t, buy, money, items, spent: (res.money || 0) - money };
+}
+// 几套候选队伍各花一遍资源，取花完后最强的；差不多就用省钱、换人少的
+function boostPlan(teams, foes, cap, res, current = []) {
+  const seen = new Set();
+  return teams.filter(t => t.length && !seen.has(t.map(m => m.src.id).sort().join()) && seen.add(t.map(m => m.src.id).sort().join())).map(t => {
+    const r = spendOn(t, foes, cap, res), o = bestOrder(r.team, foes).team, rate = winRate(o, foes), swaps = t.filter(m => !current.includes(m.src.id)).length;
+    return { ...r, team: o, rate, start: t, s: rate - 0.8 * swaps - 5 * r.spent / Math.max(1, res.money || 1) };
+  }).sort((a, b) => b.s - a.s)[0];
+}
 // 游戏里的倒计时文字 → 毫秒
 function parseLeft(t) {
   const c = t.match(/(\d+(?::\d+)+)/);
@@ -416,7 +478,7 @@ function tradeValue(p, box, giving = false, unseen = false) {
   else if (!owned) { s += famOwned ? 6 : 12; why.push(famOwned ? "你有同家族的，但没登记过这一只" : "你的盒子里没有"); }
   else { s -= 10; why.push("你已经有了"); }
   if (unseen && !giving) { s += 6; why.push("图鉴还没登记，换来能点亮"); }
-  if (p.next.some(q => q.trade)) { s += 10; why.push(`通过交换会进化成${p.next.filter(q => q.trade).map(q => q.name).join("、")}（可能需要道具）`); }
+  if (p.next.some(q => q.trade)) { s += 10; why.push(`通过交换会进化成${p.next.filter(q => q.trade).map(q => q.name).join("、")}（或者用连接线）`); }
   return { s: Math.round(s), why, top, owned };
 }
 
