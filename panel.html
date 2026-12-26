@@ -7,59 +7,72 @@
 <link rel="stylesheet" href="panel.css">
 </head>
 <body>
-<nav role="tablist">
-  <button role="tab" data-tab="team">配队</button>
-  <button role="tab" data-tab="trade">交易</button>
-  <button role="tab" data-tab="dex">速查</button>
-  <button role="tab" data-tab="berry">果子</button>
-</nav>
 <datalist id="names"></datalist>
-
-<div id="ctx">
-  <div class="ctxrow"><div id="ctxText"></div><button id="readChapter" class="primary">更新章节</button></div>
-  <div id="chapterOut" aria-live="polite"></div>
-  <details><summary>换个对手</summary>
-    <div class="row">
-      <select id="region" aria-label="地区"></select>
-      <select id="leader" aria-label="对手"></select>
-    </div>
-    <div id="customWrap" hidden><input id="custom" placeholder="例：大岩蛇 15，小拳石 14" aria-label="自定义对手"></div>
-  </details>
-  <div id="foes"></div>
+<div id="top">
+  <div id="ctx">
+    <div id="ctxText"></div>
+    <button id="readChapter">更新章节</button>
+  </div>
+  <nav role="tablist">
+    <button role="tab" data-tab="team">队伍</button>
+    <button role="tab" data-tab="trade">交易</button>
+    <button role="tab" data-tab="dex">速查</button>
+    <button role="tab" data-tab="berry">果子</button>
+  </nav>
 </div>
+<details id="foeBox" class="fold"><summary>对手阵容</summary>
+  <div id="foes"></div>
+  <div class="row">
+    <select id="region" aria-label="地区"></select>
+    <select id="leader" aria-label="对手"></select>
+  </div>
+  <div id="customWrap" hidden><input id="custom" placeholder="例：大岩蛇 15，小拳石 14" aria-label="自定义对手"></div>
+</details>
+<div id="chapterOut" aria-live="polite"></div>
 
 <section id="team">
-  <h2>我有哪些宝可梦</h2>
-  <p class="hint">在游戏里打开“队伍/电脑”，再点下面的按钮。列表很长就往下滚一屏再读一次，会累加。被地区锁住的会自动跳过。</p>
-  <div class="row"><button id="readBox" class="primary">读取当前页面</button></div>
-  <div id="boxPreview"></div>
-  <form id="addBox" class="row">
-    <input name="n" list="names" placeholder="手动添加：名字" aria-label="宝可梦名字" autocomplete="off">
-    <input name="l" type="number" min="1" max="100" placeholder="等级" aria-label="等级">
-    <button>添加</button>
-  </form>
-  <details id="boxWrap"><summary>我的盒子 <span id="boxCount"></span></summary><div id="boxList"></div></details>
-
-  <h2>打分和推荐</h2>
-  <label class="check"><input type="checkbox" id="oneLegend" checked> 队伍里最多 1 只传说（精英、联盟的规则）</label>
-  <label class="check"><input type="checkbox" id="sameLv"> 按等级上限估算（假设都已练到对手最高等级）</label>
-  <button id="rate" class="primary wide">给我现在的队伍打分</button>
-  <button id="go" class="wide second">从盒子里推荐阵容</button>
+  <div class="two">
+    <button id="rate" class="primary">队伍打分</button>
+    <button id="go">推荐阵容</button>
+  </div>
   <div id="teamOut" aria-live="polite"></div>
+  <div class="bar2"><span>我的盒子 <b id="boxCount"></b></span><button id="readBox">读取</button></div>
+  <div id="boxPreview"></div>
+  <details class="fold"><summary>查看和手动添加</summary>
+    <p class="hint">读取前先在游戏里打开“队伍/电脑”。列表长就滚一屏读一次，会累加。被地区锁住的自动跳过。</p>
+    <form id="addBox" class="row">
+      <input name="n" list="names" placeholder="名字" aria-label="宝可梦名字" autocomplete="off">
+      <input name="l" type="number" min="1" max="100" placeholder="等级" aria-label="等级">
+      <button>添加</button>
+    </form>
+    <div id="boxList"></div>
+  </details>
+  <details class="fold"><summary>计算设置</summary>
+    <label class="check"><input type="checkbox" id="oneLegend" checked> 最多 1 只传说（精英、联盟的规则）</label>
+    <label class="check"><input type="checkbox" id="sameLv"> 推荐时假设都已练到等级上限</label>
+  </details>
 </section>
 
 <section id="trade" hidden>
-  <h2>这笔交易值不值</h2>
-  <div class="swap">
-    <label>我给出<input id="give" list="names" placeholder="名字" autocomplete="off"></label>
-    <label>我得到<input id="get" list="names" placeholder="名字" autocomplete="off"></label>
+  <button id="readTrade" class="primary wide">读取交易页</button>
+  <div id="tradeBar" class="tools" hidden>
+    <select id="tSort" aria-label="排序方式">
+      <option value="rec">按推荐程度</option>
+      <option value="vs">按打当前对手</option>
+      <option value="top">按最终潜力</option>
+      <option value="page">按页面顺序</option>
+    </select>
+    <label><input type="checkbox" id="tSil"> 只看剪影</label>
   </div>
-  <div id="verdict" aria-live="polite"></div>
-  <h2>交易页里哪些值得换</h2>
-  <p class="hint">打开游戏的“交易”页再点按钮，按对你的价值排序。没登记图鉴的剪影也会认出来，并配上同样的剪影图方便比对。</p>
-  <button id="readTrade" class="primary wide">读取当前页面</button>
-  <div id="tradeOut" aria-live="polite"></div>
-  <details><summary>交易规则速记</summary>
+  <div id="tradeOut" aria-live="polite"><p class="hint">先在游戏里打开“交易”页再读取。绿框是你现在能换的，剪影也能认出来。</p></div>
+  <details class="fold"><summary>手动比较两只</summary>
+    <div class="two">
+      <label>我给出<input id="give" list="names" placeholder="名字" autocomplete="off"></label>
+      <label>我得到<input id="get" list="names" placeholder="名字" autocomplete="off"></label>
+    </div>
+    <div id="verdict" aria-live="polite"></div>
+  </details>
+  <details class="fold"><summary>交易规则</summary>
     <table>
       <tr><th>稀有度</th><th>普通手续费</th><th>异色手续费</th><th>异色每天</th></tr>
       <tr><td>普通</td><td>15,000</td><td>75,000</td><td>2–5 次</td></tr>
@@ -76,24 +89,26 @@
 </section>
 
 <section id="dex" hidden>
-  <h2>这是谁</h2>
   <input id="q" list="names" placeholder="输入中文或英文名" aria-label="查询宝可梦" autocomplete="off">
   <div id="dexOut" aria-live="polite"></div>
 </section>
 
 <section id="berry" hidden>
-  <h2>果子到期提醒</h2>
-  <p class="hint">自动吃果子属于“代替你玩的工具”，游戏规则算作弊，所以这里只提醒。经验果子是凰梨果（经验 +25%），金币果子是兰萨果（金币 +25%）。也可以手动点“刚吃了”几个。</p>
-  <button id="readBerry" class="primary wide">从游戏读取剩余时间</button>
-  <p class="hint">在冒险主界面读取，正在生效的果子会自动填上剩余时间。之后又吃了新的，再点一次就行。</p>
+  <button id="readBerry" class="primary wide">读取剩余时间</button>
   <div id="berries"></div>
-  <form id="addBerry" class="row">
-    <input name="n" placeholder="加一种果子" aria-label="果子名字" maxlength="12">
-    <button>添加</button>
-  </form>
-  <div class="row"><label class="inline">每个持续 <input id="dur" type="number" min="5" max="600"> 分钟</label>
-  <label class="inline">提前 <input id="ahead" type="number" min="0" max="60"> 分钟提醒</label></div>
-  <p class="hint">电脑要开着、浏览器要在运行才会弹通知。没弹的话，检查系统设置里 Edge 的通知权限。</p>
+  <details class="fold"><summary>提醒设置</summary>
+    <div class="set"><label for="ahead">提前几分钟提醒</label><input id="ahead" type="number" min="0" max="60"></div>
+    <div class="set"><label for="dur">每个果子持续几分钟</label><input id="dur" type="number" min="5" max="600"></div>
+    <form id="addBerry" class="row">
+      <input name="n" placeholder="加一种果子" aria-label="果子名字" maxlength="12">
+      <button>添加</button>
+    </form>
+  </details>
+  <details class="fold"><summary>说明</summary>
+    <p class="hint">读取前先回到冒险主界面，之后又吃了新的再读一次。经验果子是凰梨果，金币果子是兰萨果，各 +25%。</p>
+    <p class="hint">自动吃果子会被游戏规则算作弊，所以这里只提醒。</p>
+    <p class="hint">浏览器在运行才会弹通知。没弹的话，检查系统里 Edge 的通知权限。</p>
+  </details>
 </section>
 
 <footer id="ver"></footer>
