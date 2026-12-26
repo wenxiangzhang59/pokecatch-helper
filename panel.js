@@ -174,7 +174,7 @@ const PAGE = {
   trade: { name: "交换", go: "在游戏菜单里点“娱乐 → 交换”" }
 };
 function warn(btn, ...kids) {
-  const at = $(btn).closest(".two") || $(btn).closest("header") || $(btn);
+  const at = $(btn).closest(".two") || $(btn).closest("#ctx") || $(btn);
   document.querySelectorAll(".warn").forEach(x => x.remove());
   if (kids.length) at.after(el("div", { className: "warn", role: "alert" }, kids));
 }
@@ -243,7 +243,7 @@ function renderGuide() {
   const boxN = Object.keys(state.box).length;
   const steps = [
     { ok: gameOpen, name: "打开游戏", did: "游戏已经打开", how: "在 Edge 里打开游戏并进入你的存档。小参谋可以一直开在旁边。", btn: "打开游戏", run: () => chrome.tabs.create({ url: "https://pokecatch-online.app/" }) },
-    { ok: !!state.title && state.follow, name: "告诉小参谋你打到哪了", did: `正在打：${state.title}`, how: "让游戏停在冒险画面（能看到队伍在走路的那一页），然后点下面。右上角的“更新章节”是同一个按钮，以后打到新章节点它就行。", btn: "读取当前章节", run: async () => { await $("#readChapter").onclick(); renderGuide(); } },
+    { ok: !!state.title && state.follow, name: "告诉小参谋你打到哪了", did: `正在打：${state.title}`, how: "让游戏停在冒险画面（能看到队伍在走路的那一页），然后点下面。以后打到新章节，点右上角的“读取当前页”就会更新。", btn: "读取当前章节", run: async () => { await readHere(false); renderGuide(); } },
     { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 种`, how: "在游戏里点“队伍/电脑”，再点下面。列表长就滚一屏、读一次，会一直累计，全部读完再点“确认”。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
     { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "停在“队伍/电脑”页或冒险画面都行。会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
     { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。想换哪只，就在游戏里点开它再读一次，会告诉你给哪只最划算。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
@@ -255,7 +255,7 @@ function renderGuide() {
     el("div", {}, el("b", { textContent: x.name }),
       x.ok ? el("small", { textContent: x.did }) : i === cur ? [el("p", { textContent: x.how }), el("button", { className: "primary", textContent: x.btn, onclick: x.run })] : null),
     x.ok && i ? el("button", { className: "again", textContent: "再来一次", title: x.how, onclick: x.run }) : null)),
-    n === steps.length ? el("li", { className: "end" }, el("span", { className: "mark", textContent: "★" }), el("div", {}, el("b", { textContent: "都会用了" }), el("small", { textContent: "平时只要：打到新章节点“更新章节”，抓到新的就去“盒子”再读一次，然后打分。" }))) : "");
+    n === steps.length ? el("li", { className: "end" }, el("span", { className: "mark", textContent: "★" }), el("div", {}, el("b", { textContent: "都会用了" }), el("small", { textContent: "平时只要记住右上角的“读取当前页”：游戏停在哪一页，它就读哪一页，并跳到对应的功能。" }))) : "");
 }
 
 $("#reset").onclick = async () => {
@@ -419,10 +419,23 @@ function applyChapter(g) {
   out.replaceChildren(...[note && el("p", { textContent: note })].filter(Boolean));
   return true;
 }
-$("#readChapter").onclick = async () => {
+// 右上角“读取当前页”：先更新章节，再按游戏停在哪一页跳到对应的功能并直接读
+const HERE = { team: ["box", "#readBox"], trade: ["trade", "#readTrade"], shop: ["team", "#boost"] };
+async function readHere(jump = true) {
   const g = await readPage("#readChapter", []); if (!g) return; // 章节在每一页都读得到
-  toast(applyChapter(g) ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险主界面");
-};
+  const got = applyChapter(g);
+  if (!jump) return toast(got ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险画面");
+  const id = g.page.id, chap = got ? "章节已更新" : "";
+  if (g.bag) { switchTab("team"); $("#boost").click(); return toast(["读到了背包，正在算怎么变强", chap].filter(Boolean).join("，")); }
+  if (id === "adventure" || (!id && g.buffs.seen)) {
+    switchTab("berry"); if (g.buffs.seen) finish("berry");
+    return toast([chap, g.buffs.on.length ? `读到 ${g.buffs.on.length} 种果子的时间` : "现在没有果子在生效"].filter(Boolean).join("，"));
+  }
+  if (HERE[id]) { switchTab(HERE[id][0]); return $(HERE[id][1]).click(); }
+  if (!id) return toast(got ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险画面");
+  warn("#readChapter", el("b", { textContent: `“${g.where}”页的功能暂未开放` }), el("p", { textContent: `${chap ? chap + "。" : ""}现在能读的有：队伍/电脑、交换、冒险画面、打开的背包、商店。` }));
+}
+$("#readChapter").onclick = () => readHere();
 const foeName = () => state.region === "自定义" ? (state.title || "自定义对手") : LEADERS.filter(l => l[0] === state.region)[state.leader][1].replace(/^\d+ /, "");
 function renderCtx() {
   const auto = state.follow && state.title;
