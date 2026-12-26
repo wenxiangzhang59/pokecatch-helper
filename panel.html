@@ -162,14 +162,21 @@
 </section>
 
 <section id="dex" hidden>
-  <p class="lead">不认识的宝可梦，输名字查它是谁、怕什么、值不值得养。</p>
-  <input id="q" list="names" placeholder="输入中文或英文名" aria-label="查询宝可梦" autocomplete="off">
+  <p class="lead">点图就能看它是谁、怕什么、值不值得养。知道名字也可以直接输，输一两个字就行。</p>
+  <input id="q" placeholder="输入名字，几个字也行" aria-label="查询宝可梦" autocomplete="off">
   <div id="dexOut" aria-live="polite"></div>
+  <div id="dexPick">
+    <fieldset id="dexView" class="seg"><legend>看哪些</legend>
+      <label><input type="radio" name="dexv" value="here"><span>这一章</span></label>
+      <label><input type="radio" name="dexv" value="mine"><span>我的宝可梦</span></label>
+    </fieldset>
+    <div id="dexGrid"></div>
+  </div>
 </section>
 
 <section id="berry" hidden>
-  <div class="set"><label><input type="checkbox" id="notify"> 弹通知（总开关）</label></div>
-  <h2>挂机提醒</h2>
+  <div class="set"><label><input type="checkbox" id="notify"> 全部通知</label></div>
+  <div class="headset"><h2>挂机提醒</h2><label class="bell"><input type="checkbox" id="afkAll" aria-label="挂机提醒总开关"> 开启</label></div>
   <p class="lead">游戏看不见时算挂机：回来会补算经验，但不会打馆主。离开前点一下，练得差不多了就叫你。</p>
   <fieldset id="afkGoal" class="seg"><legend>叫我的时机</legend>
     <label><input type="radio" name="afk" value="90"><span>有把握 90%</span></label>
@@ -190,7 +197,7 @@
       <li>给章节开了“循环”的话，挂机会在那些章节里转，时间会不一样。</li>
     </ul>
   </details>
-  <h2>果子提醒</h2>
+  <div class="headset"><h2>果子提醒</h2><label class="bell"><input type="checkbox" id="berryAll" aria-label="果子提醒总开关"> 开启</label></div>
   <p class="lead">盯着果子还剩多久。先回到游戏的冒险画面，再点下面的按钮。</p>
   <button id="readBerry" class="wide">读取剩余时间</button>
   <div class="set">

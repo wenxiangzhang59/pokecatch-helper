@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, slow: false, shop: null, teamAt: 0, afk: null, afkGoal: "90", afkMute: false, xpRate: 1, buddy: null, buddyMute: false };
+const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, slow: false, shop: null, teamAt: 0, afk: null, afkGoal: "90", afkMute: false, afkOff: false, berryOff: false, xpRate: 1, buddy: null, buddyMute: false, dexView: "here", wildSeen: null };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -228,6 +228,7 @@ async function runInGame(func, btn) {
       }
       if (changed) { rebuildBox(); save(); renderBox(); }
       syncBerries(g.buffs);
+      if (g.wild.length) state.wildSeen = { title: g.title, list: g.wild.map(w => ({ id: baseId(w.id), pct: w.pct })).filter(w => byId.has(w.id)).filter((w, i, a) => a.findIndex(x => x.id === w.id) === i).sort((a, b) => b.pct - a.pct) }; // 速查用
       if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
       if (g.team.length) { backFromAfk(); freshAfk(); }
       if (g.shop) {
@@ -965,17 +966,51 @@ $("#tSort").onchange = e => { state.tSort = e.target.value; save(); drawTrade();
 $("#tSil").onchange = e => { state.tSil = e.target.checked; save(); drawTrade(); };
 
 // ---------- 速查 ----------
-function showDex(p) { switchTab("dex"); $("#q").value = p.name; renderDex(); }
+function showDex(p) { switchTab("dex"); $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
+let dexTop = 0, dexAll = false; // 从列表点进去之前滚到哪了；我的宝可梦是否全部展开
+function dexTile(p, note) {
+  return el("button", { onclick: () => { dexTop = scrollY; showDex(p); } }, pic(p), el("span", { textContent: p.name }), badges(p.types), note ? el("small", { textContent: note }) : null);
+}
+const dexTiles = rows => el("div", { className: "dexgrid" }, rows.map(([p, note]) => dexTile(p, note)));
+// 不知道名字时：按“这一章会遇到的”和“我有的”列出来点
+function drawDexPick() {
+  $(`#dexView [value="${state.dexView}"]`).checked = true;
+  const out = $("#dexGrid"), typed = $("#q").value.trim();
+  $("#dexView").hidden = !!typed;
+  if (typed) { // 只记得一两个字
+    const s = norm(typed), hits = DEX.filter(p => p.name.includes(typed) || p.tw.includes(typed) || (s.length > 1 && norm(p.en).includes(s))).sort((a, b) => !!state.box[b.id] - !!state.box[a.id] || a.id - b.id);
+    return out.replaceChildren(hits.length ? el("p", { className: "hint", textContent: `名字里有“${typed}”的 ${hits.length} 只${hits.length > 60 ? "，先列 60 只" : ""}：` }) : el("p", { textContent: `没有名字里带“${typed}”的，换个字试试。` }), dexTiles(hits.slice(0, 60).map(p => [p, state.box[p.id] ? "你有" : ""])));
+  }
+  if (state.dexView === "here") {
+    const foes = currentFoes().filter((f, i, a) => a.findIndex(x => x.p === f.p) === i), w = state.wildSeen, fresh = w && state.title && w.title === state.title;
+    const read = el("button", { id: "dexRead", className: "wide", textContent: fresh ? "重新读取野生宝可梦" : "读取这一章的野生宝可梦", onclick: readWild });
+    return out.replaceChildren(...[state.region !== "自定义" && el("h2", { textContent: `${foeName()}的队伍` }), state.region !== "自定义" && dexTiles(foes.map(f => [f.p, `Lv.${f.lv}`])),
+      el("h2", { textContent: "这里的野生宝可梦" }), fresh ? dexTiles(w.list.map(x => [byId.get(x.id), `${x.pct ? `${x.pct}%，` : ""}${state.box[x.id] ? "你有" : "没有"}`])) : el("p", { className: "hint", textContent: "还没读到。让游戏停在冒险画面，再点下面的按钮。" }), read].filter(Boolean));
+  }
+  const team = [...new Set(state.team.map(m => m.id))], rest = Object.keys(state.box).map(Number).filter(id => !team.includes(id)).sort((a, b) => (state.box[b] || 0) - (state.box[a] || 0) || a - b), show = dexAll ? rest : rest.slice(0, 30);
+  const lv = id => { const l = state.team.find(m => m.id === id)?.lv || state.box[id]; return l ? `Lv.${l}` : ""; };
+  if (!team.length && !rest.length) return out.replaceChildren(needBox("还不知道你有哪些宝可梦。"));
+  out.replaceChildren(...[team.length && el("h2", { textContent: "队伍里的" }), team.length && dexTiles(team.map(id => [byId.get(id), lv(id)])),
+    rest.length ? el("h2", { textContent: `盒子里的 ${rest.length} 种，等级高的在前` }) : needBox("盒子还没读过。"), rest.length && dexTiles(show.map(id => [byId.get(id), lv(id)])),
+    rest.length > show.length && el("button", { id: "dexMore", className: "wide", textContent: `显示剩下的 ${rest.length - show.length} 种`, onclick: () => { dexAll = true; drawDexPick(); } })].filter(Boolean));
+}
+async function readWild() {
+  const g = await readPage("#dexRead", ["adventure"]); if (!g) return;
+  if (!g.wild.length) return warn("#dexRead", el("b", { textContent: "没读到野生宝可梦" }), el("p", { textContent: `${PAGE.adventure.go}，再点一次。` }));
+  if (!state.follow) applyChapter(g);
+  save(); drawDexPick(); toast(`读到 ${state.wildSeen.list.length} 种`);
+}
+$("#dexView").onchange = e => { state.dexView = e.target.value; save(); drawDexPick(); };
 function renderDex() {
-  const p = lookup($("#q").value), out = $("#dexOut");
-  if (!p) return out.replaceChildren();
+  const p = lookup($("#q").value), out = $("#dexOut"); $("#dexPick").hidden = !!p;
+  if (!p) { drawDexPick(); return out.replaceChildren(); }
   const d = defenses(p), chain = [];
   let root = p; while (root.from) root = byId.get(root.from);
   (function walk(n, depth) { chain.push([n, depth]); n.next.forEach(x => walk(x, depth + 1)); })(root, 0);
   const lvl = p.bst >= 580 ? "顶级" : p.bst >= 500 ? "强" : p.bst >= 420 ? "中等" : "偏弱";
   const role = p.stats[1] > p.stats[3] * 1.15 ? "物理输出" : p.stats[3] > p.stats[1] * 1.15 ? "特殊输出" : "攻击均衡";
   const kv = (k, v) => [el("span", { textContent: k }), el("span", {}, v)];
-  out.replaceChildren(el("div", {},
+  out.replaceChildren(el("button", { id: "dexBack", textContent: "← 返回列表", onclick: () => { $("#q").value = ""; renderDex(); scrollTo(0, dexTop); dexTop = 0; } }), el("div", {},
     el("div", { className: "dexhead" }, pic(p, { big: true }), el("span", {}, el("b", { textContent: p.name }), el("small", { textContent: `#${p.id} ${p.en}` }), el("br"), badges(p.types))),
     el("p", { textContent: `${p.legend ? "传说/幻之宝可梦，不能交换。" : ""}种族值 ${p.bst}，${lvl}；${role}，${p.stats[5] >= 95 ? "速度快" : p.stats[5] <= 50 ? "速度慢" : "速度一般"}。` }),
     el("div", { className: "kv" },
@@ -988,9 +1023,15 @@ function renderDex() {
 $("#q").oninput = renderDex;
 
 // ---------- 果子 ----------
+// 三层开关：全部通知 → 挂机 / 果子各一个总开关 → 里面单个的。关上层不会改下层的选择
+const afkOn = () => state.notify && !state.afkOff, berryOn = () => state.notify && !state.berryOff, buddyOn = () => afkOn() && !state.buddyMute;
+function drawBells() {
+  $("#notify").checked = state.notify; $("#aheadWrap").hidden = !berryOn();
+  for (const [id, on] of [["#afkAll", afkOn()], ["#berryAll", berryOn()]]) { $(id).checked = on; $(id).disabled = !state.notify; }
+}
 function schedule(b) {
   chrome.alarms.clear("berry:" + b.id);
-  if (state.notify && !b.mute && b.end > Date.now()) chrome.alarms.create("berry:" + b.id, { when: Math.max(Date.now() + 1000, b.end - state.ahead * 60000) });
+  if (berryOn() && !b.mute && b.end > Date.now()) chrome.alarms.create("berry:" + b.id, { when: Math.max(Date.now() + 1000, b.end - state.ahead * 60000) });
 }
 const MAIN_BERRIES = ["pinap-berry", "lansat-berry"];
 // 用游戏里的倒计时校准提醒
@@ -1022,22 +1063,27 @@ function renderBerries() {
   const show = state.berries.filter(b => MAIN_BERRIES.includes(b.key) || b.end > now).sort((a, b) => (b.end > now) - (a.end > now));
   const clock = b => { const s = Math.ceil(Math.max(0, (b.end || 0) - now) / 1000); return s ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : "没在生效"; };
   // 每秒只改时间文字；内容变了才重画，免得正要点的开关被换掉
-  const sig = JSON.stringify([state.notify, show.map(b => [b.key, b.qty, !!b.mute, b.end > now])]);
+  const sig = JSON.stringify([berryOn(), show.map(b => [b.key, b.qty, !!b.mute, b.end > now])]);
   if (sig === berrySig) return document.querySelectorAll("#berries .time").forEach((e, k) => { e.textContent = clock(show[k]); });
   berrySig = sig;
   $("#berries").replaceChildren(list(show.map(b => { const name = b.name.replace(/（.*）/, ""); return el("div", { className: "item plain" },
     el("span", { className: "main" }, el("b", { textContent: name }), el("small", { textContent: b.qty != null ? `背包剩 ${b.qty} 个` : "" })),
     el("span", { className: "time" + (b.end > now ? "" : " idle"), textContent: clock(b) }),
-    state.notify && el("label", { className: "bell" }, el("input", { type: "checkbox", checked: !b.mute, ariaLabel: `${name}到期提醒`, onchange: e => {
+    berryOn() && el("label", { className: "bell" }, el("input", { type: "checkbox", checked: !b.mute, ariaLabel: `${name}到期提醒`, onchange: e => {
       b.mute = !e.target.checked; schedule(b); save(); berrySig = ""; renderBerries(); toast(`${name}${b.mute ? "不再提醒" : "到期会提醒"}`);
     } }), " 提醒")); })));
 }
 let berrySig = "";
-$("#notify").onchange = e => {
-  state.notify = e.target.checked; $("#aheadWrap").hidden = !state.notify;
-  if (state.notify && state.berries.every(b => b.mute)) state.berries.forEach(b => { b.mute = false; }); // 单个都关着时，开总开关就全部打开
-  state.berries.forEach(schedule); if (state.afk?.end > Date.now()) planAfk(); else scheduleAfk(); save(); renderBerries(); renderAfk(); toast(state.notify ? "已开启通知" : "已关闭全部通知");
-};
+// 单个都关着时，开总开关就全部打开，不然开了也没反应
+const wakeBerries = () => { if (berryOn() && state.berries.every(b => b.mute)) state.berries.forEach(b => { b.mute = false; }); };
+const wakeAfk = () => { if (afkOn() && state.afkMute && state.buddyMute) state.afkMute = state.buddyMute = false; };
+function applyBells(text) {
+  state.berries.forEach(schedule); if (state.afk?.end > Date.now()) planAfk(); else scheduleAfk();
+  drawBells(); berrySig = ""; save(); renderBerries(); renderAfk(); toast(text);
+}
+$("#notify").onchange = e => { state.notify = e.target.checked; wakeBerries(); wakeAfk(); applyBells(state.notify ? "已开启通知" : "已关闭全部通知"); };
+$("#afkAll").onchange = e => { state.afkOff = !e.target.checked; wakeAfk(); applyBells(state.afkOff ? "挂机和换伙伴都不提醒了，时间照样能算" : "挂机提醒已开启"); };
+$("#berryAll").onchange = e => { state.berryOff = !e.target.checked; wakeBerries(); applyBells(state.berryOff ? "果子到期不提醒了，倒计时照样能看" : "果子提醒已开启"); };
 $("#ahead").onchange = e => { state.ahead = Math.min(60, Math.max(0, +e.target.value || 0)); e.target.value = state.ahead; state.berries.forEach(schedule); save(); };
 setInterval(() => { if (!$("#berry").hidden) { renderBerries(); tickAfk(); } }, 1000);
 
@@ -1047,7 +1093,7 @@ const spanOf = ms => { const m = Math.max(1, Math.round(ms / 60000)), h = Math.f
 const clockOf = t => { const d = new Date(t), n = new Date(), day = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(n).setHours(0, 0, 0, 0)) / 864e5); return (day === 1 ? "明天 " : day > 1 ? `${day} 天后 ` : "") + `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
 function scheduleAfk() {
   chrome.alarms.clear("afk"); chrome.alarms.clear("afk2"); for (let k = 0; k < 8; k++) chrome.alarms.clear("buddy:" + k);
-  const a = state.afk; if (!a || !state.notify) return;
+  const a = state.afk; if (!a || !afkOn()) return;
   if (a.end > Date.now() && !state.afkMute) chrome.alarms.create("afk", { when: a.end });
   if (a.stay?.at > Date.now() && !state.afkMute) chrome.alarms.create("afk2", { when: a.stay.at }); // 没点“换好了”的话，按没换的时间再叫一次
   if (!state.buddyMute) (a.swaps || []).forEach((s, k) => { if (s.at > Date.now()) chrome.alarms.create("buddy:" + k, { when: s.at }); });
@@ -1074,7 +1120,7 @@ function buddyFor(team, foes, cap, buddyId = state.buddy) {
   // 现在的伙伴：在队里，或者在盒子里（只拿打倒奖励）
   const inTeam = team.some(m => m.src.id === buddyId), mine = !inTeam && buddyId && myMons(cap).own.get(buddyId), bench = mine && !mine.unk && mine.lv < cap ? { src: mine.src, lv: mine.lv, xp: mine.xp } : null, buddy = inTeam || bench ? buddyId : null;
   const was = { ...SIM }; setSim(true); // 选“快一点”时也用准的算，免得两页答案不一样
-  const plan = buddyPlan(team, args, opt, reach, { buddy, bench, relay: state.notify && !state.buddyMute }); Object.assign(SIM, was);
+  const plan = buddyPlan(team, args, opt, reach, { buddy, bench, relay: buddyOn() }); Object.assign(SIM, was);
   return { want, args, opt, buddy, bench, plan, endOf: log => (log.find(x => at(x.team) >= want) || log[log.length - 1]).ms };
 }
 // 按现在记着的队伍算一遍。时间从读到队伍那一刻起算，计算花掉的时间自动扣掉
@@ -1117,14 +1163,14 @@ function renderAfk() {
       ups.length ? `升级：${ups.join("，")}。` : ""]];
   out.replaceChildren(el("div", { className: "afk" + (over || a.kind === "ready" ? " now" : "") }, el("b", { textContent: say[0] }), a.end && !over ? el("div", { id: "afkLeft" }) : null, say[1].filter(Boolean).map(t => el("p", { textContent: t })),
     el("p", { className: "hint", textContent: `按 ${clockOf(a.from)} 读到的队伍算：${a.team.map(m => byId.get(m.id).name + m.lv).join("、")}。换了人要重新算。` }),
-    a.end && !over && a.buddy ? el("p", { textContent: `现在的伙伴：${byId.get(a.buddy).name}。${(a.swaps || []).length || a.tip ? "" : state.notify && !state.buddyMute ? "这段时间不用换。" : "没开换伙伴提醒，按一直用它算。"}` }) : null,
+    a.end && !over && a.buddy ? el("p", { textContent: `现在的伙伴：${byId.get(a.buddy).name}。${(a.swaps || []).length || a.tip ? "" : buddyOn() ? "这段时间不用换。" : "没开换伙伴提醒，按一直用它算。"}` }) : null,
     a.end && !over && (a.swaps || []).length ? el("div", { className: "swaps" }, el("b", { textContent: "到时换伙伴" }), el("ol", {}, a.swaps.map((s, k) => { const due = s.at <= Date.now(), next = !(a.swaps[k + 1]?.at <= Date.now()); return el("li", { className: due ? "due" : "" }, `${clockOf(s.at)} ${s.fromName}练满，换成`, el("b", { textContent: s.toName }), due && next ? el("button", { textContent: "换好了，重新算", onclick: () => { state.buddy = s.to; save(); $("#goAfk").click(); } }) : null); })),
       a.stay ? el("p", { id: "afkStay" }, "一直不换的话：约 ", el("b", { textContent: `${spanOf(a.stay.at - a.from)}后回来（${clockOf(a.stay.at)}）` }), a.stay.capped ? `，那时约 ${a.stay.rate}%，因为一次最多补算 8 小时。` : `，晚 ${spanOf(a.stay.at - a.end)}。`) : null,
       a.stay ? el("p", { className: "hint", textContent: "最上面的时间是按时换了伙伴的。换完记得点“换好了”，没点的话两个时间都会提醒你。" }) : null) : null,
     a.tip && !over ? el("div", { className: "tip" }, el("p", {}, "把 ", el("b", { textContent: byId.get(a.tip.id).name }), ` 设成伙伴${a.tip.why}${a.tip.next || ""}队里的伙伴战斗经验 +30%，${koText(a.tip.id, a.tip.lv)}。${SET_BUDDY}。`),
       el("button", { textContent: "设好了，按这个算", onclick: () => { state.buddy = a.tip.id; planAfk(); toast("已按新的伙伴重新算"); } })) : null,
     a.kind === "stuck" ? el("button", { textContent: "去变强页", onclick: () => switchTab("grow") }) : null,
-    a.end && !over ? el("div", { className: "set" }, el("label", { className: "bell" }, el("input", { type: "checkbox", id: "afkBell", checked: !state.afkMute, disabled: !state.notify, onchange: e => { state.afkMute = !e.target.checked; scheduleAfk(); save(); toast(state.afkMute ? "到时不提醒" : "到时会提醒"); } }), state.notify ? " 到时弹通知" : " 总开关关着，到时不会弹通知"),
+    a.end && !over ? el("div", { className: "set" }, el("label", { className: "bell" }, el("input", { type: "checkbox", id: "afkBell", checked: afkOn() && !state.afkMute, disabled: !afkOn(), onchange: e => { state.afkMute = !e.target.checked; scheduleAfk(); save(); toast(state.afkMute ? "到时不提醒" : "到时会提醒"); } }), afkOn() ? " 到时弹通知" : " 提醒关着，到时不会弹通知"),
       el("button", { textContent: "取消", onclick: () => { state.afk = null; scheduleAfk(); save(); renderAfk(); } })) : null,
     !!a.end && el("p", { className: "hint", textContent: state.xpRate === 1 ? "这是估算，可能差几成。挂机回来后读一次队伍，下次会更准。" : "这是估算，已经按你上次实际涨的经验校准过。" })));
   tickAfk();
@@ -1133,7 +1179,7 @@ function renderAfk() {
 function drawBuddy() {
   const ids = [...new Set(state.team.map(m => m.id))], b = state.buddy, box = b && !ids.includes(b) ? [b] : [];
   $("#buddyPick").replaceChildren(el("option", { value: "", textContent: "没有 / 不知道" }), ...[...ids, ...box].map(id => el("option", { value: id, textContent: byId.get(id).name + (box.includes(id) ? "（在盒子里）" : "") })));
-  $("#buddyPick").value = b || ""; $("#buddyBell").checked = state.notify && !state.buddyMute; $("#buddyBell").disabled = !state.notify;
+  $("#buddyPick").value = b || ""; $("#buddyBell").checked = buddyOn(); $("#buddyBell").disabled = !afkOn();
 }
 $("#buddyPick").onchange = e => { state.buddy = +e.target.value || null; save(); if (state.afk?.end > Date.now()) planAfk(); };
 $("#buddyBell").onchange = e => { state.buddyMute = !e.target.checked; save(); if (state.afk?.end > Date.now()) planAfk(); toast(state.buddyMute ? "不提醒换伙伴，时间按一直用同一只算" : "伙伴练满会提醒你换"); };
@@ -1174,6 +1220,7 @@ function switchTab(id) {
   $("#foeBox").hidden = !WITH_FOES.includes(id);
   if (id === "team" || id === "grow") placeBy();
   if (id === "grow") renderRes();
+  if (id === "dex") renderDex();
   if (id === "berry") { // 有旧结论时顺手看一眼队伍，换过人就重算
     renderBerries(); renderAfk();
     if (state.afk && state.tab !== "berry") checkGame().then(() => gameOpen && runInGame(collectGame)).then(() => renderAfk());
@@ -1200,7 +1247,7 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   state.berries = state.berries.filter(b => b.key);
   for (const [id, key, name] of [["exp", "pinap-berry", "经验果子"], ["coin", "lansat-berry", "金币果子"]]) if (!state.berries.some(b => b.key === key)) state.berries.push({ id, key, name, end: 0 });
   $("#region").value = state.region; $("#ahead").value = state.ahead;
-  $("#notify").checked = state.notify; $("#aheadWrap").hidden = !state.notify;
+  drawBells();
   if (state.tSort === "top") state.tSort = "long";
   setSim(state.slow); $(`#slowBy [value="${+state.slow}"]`).checked = true;
   $("#tSort").value = state.tSort; $(`#goBy [value=${state.goBy}]`).checked = true; setTradeView(state.tView); $("#tSil").checked = state.tSil;

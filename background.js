@@ -8,8 +8,8 @@ chrome.action.onClicked.addListener((tab) => {
 // 果子到期、挂机到点：只弹通知，不碰游戏
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name === "afk" || a.name === "afk2") { // afk2：中途没换伙伴时的时间
-    const { afk, afkMute, notify = true } = await chrome.storage.local.get(["afk", "afkMute", "notify"]);
-    if (!notify || afkMute || !afk) return;
+    const { afk, afkMute, afkOff, notify = true } = await chrome.storage.local.get(["afk", "afkMute", "afkOff", "notify"]);
+    if (!notify || afkOff || afkMute || !afk) return;
     const late = a.name === "afk2", stay = afk.stay, rate = late ? stay?.rate : afk.rate, at = stay && new Date(stay.at);
     if (late && !stay) return;
     chrome.notifications.create("afk", {
@@ -23,8 +23,8 @@ chrome.alarms.onAlarm.addListener(async (a) => {
     return;
   }
   if (a.name.startsWith("buddy:")) { // 伙伴练满了，该换下一只
-    const { afk, buddyMute, notify = true } = await chrome.storage.local.get(["afk", "buddyMute", "notify"]), s = afk?.swaps?.[+a.name.slice(6)];
-    if (!notify || buddyMute || !s) return;
+    const { afk, buddyMute, afkOff, notify = true } = await chrome.storage.local.get(["afk", "buddyMute", "afkOff", "notify"]), s = afk?.swaps?.[+a.name.slice(6)];
+    if (!notify || afkOff || buddyMute || !s) return;
     chrome.notifications.create("buddy", {
       type: "basic",
       iconUrl: "icon.png",
@@ -37,8 +37,8 @@ chrome.alarms.onAlarm.addListener(async (a) => {
   }
   if (!a.name.startsWith("berry:")) return;
   const id = a.name.slice(6);
-  const { berries = [], notify = true } = await chrome.storage.local.get(["berries", "notify"]);
-  if (!notify) return;
+  const { berries = [], berryOff, notify = true } = await chrome.storage.local.get(["berries", "berryOff", "notify"]);
+  if (!notify || berryOff) return;
   const b = berries.find((x) => x.id === id);
   if (!b || !b.end || b.mute) return;
   const left = Math.round((b.end - Date.now()) / 60000);
