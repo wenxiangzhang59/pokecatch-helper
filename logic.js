@@ -431,6 +431,21 @@ function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1 }
   });
   return all.sort((a, b) => b.s - a.s)[0];
 }
+// 把“一队换一队”拆成一对一对：每次挑作用最大的那一对，方便只采纳前几个
+// from / to：[{src, p, lv}]，留下来的那几只用 to 里的状态
+function pairSwaps(from, to, worth) {
+  const same = (a, b) => a.src.id === b.src.id, pairs = [];
+  let team = from.map(m => to.find(x => same(x, m)) || m), outs = from.filter(m => !to.some(x => same(x, m))), ins = to.filter(m => !from.some(x => same(x, m)));
+  while (ins.length) {
+    let best = null;
+    for (const b of ins) for (const a of outs.length ? outs : [null]) {
+      const t = a ? team.map(m => m === a ? b : m) : [...team, b], clash = new Set(t.map(m => m.src.family)).size < t.length, w = worth(t) - (clash ? 50 : 0);
+      if (!best || w > best.w) best = { w, a, b, t };
+    }
+    pairs.push({ out: best.a, in: best.b, team: best.t }); team = best.t; outs = outs.filter(m => m !== best.a); ins = ins.filter(m => m !== best.b);
+  }
+  return pairs;
+}
 // 同一只的不同形态只留一只：先留队伍里的，再留等级高的（免得让你把暴鲤龙换成鲤鱼王再进化一遍）
 function oneEach(mons, cap, inTeam) {
   const best = new Map();
