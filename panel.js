@@ -716,14 +716,25 @@ function boostNow() {
   }
   // 设谁当伙伴：还过不了就选能最快过关的；已经够了就给以后要换上的那只（不上场也能练）
   if (state.region !== "自定义") {
-    const args = [...roadBand(cap), cap, state.region], team = r.team.map(m => ({ src: m.p, lv: m.lv, xp: m.xp ? m.xp / xpNeed(m.lv) * 100 : 0 })), opt = { rate: state.xpRate, boost: expBerry(Date.now()) };
-    const pass = t => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes, SIM.mid) >= 90, wait = later.filter(m => !m.unk && m.lv < cap); let who = null, text = "";
-    if (r.rate < 90 && left.length) { const b = bestBuddy(team, args, opt, pass); who = b.m; text = `之后边打边练，${buddyWhy(b, cap, true)}队里的伙伴战斗经验 +30%，${koText(who.src.id, who.lv)}。`; }
-    else if (wait.length) {
+    const team = r.team.map(m => ({ src: m.p, lv: m.lv, xp: m.xp ? m.xp / xpNeed(m.lv) * 100 : 0 })), wait = later.filter(m => !m.unk && m.lv < cap), want = state.afkGoal === "full" ? 101 : +state.afkGoal;
+    const mine = r.team.find(m => m.src.id === state.buddy), mineId = mine ? mine.p.id : state.buddy; // 刚进化的也认得是同一只
+    let who = null, text = "", keep = false;
+    if (left.length && (r.rate < want || !wait.length)) {
+      const { plan, buddy, endOf } = buddyFor(team, foes, cap, mineId), go = plan.move || plan.now, end = endOf(go.log);
+      if (end && (plan.move || buddy)) {
+        keep = !plan.move; const src = plan.move ? plan.move.m.src : byId.get(buddy), lv = (team.find(m => m.src === src) || state.box && { lv: state.box[src.id] }).lv, goal = want > 100 ? "全队练满" : `练到 ${want}%`;
+        who = { src, lv }; text = (keep ? `现在就是它，接着用。${goal}，约 ${spanOf(end)}。` : `${goal}：${plan.move.saves ? `约 ${spanOf(endOf(plan.now.log))} → ${spanOf(end)}` : `约 ${spanOf(end)}`}。`)
+          + swapText(go, end) + (keep ? "" : `队里的伙伴战斗经验 +30%，${koText(src.id, lv)}。`);
+      }
+    } else if (wait.length) {
+      const args = [...roadBand(cap), cap, state.region], opt = { rate: state.xpRate, boost: expBerry(Date.now()) };
       const b = wait.map(m => { const log = awayPlan(team, ...args, { ...opt, bench: { src: m.src, lv: m.lv, xp: m.xp || 0 } }), full = log.find(x => x.bench.lv >= cap); return { m, ms: full ? full.ms : Infinity }; }).sort((x, y) => x.ms - y.ms)[0];
-      who = b.m; text = `它现在还不能上场，但伙伴不在队里也能练：${koText(who.src.id, who.lv)}。${b.ms < 72 * 3600000 ? `一直打着，约 ${spanOf(b.ms)}能到 Lv.${cap}。` : "它的家族比较稀有，会慢一些。"}`;
-    } else if (left.length) { const b = bestBuddy(team, args, opt, () => false); who = b.m; text = `${buddyWhy(b, cap)}队里的伙伴战斗经验 +30%，${koText(who.src.id, who.lv)}。`; }
-    if (who) step(who.src.id === state.buddy ? "伙伴不用换" : "设个伙伴", list([row(who.src, `${who.src.name} 当伙伴`, text + (who.src.id === state.buddy ? "" : SET_BUDDY + "。"))]));
+      who = b.m; keep = who.src.id === state.buddy; text = `它现在还不能上场，但伙伴不在队里也能练：${koText(who.src.id, who.lv)}。${b.ms < 72 * 3600000 ? `一直打着，约 ${spanOf(b.ms)}能到 Lv.${cap}。` : "它的家族比较稀有，会慢一些。"}`;
+    }
+    const id = who && (r.team.find(m => m.p === who.src) || who).src.id;
+    if (who) step(keep ? "伙伴不用换" : "设个伙伴", list([row(who.src, `${who.src.name} 当伙伴`, text + (keep ? "" : SET_BUDDY + "。"))]),
+      keep ? null : el("button", { id: "setBuddy", textContent: "设好了", onclick: () => { state.buddy = id; save(); drawBuddy(); $("#boost").click(); } }),
+      el("p", { className: "hint", textContent: `${state.buddy ? `按现在的伙伴是${byId.get(state.buddy).name}算。` : "还不知道你现在的伙伴是谁。"}和“提醒”页用同一套算法${fed.length || up.length || evoNow.length ? "，这里是照上面的步骤做完以后的" : ""}。` }));
   }
   const kept = Object.keys(CANDY).filter(k => r.items[k] > 0).map(k => `${nameOf(k)}×${r.items[k]}`);
   const full = r.team.every(m => m.lv >= cap);
@@ -1042,8 +1053,8 @@ function scheduleAfk() {
 }
 const roadBand = cap => { const i = state.leader - 1, prev = i >= 0 ? capOf(LEADERS.filter(l => l[0] === state.region)[i]) : 2; return [Math.min(prev, cap - 1), cap - 1]; };
 const SET_BUDDY = "在游戏里点开它的详情，点爱心球图标就行";
-// 设它当伙伴的理由：能省全队时间就说省多少，不能就说它自己多快满级
-const buddyWhy = (b, cap, goal) => b.plain - b.ms >= 120000 ? `它当伙伴${goal && b.ok ? "能最快练到能过关" : "全队练满最快"}：约 ${spanOf(b.plain)} → ${spanOf(b.ms)}。` : `它受益最多：约 ${spanOf(b.self)}就能到 Lv.${cap}，满级后再换给下一只。`;
+// 之后几点换谁，两页写法一样
+const swapText = (plan, end) => plan.swaps.filter(s => s.ms < end - 5 * 60000).map((s, k, all) => `${k ? "再过" : "约"} ${spanOf(s.ms - (k ? all[k - 1].ms : 0))}${k ? "，" : "后它练满，"}换成${byId.get(s.to).name}。`).join("");
 const koText = (id, lv) => `全队每打倒 ${buddyGoal(id, lv)} 只，它就额外得一份经验`;
 const expBerry = from => ms => { const b = state.berries.find(x => x.key === "pinap-berry"); return b && b.end > from + ms ? 1.25 : 1; };
 $("#goAfk").onclick = async () => {
@@ -1055,23 +1066,26 @@ $("#goAfk").onclick = async () => {
   if (state.team.some(m => !m.lv && !state.box[m.id])) return warn("#goAfk", el("b", { textContent: "有几只没读到等级" }), el("p", { textContent: PAGE.adventure.go + "，再点一次。" }));
   planAfk();
 };
+// 该设谁当伙伴、之后换谁。“变强”和“挂机提醒”都从这里拿，条件一样答案就一样
+function buddyFor(team, foes, cap, buddyId = state.buddy) {
+  const now = Math.min(Date.now(), state.teamAt || Date.now()), args = [...roadBand(cap), cap, state.region], opt = { rate: state.xpRate, boost: expBerry(now) }, want = state.afkGoal === "full" ? 101 : +state.afkGoal;
+  const at = (t, n) => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes, n), reach = t => at(t, SIM.mid) >= want; // 粗算，挑伙伴用
+  // 现在的伙伴：在队里，或者在盒子里（只拿打倒奖励）
+  const inTeam = team.some(m => m.src.id === buddyId), mine = !inTeam && buddyId && myMons(cap).own.get(buddyId), bench = mine && !mine.unk && mine.lv < cap ? { src: mine.src, lv: mine.lv, xp: mine.xp } : null, buddy = inTeam || bench ? buddyId : null;
+  const was = { ...SIM }; setSim(true); // 选“快一点”时也用准的算，免得两页答案不一样
+  const plan = buddyPlan(team, args, opt, reach, { buddy, bench, relay: state.notify && !state.buddyMute }); Object.assign(SIM, was);
+  return { want, buddy, plan, endOf: log => (log.find(x => at(x.team) >= want) || log[log.length - 1]).ms };
+}
 // 按现在记着的队伍算一遍。时间从读到队伍那一刻起算，计算花掉的时间自动扣掉
 function planAfk() {
   const foes = currentFoes(), cap = capFor(foes), now = Math.min(Date.now(), state.teamAt || Date.now()), seen = myMons(cap).current;
   const team = seen.map(m => ({ src: m.src, lv: m.lv, xp: m.xp })), rateOf = t => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes);
-  const args = [...roadBand(cap), cap, state.region], opt = { rate: state.xpRate, boost: expBerry(now) }, want = state.afkGoal === "full" ? 101 : +state.afkGoal, start = rateOf(team);
-  const quick = t => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes, SIM.mid) >= want; // 粗算，挑伙伴用
-  // 伙伴：在队里，或者在盒子里（只拿打倒奖励）
-  const inTeam = team.some(m => m.src.id === state.buddy), mine = !inTeam && state.buddy && myMons(cap).own.get(state.buddy), bench = mine && !mine.unk && mine.lv < cap ? { src: mine.src, lv: mine.lv, xp: mine.xp } : null, buddy = inTeam || bench ? state.buddy : null;
-  const { log, swaps } = relayPlan(team, args, opt, quick, { buddy, bench, relay: state.notify && !state.buddyMute }), last = log[log.length - 1], full = last.team.every(m => m.lv >= cap);
+  const start = rateOf(team), { want, plan: { now: { log, swaps }, move }, buddy, endOf } = buddyFor(team, foes, cap), last = log[log.length - 1], full = last.team.every(m => m.lv >= cap);
   let hit = null; for (const x of log) if ((x.rate = rateOf(x.team)) >= want) { hit = x; break; }
   // 每次回来都重新有 8 小时，所以换一次伙伴就往后延
   let most = AWAY.maxMs; for (const s of swaps) if (s.ms <= most) most = s.ms + AWAY.maxMs;
   const best = hit || last, ms = Math.min(best.ms, most), then = log.filter(x => x.ms <= ms).pop();
-  // 现在的伙伴不合适：能省时间，或者还没有伙伴，或者伙伴已经满级
-  const pickB = best.ms ? bestBuddy(team, args, opt, quick) : null, idle = !buddy, tryB = pickB && pickB.m.src.id !== buddy ? relayPlan(team, args, opt, quick, { buddy: pickB.m.src.id, relay: state.notify && !state.buddyMute }).log : null;
-  const endOf = l => (l.find(y => quick(y.team)) || l[l.length - 1]).ms, was = tryB && endOf(log), will = tryB && endOf(tryB), saves = tryB && was - will >= Math.max(120000, was * 0.08);
-  const tip = tryB && (saves || idle) ? { id: pickB.m.src.id, lv: pickB.m.lv, why: saves ? `更快：约 ${spanOf(was)} → ${spanOf(will)}。` : `最划算：它约 ${spanOf(pickB.self)}就能到 Lv.${cap}。` } : null;
+  const tip = best.ms && move ? { id: move.m.src.id, lv: move.m.lv, why: move.saves ? `更快：约 ${spanOf(best.ms)} → ${spanOf(endOf(move.log))}。` : `最划算：约 ${spanOf(endOf(move.log))}。`, next: swapText(move, endOf(move.log)) } : null;
   const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp }));
   state.afk = { from: now, end: ms ? now + ms : 0, need: best.ms, title: state.title, key: chapKey(), boss: foeName(), start, rate: rateOf(then.team), top: rateOf(last.team), kind: !best.ms ? (start >= want || state.afkGoal === "full" && start >= 70 ? "ready" : "stuck") : !hit && state.afkGoal !== "full" ? "stuck" : best.ms > most ? "long" : hit ? "hit" : state.afkGoal === "full" && full ? "full" : "stuck",
     cap, team: slim(team), then: slim(then.team), snap: true, buddy, tip,
@@ -1097,10 +1111,10 @@ function renderAfk() {
       ups.length ? `升级：${ups.join("，")}。` : ""]];
   out.replaceChildren(el("div", { className: "afk" + (over || a.kind === "ready" ? " now" : "") }, el("b", { textContent: say[0] }), a.end && !over ? el("div", { id: "afkLeft" }) : null, say[1].filter(Boolean).map(t => el("p", { textContent: t })),
     el("p", { className: "hint", textContent: `按 ${clockOf(a.from)} 读到的队伍算：${a.team.map(m => byId.get(m.id).name + m.lv).join("、")}。换了人要重新算。` }),
-    a.end && !over && a.buddy ? el("p", { textContent: `现在的伙伴：${byId.get(a.buddy).name}。${(a.swaps || []).length ? "" : state.notify && !state.buddyMute ? "这段时间不用换。" : "没开换伙伴提醒，按一直用它算。"}` }) : null,
+    a.end && !over && a.buddy ? el("p", { textContent: `现在的伙伴：${byId.get(a.buddy).name}。${(a.swaps || []).length || a.tip ? "" : state.notify && !state.buddyMute ? "这段时间不用换。" : "没开换伙伴提醒，按一直用它算。"}` }) : null,
     a.end && !over && (a.swaps || []).length ? el("div", { className: "swaps" }, el("b", { textContent: "到时换伙伴" }), el("ol", {}, a.swaps.map((s, k) => { const due = s.at <= Date.now(), next = !(a.swaps[k + 1]?.at <= Date.now()); return el("li", { className: due ? "due" : "" }, `${clockOf(s.at)} ${s.fromName}练满，换成`, el("b", { textContent: s.toName }), due && next ? el("button", { textContent: "换好了，重新算", onclick: () => { state.buddy = s.to; save(); $("#goAfk").click(); } }) : null); })),
       state.notify && !state.buddyMute ? null : el("p", { className: "hint", textContent: "换伙伴的提醒关着。" })) : null,
-    a.tip && !over ? el("div", { className: "tip" }, el("p", {}, "把 ", el("b", { textContent: byId.get(a.tip.id).name }), ` 设成伙伴${a.tip.why}队里的伙伴战斗经验 +30%，${koText(a.tip.id, a.tip.lv)}。${SET_BUDDY}。`),
+    a.tip && !over ? el("div", { className: "tip" }, el("p", {}, "把 ", el("b", { textContent: byId.get(a.tip.id).name }), ` 设成伙伴${a.tip.why}${a.tip.next || ""}队里的伙伴战斗经验 +30%，${koText(a.tip.id, a.tip.lv)}。${SET_BUDDY}。`),
       el("button", { textContent: "设好了，按这个算", onclick: () => { state.buddy = a.tip.id; planAfk(); toast("已按新的伙伴重新算"); } })) : null,
     a.kind === "stuck" ? el("button", { textContent: "去变强页", onclick: () => switchTab("grow") }) : null,
     a.end && !over ? el("div", { className: "set" }, el("label", { className: "bell" }, el("input", { type: "checkbox", id: "afkBell", checked: !state.afkMute, disabled: !state.notify, onchange: e => { state.afkMute = !e.target.checked; scheduleAfk(); save(); toast(state.afkMute ? "到时不提醒" : "到时会提醒"); } }), state.notify ? " 到时弹通知" : " 总开关关着，到时不会弹通知"),

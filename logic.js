@@ -643,7 +643,21 @@ function bestBuddy(team, args, opt, reach) {
 }
 // 伙伴接力：伙伴满级就换下一只最划算的，直到达标或全队满级；两次之间至少隔 15 分钟，免得一直叫你。返回 {log, swaps: [{ms, from, to, lv}]}
 // relay 为 false 时一直用同一只（没开换伙伴提醒，就不能指望你会回来换）
-function relayPlan(team, args, opt, reach, { buddy = null, bench = null, relay = true } = {}) {
+// 每一只先当伙伴、练满再换下一只，各要多久。多换一次算多花 3 分钟，差不多时少折腾
+const endOfLog = (log, reach) => (log.find(x => reach(x.team)) || log[log.length - 1]).ms;
+function buddyRank(team, args, opt, reach, { relay = true } = {}) {
+  const list = team.filter(m => m.lv < args[2]).map(m => { const r = relayPlan(team, args, opt, reach, { buddy: m.src.id, relay }), ms = endOfLog(r.log, reach); return { m, ms, cost: ms + 180000 * r.swaps.filter(s => s.ms < ms).length }; }).sort((a, b) => a.cost - b.cost || a.m.src.id - b.m.src.id);
+  return { list, none: endOfLog(awayPlan(team, ...args, { ...opt, buddy: null }), reach) };
+}
+// 现在该设谁当伙伴，“变强”和“挂机提醒”都用它。已经有伙伴的，省不到 5 分钟或 8% 就不折腾
+function buddyPlan(team, args, opt, reach, { buddy = null, bench = null, relay = true } = {}) {
+  const run = o => { const r = relayPlan(team, args, opt, reach, { relay, deep: true, ...o }); return { ...r, ms: endOfLog(r.log, reach) }; };
+  const now = run({ buddy, bench }), pick = now.ms ? buddyRank(team, args, opt, reach, { relay }).list[0] : null;
+  const alive = buddy && (bench || team.some(m => m.src.id === buddy && m.lv < args[2])), best = pick && pick.m.src.id !== buddy ? run({ buddy: pick.m.src.id }) : null;
+  const saves = !!best && now.ms - best.ms >= Math.max(5 * 60000, now.ms * 0.08);
+  return { now, move: best && (saves || !alive) ? { ...best, m: pick.m, saves } : null };
+}
+function relayPlan(team, args, opt, reach, { buddy = null, bench = null, relay = true, deep = false } = {}) {
   const cap = args[2], log = [], swaps = []; let t = team, off = 0, who = buddy, side = bench;
   for (let k = 0; k < 8; k++) {
     const seg = awayPlan(t, ...args, { ...opt, boost: ms => (opt.boost || (() => 1))(off + ms), buddy: who, bench: side }), goal = seg.findIndex(x => reach(x.team));
@@ -652,8 +666,14 @@ function relayPlan(team, args, opt, reach, { buddy = null, bench = null, relay =
     const cut = relay && full >= 0 && (goal < 0 || goal > full) ? full : seg.length - 1;
     log.push(...seg.slice(k ? 1 : 0, cut + 1).map(x => ({ ...x, ms: x.ms + off })));
     if (cut === seg.length - 1 && !(relay && full === cut)) break;
-    t = seg[cut].team; off += seg[cut].ms; const next = bestBuddy(t, args, { ...opt, boost: ms => (opt.boost || (() => 1))(off + ms) }, reach);
-    if (next && next.plain >= 10 * 60000 && next.gain >= 3 * 60000) { swaps.push({ ms: off, from: who, to: next.m.src.id, lv: next.m.lv }); who = next.m.src.id; } else if (!next) break; else { who = null; }
+    t = seg[cut].team; off += seg[cut].ms; const o = { ...opt, boost: ms => (opt.boost || (() => 1))(off + ms) };
+    if (deep) { // 换成谁：和“现在该设谁”同一个挑法，这样到时候重新算，答案不会变
+      const c = buddyRank(t, args, o, reach, { relay }), next = c.list[0]; if (!next) break;
+      if (c.none >= 10 * 60000 && c.none - next.ms >= 3 * 60000) { swaps.push({ ms: off, from: who, to: next.m.src.id, lv: next.m.lv }); who = next.m.src.id; } else who = null;
+    } else {
+      const next = bestBuddy(t, args, o, reach); if (!next) break;
+      if (next.plain >= 10 * 60000 && next.gain >= 3 * 60000) { swaps.push({ ms: off, from: who, to: next.m.src.id, lv: next.m.lv }); who = next.m.src.id; } else who = null;
+    }
     side = null;
   }
   return { log, swaps };
