@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { box: {}, team: [], cap: null, berries: null, dur: 60, ahead: 5, region: "关都", leader: 0 };
+const state = { box: {}, team: [], cap: null, follow: false, title: "", berries: null, dur: 60, ahead: 5, region: "关都", leader: 0 };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -101,7 +101,11 @@ function collectGame() {
     at: i + 1, get: side(e.querySelector(".ot-box.get")), give: side(e.querySelector(".ot-box.give")), can: !e.classList.contains("off"), who: txt(e.querySelector(".ot-who"))
   })).filter(o => o.get);
   const species = all(".ot-cell").map((e, i) => ({ at: i + 1, get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") })).filter(o => o.get);
-  return { title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species };
+  // 果子：右上角正在生效的倒计时，以及背包里的数量
+  const arena = document.querySelector("#arena");
+  const buffs = { seen: !!arena && vis(arena), on: [...document.querySelectorAll("#buff-stack .buff-pill")].map(e => ({ key: e.dataset.k, name: e.getAttribute("aria-label") || "", t: txt(e.querySelector("b")) })),
+    bag: [...document.querySelectorAll("#bag-panel .bag-cell[data-k$='-berry']")].map(e => ({ key: e.dataset.k, qty: +txt(e.querySelector(".bag-qty")).replace(/\D/g, "") || 0 })) };
+  return { buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species };
 }
 async function runInGame(func) {
   const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || ""));
@@ -116,6 +120,8 @@ async function runInGame(func) {
         state.team = g.team.map(m => ({ id: m.id && baseId(m.id), lv: lvOf(m.t) })).filter(m => m.id);
         save();
       }
+      syncBerries(g.buffs);
+      if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
     }
     return g;
   } catch (e) { toast("读取失败：刷新游戏页后再试"); return null; }
@@ -205,42 +211,58 @@ function currentFoes() {
   }).filter(Boolean);
 }
 function renderFoes() {
+  renderCtx(); renderVerdict(); renderDex(); $("#tradeOut").replaceChildren();
   $("#teamOut").replaceChildren();
   $("#foes").replaceChildren(el("div", { className: "chips" }, currentFoes().map(f =>
     el("span", { className: "chip" }, `${f.p.name} ${f.lv} `, badges(f.p.types)))));
 }
 $("#region").append(...[...REGIONS, "自定义"].map(r => el("option", { textContent: r })));
-$("#region").onchange = e => { state.region = e.target.value; state.leader = 0; save(); fillLeaders(); renderFoes(); };
-$("#leader").onchange = e => { state.leader = +e.target.value; save(); renderFoes(); };
-$("#custom").oninput = renderFoes;
+$("#region").onchange = e => { state.follow = false; state.title = ""; $("#chapterOut").replaceChildren(); state.region = e.target.value; state.leader = 0; save(); fillLeaders(); renderFoes(); };
+$("#leader").onchange = e => { state.follow = false; state.title = ""; $("#chapterOut").replaceChildren(); state.leader = +e.target.value; save(); renderFoes(); };
+$("#custom").oninput = () => { state.follow = false; state.title = ""; renderFoes(); };
 
 function setCustom(foes) {
   state.region = "自定义"; $("#region").value = "自定义"; fillLeaders();
   $("#custom").value = foes.map(f => `${f.p.name} ${f.lv}`).join("，"); renderFoes();
 }
-$("#readChapter").onclick = async () => {
-  const g = await runInGame(collectGame); if (!g) return;
+function applyChapter(g) {
   const out = $("#chapterOut"), c = parseChapter(g.title);
-  const wild = g.wild.sort((a, b) => b.pct - a.pct).map(w => {
+  const wild = [...g.wild].sort((a, b) => b.pct - a.pct).map(w => {
     const p = byId.get(baseId(w.id)), r = w.t.match(/(\d+)\s*[-–]\s*(\d+)/);
     return p && { p, lv: r ? +r[2] : levelIn(w.t) || 50 };
   }).filter(Boolean).filter((f, i, a) => a.findIndex(x => x.p === f.p) === i).slice(0, 6);
-  const nodes = [];
+  const before = `${state.region}|${state.leader}|${$("#custom").value}`;
+  let note = "";
   if (c) {
-    state.region = c.region; $("#region").value = c.region;
-    if (c.leader >= 0) state.leader = c.leader;
-    const caps = (g.titleLv.match(/\d+/g) || []).map(Number).filter(n => n <= 100);
-    state.cap = c.leader >= 0 && caps.length ? { region: c.region, leader: c.leader, lv: Math.max(...caps) } : null;
-    fillLeaders(); renderFoes(); save();
-    nodes.push(el("p", {}, "当前：", el("b", { textContent: g.title }), c.leader >= 0 ? "，已选好这一章的守关对手。" : "。这一章没有固定的守关对手，可以按野生宝可梦配队。"));
+    if (c.leader >= 0) {
+      const caps = (g.titleLv.match(/\d+/g) || []).map(Number).filter(n => n <= 100);
+      Object.assign(state, { region: c.region, leader: c.leader, cap: caps.length ? { region: c.region, leader: c.leader, lv: Math.max(...caps) } : null });
+      $("#region").value = c.region; fillLeaders();
+    } else {
+      note = "这一章没有固定的守关对手" + (wild.length ? "，先按这里的野生宝可梦算。" : "，请在下面选一个对手。");
+      if (wild.length) setCustom(wild);
+    }
   } else {
     const id = findNames(g.title)[0];
-    if (id) { setCustom([{ p: byId.get(id), lv: lvOf(g.titleLv) || 50 }]); nodes.push(el("p", {}, "当前：", el("b", { textContent: g.title }), "，已设为对手。")); }
-    else if (!wild.length) return toast("没读到当前章节。请先回到游戏的冒险主界面");
+    if (!id) return false;
+    setCustom([{ p: byId.get(id), lv: lvOf(g.titleLv) || 50 }]);
   }
-  if (wild.length) nodes.push(el("button", { textContent: `改为按这里的野生宝可梦配队（${wild.map(f => f.p.name).join("、")}）`, onclick: () => setCustom(wild) }));
-  out.replaceChildren(...nodes);
+  state.follow = true; state.title = g.title; save();
+  if (before !== `${state.region}|${state.leader}|${$("#custom").value}`) renderFoes(); else renderCtx();
+  out.replaceChildren(...[note && el("p", { textContent: note }),
+    wild.length && state.region !== "自定义" ? el("button", { textContent: "改为按这里的野生宝可梦算", onclick: () => { state.follow = false; setCustom(wild); state.title = "本地野生宝可梦"; save(); renderCtx(); out.replaceChildren(); } }) : null].filter(Boolean));
+  return true;
+}
+$("#readChapter").onclick = async () => {
+  const g = await runInGame(collectGame); if (!g) return;
+  toast(applyChapter(g) ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险主界面");
 };
+const foeName = () => state.region === "自定义" ? (state.title || "自定义对手") : LEADERS.filter(l => l[0] === state.region)[state.leader][1].replace(/^\d+ /, "");
+function renderCtx() {
+  const auto = state.follow && state.title;
+  $("#ctxText").replaceChildren(el("b", { textContent: state.region === "自定义" ? foeName() : `${state.region} · ${foeName()}` }),
+    el("small", { textContent: (auto ? `正在打：${state.title}` : "手动选的对手") + `，按 Lv.${currentFoes().length ? capFor(currentFoes()) : "?"} 算` }));
+}
 
 function reason(m, foes) {
   const good = foes.filter(f => m.p.types.some(t => eff(t, f.p.types) > 1)).map(f => f.p.name);
@@ -266,10 +288,16 @@ $("#go").onclick = () => {
   const nodes = [];
   if (ids.length) {
     const unknown = ids.filter(id => !state.box[id]).length;
-    const pool = ids.map(id => ({ p: byId.get(id), lv: useCap ? cap : state.box[id] || cap }));
-    const r = recommend(pool, foes, { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) });
+    const opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
+    const build = c => recommend(ids.map(id => ({ p: byId.get(id), lv: c ? cap : state.box[id] || cap })), foes, opt);
+    let r = build(useCap), far = false;
+    if (!useCap && r.rate < 25) { // 等级差太多时，按现在的等级挑没有意义，改挑练满后最强的
+      far = true;
+      r = { team: build(true).team.map(m => ({ p: m.p, lv: state.box[m.p.id] || cap })) };
+    }
     nodes.push(el("h2", { textContent: "推荐阵容" }), scoreBox(winRate(r.team, foes), useCap ? `都练到 Lv.${cap} 时的通关率` : "按现在等级的通关率"));
     if (!useCap) nodes.push(scoreBox(winRate(r.team.map(m => ({ p: m.p, lv: Math.max(cap, 1) })), foes), `都练到 Lv.${cap} 时的通关率`));
+    if (far) nodes.push(el("p", { textContent: `现在等级还差得多，这套是按练到 Lv.${cap} 挑的，照着它练级就行。` }));
     if (unknown && !useCap) nodes.push(el("p", { className: "hint", textContent: `有 ${unknown} 只没读到等级，按 Lv.${cap} 算了，结果会偏乐观。` }));
     nodes.push(el("p", { className: "hint", textContent: "从上到下就是建议的出场顺序。右边是它对这组对手的实力分，满分 100。" }));
     r.team.forEach((m, i) => nodes.push(memberCard(m, i, foes)));
@@ -282,10 +310,15 @@ $("#go").onclick = () => {
   out.replaceChildren(...nodes);
 };
 
+// 某只（按等级上限内能进化到的形态）打当前对手有多强
+function versus(p) {
+  const foes = currentFoes(); if (!foes.length) return null;
+  const cap = capFor(foes), at = stageAt(p, cap), n = memberScore({ p: at, lv: cap }, foes).score;
+  return { n, node: el("p", {}, `打${foeName()}：`, el("b", { className: toneOf(n), textContent: `${n} 分` }), at === p ? `（练到 Lv.${cap}）` : `（练到 Lv.${cap}，进化成${at.name}）`) };
+}
 $("#rate").onclick = async () => {
-  const foes = currentFoes(), out = $("#teamOut");
+  const out = $("#teamOut"), g = await runInGame(collectGame), foes = currentFoes();
   if (!foes.length) return toast("先填要打的对手");
-  const g = await runInGame(collectGame);
   if (!state.team.length) return g && toast("没读到队伍。请在游戏的冒险主界面或“队伍/电脑”页再点一次");
   const stale = !g?.team.length;
   const cap = capFor(foes), oneLegend = $("#oneLegend").checked;
@@ -352,6 +385,7 @@ $("#readTrade").onclick = async () => {
   }
   if (!rows.length) (await readText())?.forEach((_, id) => { const p = byId.get(id); if (!p.legend) { const v = tradeValue(p, box); rows.push({ p, o: { get: {} }, v, key: id, s: v.s }); } });
   if (!rows.length) return;
+  for (const r of rows) { r.vs = versus(r.p); if (r.vs) r.s += Math.max(-8, Math.min(10, (r.vs.n - 55) / 4)); }
   const seen = new Set();
   rows = rows.sort((a, b) => b.s - a.s).filter(r => !seen.has(r.key) && seen.add(r.key));
   const sil = rows.filter(r => r.o.get.unknown).length;
@@ -359,13 +393,13 @@ $("#readTrade").onclick = async () => {
   const draw = () => out.replaceChildren(
     box.size ? "" : el("p", { className: "hint", textContent: "先在“配队”里录入盒子，才能判断你缺什么。" }),
     sil ? el("label", { className: "check" }, el("input", { type: "checkbox", checked: only, onchange: e => { only = e.target.checked; draw(); } }), ` 只看剪影（${sil} 个）`) : "",
-    ...rows.filter(r => !only || r.o.get.unknown).slice(0, 40).map(({ p, q, o, v, c, can, note }) => el("div", { className: "mon" },
+    ...rows.filter(r => !only || r.o.get.unknown).slice(0, 40).map(({ p, q, o, v, c, can, note, vs }) => el("div", { className: "mon" },
       el("div", { className: "pair" }, pic(p, { src: o.get.src, sil: o.get.unknown, big: true }), q ? [el("span", { textContent: "⇄" }), pic(q, { src: o.give.src, sil: o.give.unknown, big: true })] : null,
         o.at ? el("small", { textContent: `页面第 ${o.at} 个` + (o.who ? `\n${o.who}` : "") }) : null),
       el("header", {}, el("b", { textContent: p.name }), badges(p.types), tag(o.get), c && !c.text ? el("span", { className: `push ${c.tone}`, textContent: c.verdict }) : ""),
       q ? el("p", {}, "要给：", el("b", { textContent: q.name }), can ? "（你有）" : "（你现在给不了）") : "",
       note ? el("p", { className: "hint", textContent: note + (can ? "，有你能接受的" : "") }) : "",
-      el("p", { textContent: v.why.join("；") + "。" }),
+      vs && vs.node, el("p", { textContent: v.why.join("；") + "。" }),
       el("button", { textContent: "这是谁", onclick: () => showDex(p) }))));
   draw();
 };
@@ -388,6 +422,7 @@ function renderDex() {
       kv("打谁疼", badges(strongVs(p))), kv("特别怕（4 倍）", badges(d.x4)), kv("怕（2 倍）", badges(d.x2)), kv("抗打", badges(d.half)), kv("完全免疫", badges(d.zero)),
       kv("进化家族", chain.flatMap(([n, k], i) => [i ? (k ? " → " : " / ") : "", n === p ? el("b", { textContent: n.name }) : el("a", { href: "#", textContent: n.name, onclick: e => { e.preventDefault(); showDex(n); } }), n.trade ? "（交易进化）" : ""])),
       kv("我的盒子", owned().has(p.id) ? "已有" : "没有")),
+    versus(p)?.node,
     el("a", { href: `https://wiki.52poke.com/wiki/${encodeURIComponent(p.name)}`, target: "_blank", rel: "noreferrer", textContent: "看图片和详细资料（神奇宝贝百科）" })));
 }
 $("#q").oninput = renderDex;
@@ -397,17 +432,39 @@ function schedule(b) {
   chrome.alarms.clear("berry:" + b.id);
   if (b.end > Date.now()) chrome.alarms.create("berry:" + b.id, { when: Math.max(Date.now() + 1000, b.end - state.ahead * 60000) });
 }
+const MAX_STACK = 8; // 同种果子最多累加 8 个的时长（v0.6.332）
+// 用游戏里的倒计时校准提醒
+function syncBerries(b) {
+  if (!b || !state.berries) return;
+  let found = 0;
+  for (const x of b.on) {
+    const left = parseLeft(x.t); if (!left) continue;
+    let it = state.berries.find(y => y.key === x.key);
+    if (!it) state.berries.push(it = { id: x.key, key: x.key, name: x.name || x.key });
+    it.end = Date.now() + left; schedule(it); found++;
+  }
+  // 冒险画面看得到、但没有在生效的，清零
+  if (b.seen) for (const it of state.berries) if (it.key && it.end && !b.on.some(x => x.key === it.key)) { it.end = 0; schedule(it); }
+  for (const it of state.berries) { const c = b.bag.find(x => x.key === it.key); if (c) it.qty = c.qty; }
+  if (found || b.seen) { save(); if (!$("#berry").hidden) renderBerries(); }
+  return found;
+}
+$("#readBerry").onclick = async () => {
+  const g = await runInGame(collectGame); if (!g) return;
+  const n = g.buffs.on.length;
+  toast(n ? `读到 ${n} 种正在生效的果子` : g.buffs.seen ? "现在没有果子在生效" : "没读到。请先回到游戏的冒险主界面");
+};
 function renderBerries() {
   $("#berries").replaceChildren(...state.berries.map(b => {
     const left = Math.max(0, (b.end || 0) - Date.now()), s = Math.ceil(left / 1000);
     const pad = n => String(n).padStart(2, "0");
     return el("div", { className: "mon" },
-      el("header", {}, el("b", { textContent: b.name }),
+      el("header", {}, el("b", { textContent: b.name }), b.qty != null && el("span", { className: "qty", textContent: `背包剩 ${b.qty} 个` }),
         el("span", { className: "time push" + (left ? "" : " mid"), textContent: left ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : "没有在生效" })),
       el("div", { className: "row" }, "刚吃了",
         [1, 2, 3, 4].map(n => el("button", { textContent: `${n} 个`, onclick: () => {
-          // 游戏里同种果子会累加，最多 4 个的时长
-          b.end = Math.min(Math.max(Date.now(), b.end || 0) + n * state.dur * 60000, Date.now() + 4 * state.dur * 60000);
+          // 游戏里同种果子会累加，有上限
+          b.end = Math.min(Math.max(Date.now(), b.end || 0) + n * state.dur * 60000, Date.now() + MAX_STACK * state.dur * 60000);
           schedule(b); save(); renderBerries();
         } }))),
       el("div", { className: "row" },
@@ -434,9 +491,10 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => switchTab
 $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en })));
 (async () => {
   Object.assign(state, await chrome.storage.local.get(Object.keys(state)));
+  for (const b of state.berries) b.key ??= { exp: "pinap-berry", coin: "lansat-berry" }[b.id]; // 旧版本存下的数据补上编号
   thumbs = (await chrome.storage.local.get("thumbs")).thumbs || {};
   $("#ver").textContent = `小参谋 ${chrome.runtime.getManifest().version}，按游戏 v0.6.332 适配`;
-  state.berries ??= [{ id: "exp", name: "经验果子（凰梨果）", end: 0 }, { id: "coin", name: "金币果子（兰萨果）", end: 0 }];
+  state.berries ??= [{ id: "exp", key: "pinap-berry", name: "经验果子（凰梨果）", end: 0 }, { id: "coin", key: "lansat-berry", name: "金币果子（兰萨果）", end: 0 }];
   $("#region").value = state.region; $("#dur").value = state.dur; $("#ahead").value = state.ahead;
   fillLeaders(); renderBox(); renderFoes(); switchTab("team");
 })();

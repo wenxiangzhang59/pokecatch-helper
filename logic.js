@@ -250,6 +250,19 @@ function parseChapter(title) {
   return { region, chapter: n, leader: i };
 }
 
+// 在等级上限内能进化到的最强形态
+function stageAt(p, cap) {
+  const next = p.next.filter(q => q.minLv <= cap && !q.trade).map(q => stageAt(q, cap));
+  return [p, ...next].reduce((a, b) => b.bst > a.bst ? b : a);
+}
+// 游戏里的倒计时文字 → 毫秒
+function parseLeft(t) {
+  const c = t.match(/(\d+(?::\d+)+)/);
+  if (c) return c[1].split(":").reduce((a, x) => a * 60 + +x, 0) * 1000;
+  const g = re => +(t.match(re) || [])[1] || 0;
+  return (g(/(\d+)\s*(?:h|小时|小時)/i) * 3600 + g(/(\d+)\s*(?:min|m\b|分)/i) * 60 + g(/(\d+)\s*(?:s\b|秒)/i)) * 1000;
+}
+
 // 交易价值（0–100 左右）及理由
 function tradeValue(p, box, giving = false, unseen = false) {
   const top = finals(p).reduce((a, b) => b.bst > a.bst ? b : a);

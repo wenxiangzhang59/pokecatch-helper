@@ -15,6 +15,19 @@
 </nav>
 <datalist id="names"></datalist>
 
+<div id="ctx">
+  <div class="ctxrow"><div id="ctxText"></div><button id="readChapter" class="primary">更新章节</button></div>
+  <div id="chapterOut" aria-live="polite"></div>
+  <details><summary>换个对手</summary>
+    <div class="row">
+      <select id="region" aria-label="地区"></select>
+      <select id="leader" aria-label="对手"></select>
+    </div>
+    <div id="customWrap" hidden><input id="custom" placeholder="例：大岩蛇 15，小拳石 14" aria-label="自定义对手"></div>
+  </details>
+  <div id="foes"></div>
+</div>
+
 <section id="team">
   <h2>我有哪些宝可梦</h2>
   <p class="hint">在游戏里打开“队伍/电脑”，再点下面的按钮。列表很长就往下滚一屏再读一次，会累加。被地区锁住的会自动跳过。</p>
@@ -27,17 +40,7 @@
   </form>
   <details id="boxWrap"><summary>我的盒子 <span id="boxCount"></span></summary><div id="boxList"></div></details>
 
-  <h2>要打谁</h2>
-  <button id="readChapter" class="wide">读取我正在打的章节</button>
-  <div id="chapterOut" aria-live="polite"></div>
-  <div class="row">
-    <select id="region" aria-label="地区"></select>
-    <select id="leader" aria-label="对手"></select>
-  </div>
-  <div id="customWrap" hidden>
-    <input id="custom" placeholder="例：大岩蛇 15，小拳石 14" aria-label="自定义对手">
-  </div>
-  <div id="foes"></div>
+  <h2>打分和推荐</h2>
   <label class="check"><input type="checkbox" id="oneLegend" checked> 队伍里最多 1 只传说（精英、联盟的规则）</label>
   <label class="check"><input type="checkbox" id="sameLv"> 按等级上限估算（假设都已练到对手最高等级）</label>
   <button id="rate" class="primary wide">给我现在的队伍打分</button>
@@ -80,7 +83,9 @@
 
 <section id="berry" hidden>
   <h2>果子到期提醒</h2>
-  <p class="hint">自动吃果子属于“代替你玩的工具”，游戏规则算作弊，所以这里只提醒。经验果子是凰梨果（经验 +25%），金币果子是兰萨果（金币 +25%）。你在游戏里吃完后，回来点一下吃了几个。</p>
+  <p class="hint">自动吃果子属于“代替你玩的工具”，游戏规则算作弊，所以这里只提醒。经验果子是凰梨果（经验 +25%），金币果子是兰萨果（金币 +25%）。也可以手动点“刚吃了”几个。</p>
+  <button id="readBerry" class="primary wide">从游戏读取剩余时间</button>
+  <p class="hint">在冒险主界面读取，正在生效的果子会自动填上剩余时间。之后又吃了新的，再点一次就行。</p>
   <div id="berries"></div>
   <form id="addBerry" class="row">
     <input name="n" placeholder="加一种果子" aria-label="果子名字" maxlength="12">
