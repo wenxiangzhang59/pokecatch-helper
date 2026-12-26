@@ -174,13 +174,20 @@ function improve(team, cand, foes, { oneLegend = true, steps = 3, minGain = 4 } 
 function recommend(pool, foes, { oneLegend = true, current = [] } = {}) {
   const cand = pool.map(m => ({ ...m, q: memberScore(m, foes).score })).sort((a, b) => b.q - a.q).slice(0, 25);
   const starts = [pickTeam(pool, foes, { oneLegend })?.team];
-  const mine = current.map(id => pool.find(m => m.p.id === id)).filter(Boolean);
-  if (mine.length === 6 && teamOk(mine, oneLegend)) starts.push(mine);
   const done = starts.filter(Boolean).flatMap(t => {
     const r = improve(t, cand, foes, { oneLegend, steps: 6, minGain: 1 }), o = bestOrder(r.team, foes).team;
     return [r, { team: o, rate: winRate(o, foes) }];
   });
-  return done.sort((a, b) => b.rate - a.rate)[0] || null;
+  const best = done.sort((a, b) => b.rate - a.rate)[0] || null;
+  // 能少换就少换：从现在的队伍出发，提升不到 3% 的不换；结果差不多就用它
+  const mine = current.map(id => pool.find(m => (m.src || m.p).id === id)).filter(Boolean);
+  if (best && mine.length === 6 && teamOk(mine, oneLegend)) {
+    let r = improve(mine, cand, foes, { oneLegend, steps: 6, minGain: 3 });
+    const o = bestOrder(r.team, foes).team, or = winRate(o, foes);
+    if (or - r.rate >= 3) r = { team: o, rate: or };
+    if (r.rate >= best.rate - 3) return r;
+  }
+  return best;
 }
 
 // 长期阵容：六只合起来，在全部地区的守关战里都有人能打（后期的仗更重要）

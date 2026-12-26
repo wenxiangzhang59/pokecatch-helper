@@ -309,6 +309,7 @@ function currentFoes() {
 }
 function renderFoes() {
   renderCtx(); renderVerdict(); renderDex(); if (tradeRows.length) drawTrade(); drawPick();
+  setTeamView("");
   $("#teamOut").replaceChildren(el("p", { className: "hint", textContent: "“给队伍打分”：游戏停在冒险画面或“队伍/电脑”页，评价你现在的六只并建议换谁。“从盒子推荐”：从你读取过的宝可梦里挑最合适的六只。" }));
   $("#foes").replaceChildren(el("div", { className: "chips" }, currentFoes().map(f =>
     el("span", { className: "chip" }, `${f.p.name} ${f.lv} `, badges(f.p.types)))));
@@ -388,9 +389,15 @@ const wishFold = (foes, cap, open) => {
     list(wish.map(({ p }) => item(p, p.name, haveTag(p), points(memberScore({ p, lv: cap }, foes).score, p), reason({ p }, foes), longNode(p), el("button", { textContent: "这是谁", onclick: () => showDex(p) })))),
     el("p", { className: "hint", textContent: "不一定在当前章节就能抓到。" })) : null;
 };
+// 当前显示的是哪种结果：打分还是推荐
+function setTeamView(v) {
+  $("#rate").classList.toggle("primary", v !== "go"); $("#go").classList.toggle("primary", v === "go");
+  $("#goBy").hidden = v !== "go";
+}
 $("#go").onclick = () => {
   const foes = currentFoes(), out = $("#teamOut");
   if (!foes.length) return toast("先选要打的对手");
+  setTeamView("go");
   const cap = capFor(foes), ids = Object.keys(state.box).map(Number), useCap = $("#sameLv").checked;
   if (!ids.length) return out.replaceChildren(...[needBox("推荐要从你有的宝可梦里挑，先去读取一下。"), wishFold(foes, cap, true)].filter(Boolean));
   const unknown = ids.filter(id => !state.box[id]).length;
@@ -406,10 +413,14 @@ $("#go").onclick = () => {
   const top = r.team.map(m => ({ p: stageAt(m.src, cap), lv: cap })), now = r.team.map(m => ({ p: m.src, lv: state.box[m.src.id] || cap }));
   const avgLong = Math.round(r.team.reduce((a, m) => a + longOf(m.src), 0) / r.team.length);
   const say = { now: far ? "等级还差得多，照这套练级。" : "按下面的顺序出场。", mix: "能过这一章，又尽量用值得养的。", long: "按整个地图挑的，这一章不一定最合适。" }[state.goBy];
+  const cur = state.team.map(m => m.id), used = r.team.map(m => m.src.id);
+  const down = cur.filter(id => !used.includes(id)).map(id => byId.get(id).name), up = used.filter(id => !cur.includes(id)).map(id => byId.get(id).name);
+  const diff = !cur.length ? "" : !up.length ? "和你现在的队伍一样，不用换人" + (used.join() !== cur.join() ? "，只调出场顺序。" : "。") : `和现在比：换上 ${up.join("、")}` + (down.length ? `，换下 ${down.join("、")}。` : "。");
   out.replaceChildren(...[
+    el("h2", { textContent: "从盒子里挑出的推荐阵容" }), diff ? el("p", { textContent: diff }) : null,
     summaryCard(winRate(top, foes), winRate(now, foes), cap, `${say}六只平均长期 ${avgLong} 分。`.replace("六只", r.team.length === 6 ? "六只" : `${r.team.length} 只`)),
     unknown ? el("p", { className: "hint", textContent: `有 ${unknown} 只没读到等级，按 Lv.${cap} 算，会偏乐观。` }) : null,
-    list(now.map((m, i) => item(m.p, `${i + 1}. ${m.p.name}`, `现在 Lv.${m.lv}` + (m.lv < cap ? `，还要练 ${cap - m.lv} 级` : "") + (top[i].p !== m.p ? `，会进化成${top[i].p.name}` : ""), points(memberScore(top[i], foes).score, m.p), reason(top[i], foes), longNode(m.p)))),
+    list(now.map((m, i) => item(m.p, `${i + 1}. ${m.p.name}`, [cur.length && !cur.includes(m.p.id) ? el("span", { className: "tag have-yes", textContent: "换上" }) : null, " ", `现在 Lv.${m.lv}` + (m.lv < cap ? `，还要练 ${cap - m.lv} 级` : "") + (top[i].p !== m.p ? `，会进化成${top[i].p.name}` : "")], points(memberScore(top[i], foes).score, m.p), reason(top[i], foes), longNode(m.p)))),
     wishFold(foes, cap, false), aboutScore()
   ].filter(Boolean));
 };
@@ -425,6 +436,7 @@ function versus(p) {
 $("#rate").onclick = async () => {
   const out = $("#teamOut"), g = await runInGame(collectGame), foes = currentFoes();
   if (!foes.length) return toast("先填要打的对手");
+  setTeamView("rate");
   if (!state.team.length) return g && toast("没读到队伍。请在游戏的冒险主界面或“队伍/电脑”页再点一次");
   const stale = !g?.team.length;
   const cap = capFor(foes), oneLegend = $("#oneLegend").checked;
@@ -450,11 +462,11 @@ $("#rate").onclick = async () => {
       el("span", { className: `num ${toneOf(r.order.rate)}` }, `${r.order.rate}%`, el("small", { textContent: "调后" }))) : null
   ].filter(Boolean);
   out.replaceChildren(...[
-    summaryCard(r.rate, r.now, cap, verdict),
+    el("h2", { textContent: "你现在队伍的评分" }), summaryCard(r.rate, r.now, cap, verdict),
     stale ? el("p", { className: "hint", textContent: "这一页没有队伍，用的是上次读到的。" }) : null,
     pool.length ? null : needBox("还不知道你有哪些宝可梦，所以换人建议里都是你没有的。"),
     tips.length ? el("h2", { textContent: "先改这里" }) : null, tips.length ? list(tips) : null,
-    el("h2", { textContent: "现在的队伍" }),
+    el("h2", { textContent: "每一只" }),
     list(team.map((m, i) => {
       const mem = r.members[i], best = mem.swaps[0];
       return item(m.p, `${i + 1}. ${m.p.name}`, [`Lv.${m.lv}`, best ? `，可${best.evo ? "进化成" : "换"}${best.p.name}` : ""], points(mem.score, m.p),
