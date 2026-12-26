@@ -654,7 +654,8 @@ function boostNow() {
   if (fed.length) step("这样喂", list(fed.map(m => { const s0 = r.start.find(x => x.src === m.src), p0 = stageAt(m.src, s0.lv);
     return row(m.p, `${p0.name} Lv.${s0.lv} → ${m.p !== p0 ? m.p.name + " " : ""}Lv.${m.lv}`, `${pct(s0)}${m.use[RARE] && m.mid > s0.lv ? `先喂 ${names({ ...m.use, [RARE]: 0 })} 到 Lv.${m.mid}，再用神奇糖果×${m.use[RARE]}` : names(m.use)}${m.p !== p0 && !m.evo.length ? "，途中会进化" : ""}`); })));
   const pin = state.berries.find(b => b.key === "pinap-berry");
-  if (left.length) step("剩下的靠打怪练", el("p", { textContent: `${left.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
+  const maxed = left.length ? winRate(r.team.map(m => ({ p: stageAt(m.p, cap), lv: cap })), foes) : r.rate;
+  if (left.length) step(r.rate >= 95 ? "打怪练级（可以不练）" : "剩下的靠打怪练", el("p", { textContent: r.rate >= 95 ? `上面的 ${r.rate}% 没算这一步，不练也能过这一章。想练满的话：` : `上面的 ${r.rate}% 没算这一步。全部练到上限 Lv.${cap}，大约能到 ${Math.max(maxed, r.rate)}%。` }), el("p", { textContent: `${left.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
   const kept = Object.keys(CANDY).filter(k => r.items[k] > 0).map(k => `${nameOf(k)}×${r.items[k]}`), tips = [];
   const full = r.team.every(m => m.lv >= cap);
   if (full && fed.length) tips.push(`六只都练到了这一章的上限 Lv.${cap}，再喂会浪费。`);
@@ -690,7 +691,7 @@ function boostNow() {
     el("div", { className: "lineup" }, changed ? el("span", { className: "cap", textContent: "优化后" }) : null, after),
     el("table", { className: "cmp" }, el("tr", {}, el("th"), el("th", { textContent: "现在" }), el("th", { textContent: "优化后" })),
       line("这一章通关率", before, r.rate, "%"), tb ? line(`${state.region}剩下的平均`, ta && ta.avg, tb.avg, "%") : null, tb ? line("其中最难的一场", ta && ta.min, tb.min, "%") : null, by === "mix" || by === "long" ? line("平均长期分", la, lb, "") : null),
-    changed && free !== r.rate ? el("p", { className: "hint", textContent: `只换人和进化是 ${free}%，加上糖果和金币到 ${r.rate}%。` }) : null,
+    changed ? el("p", { className: "hint", textContent: `“优化后”是照下面步骤换人、进化、喂完糖果就去打${left.length ? "，不算之后打怪练的级" : ""}。${free === before ? "" : `只换人和进化是 ${free}%。`}` }) : null,
     tips.length ? el("ul", { className: "tips" }, tips.map(t => el("li", { textContent: t }))) : null, ...steps,
     wait.length ? el("details", {}, el("summary", { textContent: `还能用道具进化的（${wait.length}）` }), el("ul", { className: "tips" }, wait.map(t => el("li", { textContent: t })))) : null,
     el("p", { className: "hint", textContent: boostNow.fresh ? "队伍六只的等级和经验是刚刚读到的。" : "没读到现在的队伍，用的是上次的等级和经验。想要最准，就让游戏停在冒险画面或“队伍/电脑”页再点一次。" }),
