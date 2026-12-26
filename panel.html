@@ -54,6 +54,7 @@
       <li>游戏刚更新过的话，可能要等插件适配，页面最底下写着适配的版本。</li>
     </ul>
   </details>
+  <div class="reset"><p class="hint">读乱了，或者换了存档，就清空重来。只清小参谋记的，不影响游戏。</p><button id="reset">清空重来</button></div>
 </section>
 
 <section id="box" hidden>
@@ -78,6 +79,11 @@
     <button id="rate" class="primary">给队伍打分</button>
     <button id="go">从盒子推荐</button>
   </div>
+  <fieldset id="goBy"><legend>推荐时看重</legend>
+    <label><input type="radio" name="by" value="now"><span>过这一章</span></label>
+    <label><input type="radio" name="by" value="mix"><span>两者兼顾</span></label>
+    <label><input type="radio" name="by" value="long"><span>长期培养</span></label>
+  </fieldset>
   <div id="teamOut" aria-live="polite"></div>
   <details class="fold"><summary>计算设置</summary>
     <label class="check"><input type="checkbox" id="oneLegend" checked> 最多 1 只传说（精英、联盟的规则）</label>

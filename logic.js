@@ -183,6 +183,35 @@ function recommend(pool, foes, { oneLegend = true, current = [] } = {}) {
   return done.sort((a, b) => b.rate - a.rate)[0] || null;
 }
 
+// 长期阵容：六只合起来，在全部地区的守关战里都有人能打（后期的仗更重要）
+function longTeam(pool, scoreOf, { oneLegend = true } = {}) {
+  const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 40).map(m => {
+    const path = pathTo(m.src, lineAvg(m.src, LEADERS).final);
+    return { m, v: LEADERS.map(l => { const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), lv = Math.max(...foes.map(f => f.lv)); return memberScore({ p: onPath(path, lv), lv }, foes).score * lv; }) };
+  });
+  const value = t => LEADERS.reduce((s, _, k) => { const x = t.map(c => c.v[k]).sort((a, b) => b - a); return s + x[0] + 0.6 * (x[1] || 0) + 0.4 * (x[2] || 0) + 0.2 * (x[3] || 0); }, 0) + t.reduce((s, c) => s + 25 * scoreOf(c.m.src), 0);
+  const ok = (t, c) => !t.some(x => x.m.src.family === c.m.src.family) && !(oneLegend && c.m.src.legend && t.some(x => x.m.src.legend));
+  const team = [];
+  while (team.length < 6) {
+    let best = null;
+    for (const c of cand) if (!team.includes(c) && ok(team, c)) { const s = value([...team, c]); if (!best || s > best.s) best = { s, c }; }
+    if (!best) break;
+    team.push(best.c);
+  }
+  return team.map(c => c.m);
+}
+// 兼顾：通关率不明显下降的前提下，尽量只用长期分高的
+function balancedTeam(pool, foes, scoreOf, opt) {
+  const best = recommend(pool, foes, opt);
+  for (const min of [85, 75, 65, 55, 45]) {
+    const part = pool.filter(m => scoreOf(m.src) >= min);
+    if (new Set(part.map(m => m.src.family)).size < Math.min(6, new Set(pool.map(m => m.src.family)).size)) continue;
+    const r = recommend(part, foes, opt);
+    if (r && r.team.length >= best.team.length && r.rate >= best.rate - 10) return r;
+  }
+  return best;
+}
+
 // 评价现有队伍，并找每个位置最好的替换。所有人按 cap 级比较
 function reviewTeam(team, pool, extra, foes, cap, { oneLegend = true } = {}) {
   const at = p => ({ p, lv: cap });

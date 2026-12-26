@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false };
+const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -211,6 +211,18 @@ function renderGuide() {
     n === steps.length ? el("li", { className: "end" }, el("span", { className: "mark", textContent: "★" }), el("div", {}, el("b", { textContent: "都会用了" }), el("small", { textContent: "平时只要：打到新章节点“更新章节”，抓到新的就去“盒子”再读一次，然后打分。" }))) : "");
 }
 
+$("#reset").onclick = async () => {
+  if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
+  state.berries.forEach(b => { b.end = 0; delete b.qty; schedule(b); });
+  Object.assign(state, { mons: {}, manual: {}, legacy: false, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0 });
+  rebuildBox(); tradeRows = []; thumbs = {};
+  await chrome.storage.local.remove("thumbs"); await save();
+  $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
+  for (const id of ["#boxPreview", "#chapterOut", "#tradeOut"]) $(id).replaceChildren();
+  $("#tradeBar").hidden = true;
+  fillLeaders(); renderBox(); renderFoes(); renderGuide(); scrollTo(0, 0); toast("已清空，从第一步重新开始");
+};
+
 // ---------- 盒子 ----------
 function renderBox() {
   const ids = Object.keys(state.box).map(Number).sort((a, b) => a - b);
@@ -380,17 +392,26 @@ $("#go").onclick = () => {
   if (!ids.length) return out.replaceChildren(...[needBox("推荐要从你有的宝可梦里挑，先去读取一下。"), wishFold(foes, cap, true)].filter(Boolean));
   const unknown = ids.filter(id => !state.box[id]).length;
   const opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
-  const build = c => recommend(ids.map(id => { const src = byId.get(id); return { p: c ? stageAt(src, cap) : src, src, lv: c ? cap : state.box[id] || cap }; }), foes, opt);
-  let r = build(useCap), far = false;
-  if (!useCap && r.rate < 25) { far = true; r = build(true); } // 等级差太多时，改挑练满后最强的
+  const poolAt = c => ids.map(id => { const src = byId.get(id); return { p: c ? stageAt(src, cap) : src, src, lv: c ? cap : state.box[id] || cap }; });
+  let r, far = false;
+  if (state.goBy === "long") r = { team: bestOrder(longTeam(poolAt(true), longOf, opt), foes).team };
+  else {
+    const build = c => state.goBy === "mix" ? balancedTeam(poolAt(c), foes, longOf, opt) : recommend(poolAt(c), foes, opt);
+    r = build(useCap || state.goBy === "mix"); // 兼顾是为了往后养，按练满来比
+    if (!useCap && state.goBy === "now" && r.rate < 25) { far = true; r = build(true); } // 等级差太多时，改挑练满后最强的
+  }
   const top = r.team.map(m => ({ p: stageAt(m.src, cap), lv: cap })), now = r.team.map(m => ({ p: m.src, lv: state.box[m.src.id] || cap }));
+  const avgLong = Math.round(r.team.reduce((a, m) => a + longOf(m.src), 0) / r.team.length);
+  const say = { now: far ? "等级还差得多，照这套练级。" : "按下面的顺序出场。", mix: "能过这一章，又尽量用值得养的。", long: "按整个地图挑的，这一章不一定最合适。" }[state.goBy];
   out.replaceChildren(...[
-    summaryCard(winRate(top, foes), winRate(now, foes), cap, far ? "等级还差得多，照这套练级。" : "按下面的顺序出场。"),
+    summaryCard(winRate(top, foes), winRate(now, foes), cap, `${say}六只平均长期 ${avgLong} 分。`.replace("六只", r.team.length === 6 ? "六只" : `${r.team.length} 只`)),
     unknown ? el("p", { className: "hint", textContent: `有 ${unknown} 只没读到等级，按 Lv.${cap} 算，会偏乐观。` }) : null,
     list(now.map((m, i) => item(m.p, `${i + 1}. ${m.p.name}`, `现在 Lv.${m.lv}` + (m.lv < cap ? `，还要练 ${cap - m.lv} 级` : "") + (top[i].p !== m.p ? `，会进化成${top[i].p.name}` : ""), points(memberScore(top[i], foes).score, m.p), reason(top[i], foes), longNode(m.p)))),
     wishFold(foes, cap, false), aboutScore()
   ].filter(Boolean));
 };
+
+document.querySelectorAll("#goBy input").forEach(x => x.onchange = () => { state.goBy = x.value; save(); $("#go").click(); });
 
 // 某只（按等级上限内能进化到的形态）打当前对手有多强
 function versus(p) {
@@ -600,7 +621,7 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   $("#region").value = state.region; $("#ahead").value = state.ahead;
   $("#notify").checked = state.notify; $("#aheadWrap").hidden = !state.notify;
   if (state.tSort === "top") state.tSort = "long";
-  $("#tSort").value = state.tSort; $("#tSil").checked = state.tSil;
+  $("#tSort").value = state.tSort; $(`#goBy [value=${state.goBy}]`).checked = true; $("#tSil").checked = state.tSil;
   fillLeaders(); renderBox(); renderFoes();
   switchTab(state.tab && Object.keys(state.box).length ? state.tab : "guide"); // 没用过的人先看指引
 })();
