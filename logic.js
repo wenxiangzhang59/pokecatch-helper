@@ -310,6 +310,19 @@ function lineAvg(p, leaders) {
   }
   return best;
 }
+// 本地区分：只算这个地区从第 from 场守关战起还没打的，给出超过百分之几的最终形态。排名基准算一次就留着
+const aheadCache = new Map();
+function aheadScore(p, region, from) {
+  const key = `${region}|${from}`;
+  let c = aheadCache.get(key);
+  if (!c) {
+    const leaders = LEADERS.filter(l => l[0] === region).slice(from);
+    c = { leaders, by: new Map(), rank: DEX.filter(q => !q.next.length && !q.legend).map(q => lineAvg(q, leaders).avg) };
+    aheadCache.set(key, c);
+  }
+  if (!c.by.has(p.id)) { const v = lineAvg(p, c.leaders).avg; c.by.set(p.id, Math.round(c.rank.filter(x => x <= v + 1e-9).length / c.rank.length * 100)); }
+  return c.by.get(p.id);
+}
 const longWord = n => n >= 80 ? "值得长期养" : n >= 50 ? "够用" : "过渡用";
 
 // 游戏里的倒计时文字 → 毫秒

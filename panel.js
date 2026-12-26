@@ -48,9 +48,12 @@ function have(p) {
 const haveTag = p => { const h = have(p); return el("span", { className: `tag have-${h.k}`, textContent: h.t }); };
 // 长期培养分
 const longOf = p => LONG[p.id][0];
+// 本地区分：当前地区从正在打的这一章起，往后还剩的守关战。自定义对手时没有
+const localOf = p => state.region === "自定义" ? null : aheadScore(p, state.region, state.leader);
 function longNode(p) {
   const r = LONG[p.id], f = byId.get(r[7]), by = REGIONS.map((n, i) => [n, r[i + 1]]).sort((a, b) => b[1] - a[1]);
-  return el("p", {}, "长期 ", el("b", { className: toneOf(r[0]), textContent: `${r[0]} 分` }), `，${longWord(r[0])}` + (f === p ? "。" : `，养成${f.name}${r[8] ? "（要交换进化）" : ""}。`),
+  const n = localOf(p), left = LEADERS.filter(l => l[0] === state.region).length - state.leader;
+  return el("p", {}, n === null ? null : [`${state.region}剩下 ${left} 场 `, el("b", { className: toneOf(n), textContent: `${n} 分` }), "。"], "长期（全部六个地区）", el("b", { className: toneOf(r[0]), textContent: `${r[0]} 分` }), `，${longWord(r[0])}` + (f === p ? "。" : `，养成${f.name}${r[8] ? "（要交换进化）" : ""}。`),
     `${by[0][0]} ${by[0][1]} 最强，${by[5][0]} ${by[5][1]} 最弱。`);
 }
 function lookup(s) {
@@ -308,7 +311,7 @@ function currentFoes() {
   }).filter(Boolean);
 }
 function renderFoes() {
-  renderCtx(); renderVerdict(); renderDex(); if (tradeRows.length) drawTrade(); drawPick();
+  renderCtx(); renderVerdict(); renderDex(); renderBox(); if (tradeRows.length) drawTrade(); drawPick();
   setTeamView("");
   $("#teamOut").replaceChildren(el("p", { className: "hint", textContent: "“给队伍打分”：游戏停在冒险画面或“队伍/电脑”页，评价你现在的六只并建议换谁。“从盒子推荐”：从你读取过的宝可梦里挑最合适的六只。" }));
   $("#foes").replaceChildren(el("div", { className: "chips" }, currentFoes().map(f =>
@@ -376,13 +379,13 @@ const item = (p, title, sub, num, ...more) => el("details", { className: "item" 
   el("summary", {}, pic(p), el("span", { className: "main" }, el("b", { textContent: title }), " ", badges(p.types), sub && el("small", {}, sub)), num),
   el("div", { className: "more" }, more));
 const numBox = (n, label) => el("span", { className: `num ${toneOf(n)}` }, String(n), el("small", { textContent: label }));
-const points = (n, p) => [n === null ? null : numBox(n, "本章"), numBox(longOf(p), "长期")];
+const points = (n, p) => [n === null ? null : numBox(n, "本章"), localOf(p) === null ? null : numBox(localOf(p), state.region), numBox(longOf(p), "长期")];
 const list = kids => el("div", { className: "list" }, kids);
 const summaryCard = (rate, now, cap, text) => el("div", { className: "score" }, el("span", { className: `grade ${toneOf(rate)}`, textContent: grade(rate) }),
   el("div", {}, el("b", { className: toneOf(rate), textContent: `通关率约 ${rate}%` }), el("small", { textContent: `　练到 Lv.${cap}` }),
     el("p", {}, now === null ? "" : `现在的等级约 ${now}%。`, text)));
 const aboutScore = () => el("details", { className: "fold" }, el("summary", { textContent: "分数怎么来的" }),
-  el("p", { className: "hint", textContent: "模拟和守关对手打 400 场得出。“本章”分看单只对这组对手的表现，满分 100。“长期”分把它放到六个地区全部 100 场守关战里算，后期的仗占比更大，88 就是超过 88% 的最终形态；没进化的按最终能养成的样子算。没算具体招式、异色加成、Mega 和路上的消耗，也没用真实战绩校准，适合比较高低。" }));
+  el("p", { className: "hint", textContent: "模拟和守关对手打 400 场得出。“本章”分看单只对这组对手的表现，满分 100。写着地区名的那一列，算的是这个地区从当前章节起还没打的守关战。“长期”分算的是六个地区全部 100 场守关战。这两个分都是后期的仗占比更大，88 就是超过 88% 的最终形态；没进化的按最终能养成的样子算。没算地区锁定、具体招式、异色加成、Mega 和路上的消耗，也没用真实战绩校准，适合比较高低。" }));
 const wishFold = (foes, cap, open) => {
   const wish = wishlist(new Set([...known(), ...state.team.map(m => m.id)]), foes, cap, genNow());
   return wish.length ? el("details", { className: "fold", open }, el("summary", { textContent: "你还没有、值得抓或换的" }),
@@ -412,7 +415,7 @@ $("#go").onclick = () => {
   }
   const top = r.team.map(m => ({ p: stageAt(m.src, cap), lv: cap })), now = r.team.map(m => ({ p: m.src, lv: state.box[m.src.id] || cap }));
   const avgLong = Math.round(r.team.reduce((a, m) => a + longOf(m.src), 0) / r.team.length);
-  const say = { now: far ? "等级还差得多，照这套练级。" : "按下面的顺序出场。", mix: "能过这一章，又尽量用值得养的。", long: "按整个地图挑的，这一章不一定最合适。" }[state.goBy];
+  const say = { now: far ? "等级还差得多，照这套练级。" : "按下面的顺序出场。", mix: "能过这一章，又尽量用值得养的。", long: "按全部六个地区挑的，这一章不一定最合适。" }[state.goBy];
   const cur = state.team.map(m => m.id), used = r.team.map(m => m.src.id);
   const down = cur.filter(id => !used.includes(id)).map(id => byId.get(id).name), up = used.filter(id => !cur.includes(id)).map(id => byId.get(id).name);
   const diff = !cur.length ? "" : !up.length ? "和你现在的队伍一样，不用换人" + (used.join() !== cur.join() ? "，只调出场顺序。" : "。") : `和现在比：换上 ${up.join("、")}` + (down.length ? `，换下 ${down.join("、")}。` : "。");
