@@ -566,7 +566,8 @@ const goNow = () => {
     return t.slice(0, 2).join("；") + "。";
   };
   out.replaceChildren(...[
-    el("h2", { textContent: "从盒子里挑出的推荐阵容" }), diff && !up.length ? el("p", { textContent: diff }) : null,
+    el("h2", { textContent: "从盒子里挑出的推荐阵容" }),
+    by !== "now" || useCap || far ? el("p", { className: "hint", textContent: `这是目标：假设每只都练到 Lv.${cap}，不管要花多少糖果。手上的东西现在够换谁，看“变强”页。` }) : null, diff && !up.length ? el("p", { textContent: diff }) : null,
     summaryCard(rate, winRate(now, foes), cap, far ? "等级还差得多，照这套练级。" : "游戏会自动派最合适的上场，站位不用管。"),
     cur.length && up.length ? el("div", {}, el("h2", { textContent: `换人，共 ${up.length} 只` }), swapList(curSrc.map(p => ({ src: p, p: stageAt(p, cap), lv: cap })), r.team.map((m, i) => ({ src: m.src, ...top[i] })), foes, secondFor(by))) : null,
     el("div", { className: "why" }, el("b", { textContent: "为什么这么挑" }), el("ul", {}, reasons.map(t => el("li", { textContent: t })))),
@@ -633,11 +634,13 @@ function boostNow() {
   const cur = state.team.map(m => own.get(m.id)).filter(Boolean);
   const teams = [...(by === "region" ? [conquerTeam(pool(99), leadersLeft(), localOf, longOf, opt)] : by === "long" ? [longTeam(pool(99), longOf, opt)] : by === "mix" ? [balancedTeam(pool(99), foes, longOf, opt).team] : []),
     ...[0, 2, 5, 10, 99].map(k => recommend(pool(k), foes, opt)?.team || [])];
+  // 目标阵容：和“队伍”页“从盒子推荐”是同一套（都假设练满）。等级不够时先只换几只，剩下的以后再换
+  const target = by === "now" ? [] : back(teams[0]), prize = by === "region" ? localOf : longOf, some = cur.length ? [target, ...(by === "mix" ? [back(longTeam(pool(99), longOf, opt))] : [])].flatMap(t => partSwaps(cur, t, prize, opt.oneLegend)) : [];
   // 看重的目标，都折成 0–100
   const tourOf = ps => { const t = tour(ps, leadersLeft()).map(x => x.rate); return { avg: Math.round(t.reduce((a, b) => a + b, 0) / t.length), min: Math.min(...t) }; }, longAvg = ps => ps.reduce((a, p) => a + longOf(p), 0) / ps.length;
   const aim = { current: cur, ...(by === "region" ? { now: 0.5, goal: ps => { const t = tourOf(ps); return 0.7 * t.avg + 0.3 * t.min; } } : by === "long" ? { now: 0.3, goal: longAvg } : by === "mix" ? { now: 1, goal: ps => 0.5 * longAvg(ps) } : {}) };
   const money = state.budget ?? state.money ?? 0, res = { items: state.saveRare ? { ...state.items, [RARE]: 0 } : state.items, money, badges: candyBadges(), regions: REGIONS.slice(0, genNow()), shop: shopNow(), max: !state.thrift, ahead: state.region === "自定义" ? [] : leadersLeft().slice(1, 4).flatMap(foesOf) };
-  let r = boostPlan(teams.map(back), foes, cap, res, aim), enough = null;
+  let r = boostPlan([...teams.map(back), ...some], foes, cap, res, aim), enough = null;
   const same = () => ({ ...aim, current: r.same ? cur : [] });
   if (!state.thrift) { const x = boostPlan([r.start], foes, cap, { ...res, max: false }, same()); if (x.rate >= Math.min(97, r.rate - 2)) enough = x; } // 只为过这一章要花多少
   else if (r.spent > 0) for (const f of [0, 0.25, 0.5, 0.75]) { const x = boostPlan([r.start], foes, cap, { ...res, money: Math.round(r.spent * f) }, same()); if (x.rate >= r.rate - 2) { r = x; break; } }
@@ -647,7 +650,7 @@ function boostNow() {
   const evoNow = r.start.filter(m => stageAt(m.src, m.lv) !== m.src), fed = r.team.filter(m => Object.keys(m.use).length), left = r.team.filter(m => m.lv < cap);
   const pct = m => m.xp >= 1 && m.lv < cap ? `（经验 ${Math.round(m.xp)}%）` : "";
   const names = o => Object.entries(o).filter(x => x[1]).map(([k, n]) => `${nameOf(k)}×${n}`).join("、"), row = (p, title, text, num) => el("div", { className: "item plain" }, pic(p), el("span", { className: "main" }, el("b", { textContent: title }), el("small", { textContent: text })), num);
-  const steps = []; let no = 0; const step = (t, ...k) => steps.push(el("h2", { textContent: `${++no}. ${t}` }), ...k.filter(Boolean));
+  const steps = [], tips = []; let no = 0; const step = (t, ...k) => steps.push(el("h2", { textContent: `${++no}. ${t}` }), ...k.filter(Boolean));
   if (up.length) step(`换人，共 ${up.length} 只`, ...swapList(cur.map(m => ({ src: m.src, p: m.src, lv: m.lv })), r.team, foes, secondFor(by)), fed.length ? el("p", { className: "hint", textContent: "上面的数字已经算上了下面的进化和喂糖果。" }) : null);
   if (evoNow.length) step("先进化，不花东西", list(evoNow.map(m => row(stageAt(m.src, m.lv), `${m.src.name} → ${stageAt(m.src, m.lv).name}`, `Lv.${m.lv} 已经够了`))));
   if (Object.keys(r.buy).length) step(`去商店买，共 ${yen(r.spent)} 金币`, el("p", { textContent: `${names(r.buy)}。` }));
@@ -656,7 +659,17 @@ function boostNow() {
   const pin = state.berries.find(b => b.key === "pinap-berry");
   const maxed = left.length ? winRate(r.team.map(m => ({ p: stageAt(m.p, cap), lv: cap })), foes) : r.rate;
   if (left.length) step(r.rate >= 95 ? "打怪练级（可以不练）" : "剩下的靠打怪练", el("p", { textContent: r.rate >= 95 ? `上面的 ${r.rate}% 没算这一步，不练也能过这一章。想练满的话：` : `上面的 ${r.rate}% 没算这一步。全部练到上限 Lv.${cap}，大约能到 ${Math.max(maxed, r.rate)}%。` }), el("p", { textContent: `${left.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
-  const kept = Object.keys(CANDY).filter(k => r.items[k] > 0).map(k => `${nameOf(k)}×${r.items[k]}`), tips = [];
+  // 目标里还没换上的：写清楚替谁、差几级、要多少金币
+  const later = target.filter(m => !r.team.some(x => x.src === m.src));
+  if (later.length && cur.length) {
+    const all = winRate(target.map(m => ({ p: stageAt(m.src, m.lv), lv: m.lv })), foes), goalName = by === "region" ? `打通${state.region}` : "长期培养";
+    const cost = m => { let need = 0; for (let l = m.lv; l < cap; l++) need += xpNeed(l); return need ? fundXp(Math.ceil(need), {}, Infinity, candyBadges()).pay : 0; };
+    step(`以后再换上，共 ${later.length} 只`,
+      el("p", { textContent: `这几只更适合${goalName}，但现在换不划算：${all < r.rate - 3 ? `目标阵容按现在的等级马上去打，这一章只有 ${all}%。` : ""}${later.reduce((a, m) => a + cost(m), 0) > money ? "手上的金币也不够把它们都练起来。" : ""}先用上面的队伍过关，有空再练，练好了再换。` }),
+      list(swapSome(r.team, target, later, prize).pairs.map(([o, m]) => row(m.src, `${m.src.name} Lv.${m.lv}`, `${o ? `以后替下${o.p.name}。` : ""}${m.lv < cap ? `到 Lv.${cap} 还差 ${cap - m.lv} 级，全靠买糖果约 ${yen(cost(m))} 金币` : "等级已经够了"}`))));
+    if (!up.length) tips.push("这次不用换人，先把现在的六只练强。更适合以后的，列在最下面“以后再换上”。");
+  }
+  const kept = Object.keys(CANDY).filter(k => r.items[k] > 0).map(k => `${nameOf(k)}×${r.items[k]}`);
   const full = r.team.every(m => m.lv >= cap);
   if (full && fed.length) tips.push(`六只都练到了这一章的上限 Lv.${cap}，再喂会浪费。`);
   else if (!fed.length && r.start.every(m => m.lv >= cap)) tips.push(`六只都已经到这一章的上限 Lv.${cap}，现在喂糖果会浪费，所以没让你买。打完这一章、上限提高后再来算一次。`);

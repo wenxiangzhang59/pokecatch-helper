@@ -485,6 +485,24 @@ function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1 }
   }
   return top;
 }
+// 从现在的队伍往目标阵容换，只换其中几只：换下同家族的，或者 worth 最低的。返回 {team, pairs: [[下, 上]]}
+function swapSome(cur, target, ins, worth) {
+  const same = (a, b) => a.src.id === b.src.id, pairs = []; let team = [...cur];
+  const outs = cur.filter(m => !target.some(x => same(x, m))).sort((a, b) => worth(a.src) - worth(b.src));
+  for (const m of ins) {
+    const out = outs.find(x => x.src.family === m.src.family) || (team.length < 6 ? null : outs[0]) || null;
+    if (!out && team.length >= 6) break;
+    if (out) { outs.splice(outs.indexOf(out), 1); team = team.map(x => x === out ? m : x); } else team = [...team, m];
+    pairs.push([out, m]);
+  }
+  return { team, pairs };
+}
+// 只换一部分的各种换法：单换每一只；从等级最高的开始越换越多；从最值得养的开始越换越多
+function partSwaps(cur, target, worth, oneLegend = true) {
+  const ins = target.filter(m => !cur.some(x => x.src.id === m.src.id)), grow = a => a.map((_, i) => a.slice(0, i + 1));
+  return [...ins.map(m => [m]), ...grow([...ins].sort((a, b) => b.lv - a.lv)), ...grow([...ins].sort((a, b) => worth(b.src) - worth(a.src)))]
+    .map(x => swapSome(cur, target, x, worth).team).filter(t => new Set(t.map(m => m.src.family)).size === t.length && !(oneLegend && t.filter(m => m.src.legend).length > 1));
+}
 // 把“一队换一队”拆成一对一对：每次挑作用最大的那一对，方便只采纳前几个
 // from / to：[{src, p, lv}]，留下来的那几只用 to 里的状态
 function pairSwaps(from, to, worth) {
