@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>PokeCatch 小参谋</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<nav role="tablist">
+  <button role="tab" data-tab="team">配队</button>
+  <button role="tab" data-tab="trade">交易</button>
+  <button role="tab" data-tab="dex">速查</button>
+  <button role="tab" data-tab="berry">果子</button>
+</nav>
+<datalist id="names"></datalist>
+
+<section id="team">
+  <h2>我有哪些宝可梦</h2>
+  <p class="hint">在游戏里打开“队伍/电脑”，再点下面的按钮。列表很长就往下滚一屏再读一次，会累加。被地区锁住的会自动跳过。</p>
+  <div class="row"><button id="readBox" class="primary">读取当前页面</button></div>
+  <div id="boxPreview"></div>
+  <form id="addBox" class="row">
+    <input name="n" list="names" placeholder="手动添加：名字" aria-label="宝可梦名字" autocomplete="off">
+    <input name="l" type="number" min="1" max="100" placeholder="等级" aria-label="等级">
+    <button>添加</button>
+  </form>
+  <details id="boxWrap"><summary>我的盒子 <span id="boxCount"></span></summary><div id="boxList"></div></details>
+
+  <h2>要打谁</h2>
+  <button id="readChapter" class="wide">读取我正在打的章节</button>
+  <div id="chapterOut" aria-live="polite"></div>
+  <div class="row">
+    <select id="region" aria-label="地区"></select>
+    <select id="leader" aria-label="对手"></select>
+  </div>
+  <div id="customWrap" hidden>
+    <input id="custom" placeholder="例：大岩蛇 15，小拳石 14" aria-label="自定义对手">
+  </div>
+  <div id="foes"></div>
+  <label class="check"><input type="checkbox" id="oneLegend" checked> 队伍里最多 1 只传说（精英、联盟的规则）</label>
+  <label class="check"><input type="checkbox" id="sameLv"> 按等级上限估算（假设都已练到对手最高等级）</label>
+  <button id="go" class="primary wide">推荐阵容</button>
+  <div id="teamOut" aria-live="polite"></div>
+</section>
+
+<section id="trade" hidden>
+  <h2>这笔交易值不值</h2>
+  <div class="swap">
+    <label>我给出<input id="give" list="names" placeholder="名字" autocomplete="off"></label>
+    <label>我得到<input id="get" list="names" placeholder="名字" autocomplete="off"></label>
+  </div>
+  <div id="verdict" aria-live="polite"></div>
+  <h2>交易页里哪些值得换</h2>
+  <p class="hint">打开游戏的“交易”页再点按钮，按对你的价值排序。没登记图鉴的剪影也会认出来。</p>
+  <button id="readTrade" class="primary wide">读取当前页面</button>
+  <div id="tradeOut" aria-live="polite"></div>
+  <details><summary>交易规则速记</summary>
+    <table>
+      <tr><th>稀有度</th><th>普通手续费</th><th>异色手续费</th><th>异色每天</th></tr>
+      <tr><td>普通</td><td>15,000</td><td>75,000</td><td>2–5 次</td></tr>
+      <tr><td>罕见</td><td>60,000</td><td>300,000</td><td>2 次</td></tr>
+      <tr><td>稀有</td><td>225,000</td><td>1,125,000</td><td>1 次</td></tr>
+    </table>
+    <ul>
+      <li>只能同稀有度互换，异色只换异色，传说和 Mega 不能换。</li>
+      <li>普通单挂 1 小时，异色单挂 3 小时。到期没人接会退手续费，自己撤回不退。</li>
+      <li>来历可疑的宝可梦不要转手，拿去交易会被当成作弊。</li>
+    </ul>
+    <p class="hint">费用随地区变化，数据来自玩家攻略站（v0.6.32），以游戏内显示为准。</p>
+  </details>
+</section>
+
+<section id="dex" hidden>
+  <h2>这是谁</h2>
+  <input id="q" list="names" placeholder="输入中文或英文名" aria-label="查询宝可梦" autocomplete="off">
+  <div id="dexOut" aria-live="polite"></div>
+</section>
+
+<section id="berry" hidden>
+  <h2>果子到期提醒</h2>
+  <p class="hint">自动吃果子属于“代替你玩的工具”，游戏规则算作弊，所以这里只提醒。经验果子是凰梨果（经验 +25%），金币果子是兰萨果（金币 +25%）。你在游戏里吃完后，回来点一下吃了几个。</p>
+  <div id="berries"></div>
+  <form id="addBerry" class="row">
+    <input name="n" placeholder="加一种果子" aria-label="果子名字" maxlength="12">
+    <button>添加</button>
+  </form>
+  <div class="row"><label class="inline">每个持续 <input id="dur" type="number" min="5" max="600"> 分钟</label>
+  <label class="inline">提前 <input id="ahead" type="number" min="0" max="60"> 分钟提醒</label></div>
+  <p class="hint">电脑要开着、浏览器要在运行才会弹通知。没弹的话，检查系统设置里 Edge 的通知权限。</p>
+</section>
+
+<div id="toast" role="status"></div>
+<script src="data.js"></script>
+<script src="logic.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>
