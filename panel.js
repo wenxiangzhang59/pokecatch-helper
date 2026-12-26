@@ -153,14 +153,42 @@ function collectGame() {
   const species = all(".ot-cell").map((e, i) => ({ at: i + 1, pos: cellAt.get(e), get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
   // 果子：右上角正在生效的倒计时，以及背包里的数量
   const arena = document.querySelector("#arena");
-  const buffs = { seen: !!arena && vis(arena), on: [...document.querySelectorAll("#buff-stack .buff-pill")].map(e => ({ key: e.dataset.k, name: e.getAttribute("aria-label") || "", t: txt(e.querySelector("b")) })),
+  const buffs = { seen: !!arena && vis(arena) && !document.body.classList.contains("titled"), on: [...document.querySelectorAll("#buff-stack .buff-pill")].map(e => ({ key: e.dataset.k, name: e.getAttribute("aria-label") || "", t: txt(e.querySelector("b")) })),
     bag: [...document.querySelectorAll("#bag-panel .bag-cell[data-k$='-berry']")].map(e => ({ key: e.dataset.k, qty: +txt(e.querySelector(".bag-qty")).replace(/\D/g, "") || 0 })) };
-  return { buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species, drawer };
+  if (!buffs.seen) buffs.on = []; // 不在冒险画面时，藏着的倒计时可能是旧的
+  const scr = document.querySelector(".screen.active");
+  const page = { titled: document.body.classList.contains("titled"), id: scr ? scr.id.replace("screen-", "") : "", name: txt(document.querySelector("#tabs [data-screen].active .l")) };
+  return { page, buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species, drawer };
 }
-async function runInGame(func) {
+// 读之前先看游戏停在哪一页，不对就在按钮下面说清楚该去哪
+const PAGE = {
+  team: { name: "队伍/电脑", go: "在游戏菜单里点“队伍/电脑”" },
+  adventure: { name: "冒险", go: "点游戏左上角的章节卡片（窄窗口点“冒险”），回到冒险画面" },
+  trade: { name: "交换", go: "在游戏菜单里点“娱乐 → 交换”" }
+};
+function warn(btn, ...kids) {
+  const at = $(btn).closest(".two") || $(btn).closest("header") || $(btn);
+  document.querySelectorAll(".warn").forEach(x => x.remove());
+  if (kids.length) at.after(el("div", { className: "warn", role: "alert" }, kids));
+}
+// ok：能读的页面；返回 null 表示没读成，提示已经写好
+async function readPage(btn, ok) {
+  warn(btn);
+  const g = await runInGame(collectGame, btn); if (!g) return null;
+  if (g.page.titled) return warn(btn, el("b", { textContent: "游戏还在标题画面" }), el("p", { textContent: "先进入你的存档，再点一次。" })), null;
+  g.wrong = !!g.page.id && !ok.includes(g.page.id); // 认不出页面时（游戏改版）不拦
+  g.where = PAGE[g.page.id]?.name || g.page.name || "别的";
+  return g;
+}
+const wrongPage = (btn, g, ok) => warn(btn, el("b", { textContent: `游戏现在停在“${g.where}”页，这里读不了` }), el("p", { textContent: `${ok.map(k => PAGE[k].go).join("，或者")}，再点一次。` }));
+async function runInGame(func, btn) {
   const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || ""));
   const tab = tabs.find(t => t.active) || tabs[0];
-  if (!tab) { toast("没找到游戏页面，请先在 Edge 里打开游戏"); return null; }
+  if (!tab) {
+    if (btn) warn(btn, el("b", { textContent: "没找到游戏页面" }), el("p", { textContent: "先打开游戏并进入存档，再点一次。" }), el("button", { textContent: "打开游戏", onclick: () => chrome.tabs.create({ url: "https://pokecatch-online.app/" }) }));
+    else toast("没找到游戏页面，请先在 Edge 里打开游戏");
+    return null;
+  }
   try {
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func });
     const g = r.result;
@@ -182,7 +210,7 @@ async function runInGame(func) {
       if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
     }
     return g;
-  } catch (e) { toast("读取失败：刷新游戏页后再试"); return null; }
+  } catch (e) { if (btn) warn(btn, el("b", { textContent: "读取失败" }), el("p", { textContent: "刷新一下游戏页面，再点一次。" })); else toast("读取失败：刷新游戏页后再试"); return null; }
 }
 async function readText() {
   const r = await runInGame(collectText);
@@ -259,7 +287,9 @@ const clearPend = () => { pend = { mons: {}, reads: 0, now: 0, add: 0, locked: 0
 const isNew = ([u, m]) => m.text ? !(m.id in state.manual) : !(u in state.mons);
 const pendList = () => Object.entries(pend.mons).filter(([, m]) => !m.drop);
 $("#readBox").onclick = async () => {
-  const g = await runInGame(collectGame); if (!g) return;
+  const g = await readPage("#readBox", ["team"]); if (!g) return;
+  if (g.wrong) return wrongPage("#readBox", g, ["team"]);
+  if (g.page.id && !g.mons.length) return warn("#readBox", el("b", { textContent: "这一页没看到宝可梦" }), el("p", { textContent: "可能还在加载，或者筛选条件把它们都藏起来了。" }));
   const read = new Map(); // 编号 → 这一只。同一只出现两遍也只算一次
   if (g.mons.length) for (const m of g.mons) {
     const id = m.id && baseId(m.id); if (!id) continue;
@@ -377,7 +407,7 @@ function applyChapter(g) {
   return true;
 }
 $("#readChapter").onclick = async () => {
-  const g = await runInGame(collectGame); if (!g) return;
+  const g = await readPage("#readChapter", []); if (!g) return; // 章节在每一页都读得到
   toast(applyChapter(g) ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险主界面");
 };
 const foeName = () => state.region === "自定义" ? (state.title || "自定义对手") : LEADERS.filter(l => l[0] === state.region)[state.leader][1].replace(/^\d+ /, "");
@@ -465,10 +495,10 @@ function versus(p) {
   return { n, node: el("p", {}, `打${foeName()}：`, el("b", { className: toneOf(n), textContent: `${n} 分` }), at === p ? `（练到 Lv.${cap}）` : `（练到 Lv.${cap}，进化成${at.name}）`) };
 }
 $("#rate").onclick = async () => {
-  const out = $("#teamOut"), g = await runInGame(collectGame), foes = currentFoes();
+  const out = $("#teamOut"), g = await readPage("#rate", ["team", "adventure"]), foes = currentFoes();
   if (!foes.length) return toast("先填要打的对手");
   setTeamView("rate");
-  if (!state.team.length) return g && toast("没读到队伍。请在游戏的冒险主界面或“队伍/电脑”页再点一次");
+  if (!state.team.length) return g && (g.wrong ? wrongPage("#rate", g, ["team", "adventure"]) : warn("#rate", el("b", { textContent: "没读到队伍" }), el("p", { textContent: "请停在“队伍/电脑”页或冒险画面，再点一次。" })));
   const stale = !g?.team.length;
   const cap = capFor(foes), oneLegend = $("#oneLegend").checked;
   const team = state.team.map(m => ({ p: byId.get(m.id), lv: m.lv || state.box[m.id] || cap }));
@@ -494,7 +524,7 @@ $("#rate").onclick = async () => {
   ].filter(Boolean);
   out.replaceChildren(...[
     el("h2", { textContent: "你现在队伍的评分" }), summaryCard(r.rate, r.now, cap, verdict),
-    stale ? el("p", { className: "hint", textContent: "这一页没有队伍，用的是上次读到的。" }) : null,
+    stale ? el("p", { className: "hint", textContent: (g ? `游戏停在“${g.where}”页，读不到队伍，` : "没连上游戏，") + "下面用的是上次读到的。要最新的，就停在“队伍/电脑”页再点一次。" }) : null,
     pool.length ? null : needBox("还不知道你有哪些宝可梦，所以换人建议里都是你没有的。"),
     tips.length ? el("h2", { textContent: "先改这里" }) : null, tips.length ? list(tips) : null,
     el("h2", { textContent: "每一只" }),
@@ -546,12 +576,14 @@ const dealOf = (p, q, unknown, shiny = false) => Math.round(Math.max(0, Math.min
 const isShiny = o => !!(o.get?.shiny || o.give?.shiny);
 function rateTrade(r) { return { ...r, v: tradeValue(r.p, known(), false, r.unknown), vs: versus(r.p), rec: dealOf(r.p, r.q, r.unknown, isShiny(r.o)) }; }
 $("#readTrade").onclick = async () => {
-  const g = await runInGame(collectGame); if (!g) return;
+  const g = await readPage("#readTrade", ["trade"]); if (!g) return;
+  if (g.wrong) return wrongPage("#readTrade", g, ["trade"]);
   if (g.drawer) return showPick(g.drawer);
   const mon = x => x?.id ? byId.get(baseId(x.id)) : null;
   const make = (o, i) => { const p = mon(o.get); return p && !p.legend && { p, q: mon(o.give), o, can: o.can, wait: o.wait, note: o.note, unknown: !!o.get.unknown, at: o.at ?? i }; };
   let rows = g.offers.map(make).filter(Boolean);
   if (!rows.length) rows = g.species.map(make).filter(Boolean);
+  if (!rows.length && g.page.id) return warn("#readTrade", el("b", { textContent: "没看到挂单" }), el("p", { textContent: "可能还在加载，或者筛选后一个都没有。等一下再点一次。" }));
   if (!rows.length) rows = [...(await readText() || new Map()).keys()].map(id => byId.get(id)).filter(p => !p.legend).map((p, i) => ({ p, o: { get: {} }, can: true, at: i }));
   if (!rows.length) return;
   const seen = new Set();
@@ -679,7 +711,8 @@ function syncBerries(b) {
   return found;
 }
 $("#readBerry").onclick = async () => {
-  const g = await runInGame(collectGame); if (!g) return;
+  const g = await readPage("#readBerry", ["adventure"]); if (!g) return;
+  if (g.wrong) return wrongPage("#readBerry", g, ["adventure"]);
   const n = g.buffs.on.length;
   if (n || g.buffs.seen) finish("berry");
   toast(n ? `读到 ${n} 种正在生效的果子` : g.buffs.seen ? "现在没有果子在生效" : "没读到。请先回到游戏的冒险主界面");
@@ -712,6 +745,7 @@ setInterval(() => { if (!$("#berry").hidden) renderBerries(); }, 1000);
 // ---------- 启动 ----------
 const WITH_FOES = ["team", "trade", "dex"]; // 这几页的结果和对手有关
 function switchTab(id) {
+  document.querySelectorAll(".warn").forEach(x => x.remove());
   document.querySelectorAll("section").forEach(s => s.hidden = s.id !== id);
   document.querySelectorAll("nav button").forEach(b => b.ariaSelected = b.dataset.tab === id);
   $("#foeBox").hidden = !WITH_FOES.includes(id);
