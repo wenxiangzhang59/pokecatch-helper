@@ -17,6 +17,9 @@ function pic(p, { src = thumbs[p.id], sil = false, big = false } = {}) {
   return el("span", { className: "pic" + (sil ? " dark" : "") + (big ? " bigpic" : "") },
     src ? el("img", { src, alt: sil ? `${p.name}的剪影` : p.name }) : el("small", { textContent: "暂无图" }));
 }
+// 没登记的：左边是游戏里看到的剪影（方便去页面上找），右边是它真正的样子
+const twin = (p, { src = thumbs[p.id], sil = false, big = false } = {}) => !sil || !src ? pic(p, { src, sil, big }) : el("span", { className: "twin" + (big ? " bigtwin" : "") },
+  el("span", {}, pic(p, { src, sil: true }), el("small", { textContent: "游戏里" })), el("span", {}, pic(p, { src }), el("small", { textContent: "真身" })));
 function keepThumbs(list) {
   let n = 0;
   for (const x of list) { const id = x?.src && !x.shiny && +x.id; if (byId.has(id) && thumbs[id] !== x.src) { thumbs[id] = x.src; n++; } }
@@ -616,14 +619,14 @@ function drawPick() {
   const { p, unknown } = pickOf, rows = pickRows.map(r => ({ ...r, c: r.q && giveCost(r.q, pickOf.shiny), rec: r.q ? dealOf(p, r.q, unknown, pickOf.shiny) : null })).sort((a, b) => (b.rec ?? -1) - (a.rec ?? -1));
   const can = rows.filter(r => r.can), no = rows.filter(r => !r.can), best = can.find(r => r.q);
   const draw = r => el("details", { className: "item" + (r.can ? "" : " off") },
-    el("summary", {}, r.q ? pic(r.q, { src: r.o.give.src, sil: r.o.give.unknown }) : el("span", { className: "pic", textContent: "?" }),
+    el("summary", {}, r.q ? twin(r.q, { src: r.o.give.src, sil: r.o.give.unknown }) : el("span", { className: "pic", textContent: "?" }),
       el("span", { className: "main" }, el("b", { textContent: r.q ? `给 ${pickOf.shiny ? "异色" : ""}${r.q.name}` : "给一只他缺的异色" }), " ", r.q && badges(r.q.types), r === best && el("span", { className: "tag have-yes", textContent: "最划算" }), r.wait && el("span", { className: "tag have-lock", textContent: "要等冷却" }),
         el("small", { textContent: (r.q ? r.c.why[0] : "由你自己挑一只") + (r.n > 1 ? `，有 ${r.n} 个人要` : "") })),
       r.rec !== null && el("span", { className: `num ${recOf(r.rec)[2]}` }, String(r.rec), el("small", { textContent: recOf(r.rec)[1] }))),
     el("div", { className: "more" }, where(r), r.q && el("p", { textContent: r.c.why.join("；") + "。" }), r.q && el("button", { textContent: "这是谁", onclick: () => showDex(r.q) })));
   const say = !best ? "这里没有你现在能换的。" : best.rec >= 65 ? `给 ${best.q.name} 最划算，可以换。` : best.rec >= 45 ? `最好的是给 ${best.q.name}，不赚不亏，看你想不想要。` : `都不太划算，最不亏的是给 ${best.q.name}，建议再等等。`;
   out.replaceChildren(...[
-    el("div", { className: "score" }, pic(p, { src: pickOf.src, sil: unknown, big: true }), el("div", {}, el("small", { textContent: "你想要的" }), el("div", {}, el("b", { textContent: p.name }), " ", badges(p.types), haveTag(p), pickOf.shiny && el("span", { className: "tag", textContent: "异色" })), el("p", { textContent: say }))),
+    el("div", { className: "score" }, twin(p, { src: pickOf.src, sil: unknown, big: true }), el("div", {}, el("small", { textContent: "你想要的" }), el("div", {}, el("b", { textContent: p.name }), " ", badges(p.types), haveTag(p), pickOf.shiny && el("span", { className: "tag", textContent: "异色" })), el("p", { textContent: say }))),
     owned().size ? null : needBox("还不知道你有哪些宝可梦，结果会不准。"),
     el("details", { className: "fold" }, el("summary", { textContent: `${p.name} 值不值得要` }), versus(p)?.node, longNode(p), el("p", { textContent: tradeValue(p, known(), false, unknown).why.join("；") + "。" })),
     can.length ? el("h2", { className: "good", textContent: `能给的 ${can.length} 种` }) : null,
@@ -652,12 +655,12 @@ function drawTrade() {
   out.replaceChildren(...[
     owned().size ? null : needBox("还不知道你有哪些宝可梦，推荐度会不准。"),
     ...group(r => el("details", { className: "item" + (r.can ? "" : " off") },
-      el("summary", {}, pic(r.p, { src: r.o.get.src, sil: r.unknown, big: true }),
+      el("summary", {}, twin(r.p, { src: r.o.get.src, sil: r.unknown, big: true }),
         el("span", { className: "main" }, el("b", { textContent: r.p.name }), " ", badges(r.p.types), isShiny(r.o) && el("span", { className: "tag", textContent: "异色" }), r.unknown && el("span", { className: "tag sil", textContent: "剪影" }), have(r.p).k !== "no" && haveTag(r.p),
           el("small", { textContent: r.q ? `给 ${r.q.name}` + (r.wait ? "，还要等冷却" : r.can ? "" : "（你没有）") : r.note || "" })), num(r)),
       el("div", { className: "more" },
         where(r),
-        r.q && el("div", { className: "swaprow" }, pic(r.p, { src: r.o.get.src, sil: r.unknown }), "⇄", pic(r.q, { src: r.o.give.src, sil: r.o.give.unknown }), el("span", { textContent: `要给 ${r.q.name}` })),
+        r.q && el("div", { className: "swaprow" }, pic(r.p, { src: r.o.get.src }), "⇄", pic(r.q, { src: r.o.give.src }), el("span", { textContent: `要给 ${r.q.name}` })),
         r.vs && r.vs.node, longNode(r.p), el("p", { textContent: r.v.why.join("；") + "。" }), r.q && el("p", { textContent: `给出${r.q.name}：${giveCost(r.q, isShiny(r.o)).why.join("；")}。` }),
         el("button", { textContent: "这是谁", onclick: () => showDex(r.p) }))))
   ].filter(Boolean));
