@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false };
+const state = { box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -41,7 +41,7 @@ const haveTag = p => { const h = have(p); return el("span", { className: `tag ha
 const longOf = p => LONG[p.id][0];
 function longNode(p) {
   const r = LONG[p.id], f = byId.get(r[7]), by = REGIONS.map((n, i) => [n, r[i + 1]]).sort((a, b) => b[1] - a[1]);
-  return el("p", {}, "长期 ", el("b", { className: toneOf(r[0]), textContent: `${r[0]} 分` }), `，${longWord(r[0])}` + (f === p ? "。" : `，养成${f.name}${r[8] ? "（要交易进化）" : ""}。`),
+  return el("p", {}, "长期 ", el("b", { className: toneOf(r[0]), textContent: `${r[0]} 分` }), `，${longWord(r[0])}` + (f === p ? "。" : `，养成${f.name}${r[8] ? "（要交换进化）" : ""}。`),
     `${by[0][0]} ${by[0][1]} 最强，${by[5][0]} ${by[5][1]} 最弱。`);
 }
 function lookup(s) {
@@ -115,10 +115,21 @@ function collectGame() {
   const wild = [...document.querySelectorAll(".zone-cell[data-id]")].filter(e => vis(e) && !e.classList.contains("off"))
     .map(e => ({ id: e.dataset.id, src: srcOf(e), t: e.title || "", pct: parseFloat(txt(e.querySelector(".zone-pct")).replace(/[^\d.]/g, "")) || 0 }));
   const side = b => b && { id: idOf(b), src: srcOf(b), unknown: b.classList.contains("unknown"), any: b.classList.contains("any"), have: b.classList.contains("have"), missing: b.classList.contains("missing"), shiny: !!b.querySelector(".shiny-ico") };
+  // 按屏幕上的位置算第几排、左起第几个（自己的挂单也占位置，和眼睛数的一致）
+  const place = q => {
+    const pos = new Map(), rows = [];
+    for (const e of all(q).map(e => [e, e.getBoundingClientRect()]).sort((a, b) => a[1].top - b[1].top)) {
+      const last = rows[rows.length - 1];
+      if (last && e[1].top - last[0][1].top < e[1].height / 2) last.push(e); else rows.push([e]);
+    }
+    rows.forEach((r, i) => r.sort((a, b) => a[1].left - b[1].left).forEach(([e], j) => pos.set(e, { row: i + 1, col: j + 1, solo: r.length === 1 && rows.every(x => x.length === 1) })));
+    return pos;
+  };
+  const tileAt = place(".ot-tile"), cellAt = place(".ot-cell");
   const offers = all(".ot-tile:not(.own):not(.done)").map((e, i) => ({
-    at: i + 1, get: side(e.querySelector(".ot-box.get")), give: side(e.querySelector(".ot-box.give")), can: !e.classList.contains("off") && !e.querySelector(".ot-box.give.missing"), wait: e.classList.contains("wait"), who: txt(e.querySelector(".ot-who"))
+    at: i + 1, pos: tileAt.get(e), get: side(e.querySelector(".ot-box.get")), give: side(e.querySelector(".ot-box.give")), can: !e.classList.contains("off") && !e.querySelector(".ot-box.give.missing"), wait: e.classList.contains("wait"), who: txt(e.querySelector(".ot-who"))
   })).filter(o => o.get);
-  const species = all(".ot-cell").map((e, i) => ({ at: i + 1, get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
+  const species = all(".ot-cell").map((e, i) => ({ at: i + 1, pos: cellAt.get(e), get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
   // 果子：右上角正在生效的倒计时，以及背包里的数量
   const arena = document.querySelector("#arena");
   const buffs = { seen: !!arena && vis(arena), on: [...document.querySelectorAll("#buff-stack .buff-pill")].map(e => ({ key: e.dataset.k, name: e.getAttribute("aria-label") || "", t: txt(e.querySelector("b")) })),
@@ -128,7 +139,7 @@ function collectGame() {
 async function runInGame(func) {
   const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || ""));
   const tab = tabs.find(t => t.active) || tabs[0];
-  if (!tab) { toast("没找到游戏页面，请先打开 pokecatch-online.app"); return null; }
+  if (!tab) { toast("没找到游戏页面，请先在 Edge 里打开游戏"); return null; }
   try {
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func });
     const g = r.result;
@@ -152,6 +163,34 @@ async function readText() {
   return m;
 }
 const lvOf = s => levelIn(s) ?? (+(s.match(/(\d{1,3})\D*$/) || [])[1] || null);
+
+// ---------- 指引 ----------
+const finish = k => { if (!state.done[k]) { state.done[k] = true; save(); } };
+const needBox = why => el("div", { className: "need" }, el("span", { textContent: why }), el("button", { textContent: "去读取盒子", onclick: () => switchTab("box") }));
+function goStep(tab, btn) { switchTab(tab); if (btn) $(btn).click(); }
+let gameOpen = false;
+async function checkGame() {
+  const now = (await chrome.tabs.query({})).some(t => HOSTS.test(t.url || ""));
+  if (now !== gameOpen) { gameOpen = now; renderGuide(); }
+}
+function renderGuide() {
+  const boxN = Object.keys(state.box).length;
+  const steps = [
+    { ok: gameOpen, name: "打开游戏", did: "游戏已经打开", how: "在 Edge 里打开游戏并进入你的存档。小参谋可以一直开在旁边。", btn: "打开游戏", run: () => chrome.tabs.create({ url: "https://pokecatch-online.app/" }) },
+    { ok: !!state.title && state.follow, name: "告诉小参谋你打到哪了", did: `正在打：${state.title}`, how: "让游戏停在冒险画面（能看到队伍在走路的那一页），然后点下面。右上角的“更新章节”是同一个按钮，以后打到新章节点它就行。", btn: "读取当前章节", run: async () => { await $("#readChapter").onclick(); renderGuide(); } },
+    { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 只`, how: "在游戏里点“队伍/电脑”，再点下面。读完核对一下名单，点“确认”。列表很长就往下滚一屏再读一次。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
+    { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "停在“队伍/电脑”页或冒险画面都行。会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
+    { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
+    { ok: state.done.berry, name: "盯着果子的时间", did: "读过果子了", how: "回到冒险画面，再点下面。快到期会弹通知，吃还是要你自己吃。", btn: "读取果子时间", run: () => goStep("berry", "#readBerry") }
+  ];
+  const cur = steps.findIndex(x => !x.ok), n = steps.filter(x => x.ok).length;
+  $("#steps").replaceChildren(...steps.map((x, i) => el("li", { className: x.ok ? "ok" : i === cur ? "cur" : "" },
+    el("span", { className: "mark", textContent: x.ok ? "✓" : i + 1 }),
+    el("div", {}, el("b", { textContent: x.name }),
+      x.ok ? el("small", { textContent: x.did }) : i === cur ? [el("p", { textContent: x.how }), el("button", { className: "primary", textContent: x.btn, onclick: x.run })] : null),
+    x.ok && i ? el("button", { className: "again", textContent: "再来一次", title: x.how, onclick: x.run }) : null)),
+    n === steps.length ? el("li", { className: "end" }, el("span", { className: "mark", textContent: "★" }), el("div", {}, el("b", { textContent: "都会用了" }), el("small", { textContent: "平时只要：打到新章节点“更新章节”，抓到新的就去“盒子”再读一次，然后打分。" }))) : "");
+}
 
 // ---------- 盒子 ----------
 function renderBox() {
@@ -199,7 +238,8 @@ $("#readBox").onclick = async () => {
         skip.forEach((v, id) => { if (!(id in state.box)) state.locked[id] = v.lock; });
         pick.forEach((_, id) => delete state.locked[id]);
         pick.forEach((v, id) => state.box[id] = v.lv || state.box[id] || null);
-        save(); renderBox(); box.replaceChildren(); toast(`已加入 ${pick.size} 种` + (stale.length ? `，移出 ${stale.length} 种` : ""));
+        save(); renderBox();
+        box.replaceChildren(...(state.done.rate ? [] : [el("button", { className: "wide", textContent: "还有没读到的就继续读；读完了点这里，给队伍打分", onclick: () => goStep("team", "#rate") })])); toast(`已加入 ${pick.size} 种` + (stale.length ? `，移出 ${stale.length} 种` : ""));
       } }),
       el("button", { textContent: "取消", onclick: () => box.replaceChildren() })));
   draw();
@@ -235,7 +275,7 @@ function currentFoes() {
 }
 function renderFoes() {
   renderCtx(); renderVerdict(); renderDex(); if (tradeRows.length) drawTrade();
-  $("#teamOut").replaceChildren(el("p", { className: "hint", textContent: "“队伍打分”评价你现在的六只并建议换谁；“推荐阵容”从盒子里挑最合适的六只。" }));
+  $("#teamOut").replaceChildren(el("p", { className: "hint", textContent: "“给队伍打分”：游戏停在冒险画面或“队伍/电脑”页，评价你现在的六只并建议换谁。“从盒子推荐”：从你读取过的宝可梦里挑最合适的六只。" }));
   $("#foes").replaceChildren(el("div", { className: "chips" }, currentFoes().map(f =>
     el("span", { className: "chip" }, `${f.p.name} ${f.lv} `, badges(f.p.types)))));
 }
@@ -318,7 +358,7 @@ $("#go").onclick = () => {
   const foes = currentFoes(), out = $("#teamOut");
   if (!foes.length) return toast("先选要打的对手");
   const cap = capFor(foes), ids = Object.keys(state.box).map(Number), useCap = $("#sameLv").checked;
-  if (!ids.length) return out.replaceChildren(...[el("p", { textContent: "盒子还是空的。先在下面“我的盒子”点读取。" }), wishFold(foes, cap, true)].filter(Boolean));
+  if (!ids.length) return out.replaceChildren(...[needBox("推荐要从你有的宝可梦里挑，先去读取一下。"), wishFold(foes, cap, true)].filter(Boolean));
   const unknown = ids.filter(id => !state.box[id]).length;
   const opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
   const build = c => recommend(ids.map(id => { const src = byId.get(id); return { p: c ? stageAt(src, cap) : src, src, lv: c ? cap : state.box[id] || cap }; }), foes, opt);
@@ -354,6 +394,7 @@ $("#rate").onclick = async () => {
   const train = (c, lv) => (c.src && c.src !== c.p ? "练上去会进化，" : "") + (lv ? (lv < cap ? `还要练 ${cap - lv} 级` : "等级够了") : "");
   const swapRow = c => el("div", { className: "swaprow" }, pic(c.p), el("span", { className: "main" }, el("b", { textContent: (c.evo ? "进化成" : "换成") + c.p.name }), " ", c.evo ? null : haveTag(c.p),
     el("small", { textContent: `通关率 ${r.rate}% → ${c.rate}%，长期 ${longOf(c.p)}` + (c.own && !c.evo && train(c, c.lv) ? `，${train(c, c.lv)}` : "") })));
+  finish("rate");
   const verdict = r.rate >= 90 ? (r.now >= 75 ? "很稳，直接打。" : "阵容没问题，先练级。")
     : r.rate >= 75 ? "练满后比较稳。" : r.rate >= 45 ? "要看运气，建议换人。" : "练满也难过，优先换人。";
   const tips = [
@@ -368,7 +409,7 @@ $("#rate").onclick = async () => {
   out.replaceChildren(...[
     summaryCard(r.rate, r.now, cap, verdict),
     stale ? el("p", { className: "hint", textContent: "这一页没有队伍，用的是上次读到的。" }) : null,
-    pool.length ? null : el("p", { className: "hint", textContent: "盒子是空的，先在下面读取，换人建议才会准。" }),
+    pool.length ? null : needBox("还不知道你有哪些宝可梦，所以换人建议里都是你没有的。"),
     tips.length ? el("h2", { textContent: "先改这里" }) : null, tips.length ? list(tips) : null,
     el("h2", { textContent: "现在的队伍" }),
     list(team.map((m, i) => {
@@ -380,7 +421,7 @@ $("#rate").onclick = async () => {
   ].filter(Boolean));
 };
 
-// ---------- 交易 ----------
+// ---------- 交换 ----------
 function renderVerdict() {
   const a = lookup($("#give").value), b = lookup($("#get").value), out = $("#verdict");
   if (!a || !b) return out.replaceChildren();
@@ -409,7 +450,7 @@ $("#readTrade").onclick = async () => {
   if (!rows.length) return;
   const seen = new Set();
   tradeRows = rows.sort((a, b) => b.can - a.can).filter(r => { const k = `${r.p.id}|${r.q?.id}|${r.o.get.shiny}`; return !seen.has(k) && seen.add(k); });
-  drawTrade();
+  finish("trade"); drawTrade();
 };
 function drawTrade() {
   const all = tradeRows.map(rateTrade), out = $("#tradeOut");
@@ -430,13 +471,14 @@ function drawTrade() {
     : state.tSort === "long" ? numBox(longOf(r.p), "长期")
     : el("span", { className: `num ${recOf(r.rec)[2]}` }, String(r.rec), el("small", { textContent: recOf(r.rec)[1] }));
   out.replaceChildren(...[
-    owned().size ? null : el("p", { className: "hint", textContent: "先在“队伍”里读取盒子，才能判断你缺什么。" }),
+    owned().size ? null : needBox("还不知道你有哪些宝可梦，推荐度会不准。"),
     ...group(r => el("details", { className: "item" + (r.can ? "" : " off") },
       el("summary", {}, pic(r.p, { src: r.o.get.src, sil: r.unknown, big: true }),
         el("span", { className: "main" }, el("b", { textContent: r.p.name }), " ", badges(r.p.types), r.o.get.shiny && el("span", { className: "tag", textContent: "异色" }), r.unknown && el("span", { className: "tag sil", textContent: "剪影" }), have(r.p).k !== "no" && haveTag(r.p),
           el("small", { textContent: r.q ? `给 ${r.q.name}` + (r.wait ? "，还要等冷却" : r.can ? "" : "（你没有）") : r.note || "" })), num(r)),
       el("div", { className: "more" },
-        r.q && el("div", { className: "swaprow" }, pic(r.p, { src: r.o.get.src, sil: r.unknown }), "⇄", pic(r.q, { src: r.o.give.src, sil: r.o.give.unknown }), el("span", {}, `要给 ${r.q.name}`, el("small", { textContent: `页面第 ${r.at} 个` + (r.o.who ? `，${r.o.who}` : "") }))),
+        r.o.pos && el("p", {}, "在游戏里找：", el("b", { textContent: r.o.pos.solo ? `从上往下第 ${r.o.pos.row} 个` : `第 ${r.o.pos.row} 排，左起第 ${r.o.pos.col} 个` }), r.o.who ? `，挂单人 ${r.o.who}` : ""),
+        r.q && el("div", { className: "swaprow" }, pic(r.p, { src: r.o.get.src, sil: r.unknown }), "⇄", pic(r.q, { src: r.o.give.src, sil: r.o.give.unknown }), el("span", { textContent: `要给 ${r.q.name}` })),
         r.vs && r.vs.node, longNode(r.p), el("p", { textContent: r.v.why.join("；") + "。" }),
         el("button", { textContent: "这是谁", onclick: () => showDex(r.p) }))))
   ].filter(Boolean));
@@ -457,10 +499,10 @@ function renderDex() {
   const kv = (k, v) => [el("span", { textContent: k }), el("span", {}, v)];
   out.replaceChildren(el("div", {},
     el("div", { className: "dexhead" }, pic(p, { big: true }), el("span", {}, el("b", { textContent: p.name }), el("small", { textContent: `#${p.id} ${p.en}` }), el("br"), badges(p.types))),
-    el("p", { textContent: `${p.legend ? "传说/幻之宝可梦，不能交易。" : ""}种族值 ${p.bst}，${lvl}；${role}，${p.stats[5] >= 95 ? "速度快" : p.stats[5] <= 50 ? "速度慢" : "速度一般"}。` }),
+    el("p", { textContent: `${p.legend ? "传说/幻之宝可梦，不能交换。" : ""}种族值 ${p.bst}，${lvl}；${role}，${p.stats[5] >= 95 ? "速度快" : p.stats[5] <= 50 ? "速度慢" : "速度一般"}。` }),
     el("div", { className: "kv" },
       kv("打谁疼", badges(strongVs(p))), kv("特别怕（4 倍）", badges(d.x4)), kv("怕（2 倍）", badges(d.x2)), kv("抗打", badges(d.half)), kv("完全免疫", badges(d.zero)),
-      kv("进化家族", chain.flatMap(([n, k], i) => [i ? (k ? " → " : " / ") : "", n === p ? el("b", { textContent: n.name }) : el("a", { href: "#", textContent: n.name, onclick: e => { e.preventDefault(); showDex(n); } }), n.trade ? "（交易进化）" : ""])),
+      kv("进化家族", chain.flatMap(([n, k], i) => [i ? (k ? " → " : " / ") : "", n === p ? el("b", { textContent: n.name }) : el("a", { href: "#", textContent: n.name, onclick: e => { e.preventDefault(); showDex(n); } }), n.trade ? "（交换进化）" : ""])),
       kv("我的盒子", haveTag(p))),
     versus(p)?.node, longNode(p),
     el("a", { href: `https://wiki.52poke.com/wiki/${encodeURIComponent(p.name)}`, target: "_blank", rel: "noreferrer", textContent: "看图片和详细资料（神奇宝贝百科）" })));
@@ -492,6 +534,7 @@ function syncBerries(b) {
 $("#readBerry").onclick = async () => {
   const g = await runInGame(collectGame); if (!g) return;
   const n = g.buffs.on.length;
+  if (n || g.buffs.seen) finish("berry");
   toast(n ? `读到 ${n} 种正在生效的果子` : g.buffs.seen ? "现在没有果子在生效" : "没读到。请先回到游戏的冒险主界面");
 };
 function renderBerries() {
@@ -510,12 +553,17 @@ $("#ahead").onchange = e => { state.ahead = Math.min(60, Math.max(0, +e.target.v
 setInterval(() => { if (!$("#berry").hidden) renderBerries(); }, 1000);
 
 // ---------- 启动 ----------
+const WITH_FOES = ["team", "trade", "dex"]; // 这几页的结果和对手有关
 function switchTab(id) {
   document.querySelectorAll("section").forEach(s => s.hidden = s.id !== id);
   document.querySelectorAll("nav button").forEach(b => b.ariaSelected = b.dataset.tab === id);
+  $("#foeBox").hidden = !WITH_FOES.includes(id);
   if (id === "berry") renderBerries();
+  if (id === "guide") { renderGuide(); checkGame(); }
+  if (state.tab !== id) { state.tab = id; save(); }
   scrollTo(0, 0);
 }
+setInterval(() => { if (!$("#guide").hidden) checkGame(); }, 2000);
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en })));
 (async () => {
@@ -531,5 +579,6 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   $("#notify").checked = state.notify; $("#aheadWrap").hidden = !state.notify;
   if (state.tSort === "top") state.tSort = "long";
   $("#tSort").value = state.tSort; $("#tSil").checked = state.tSil;
-  fillLeaders(); renderBox(); renderFoes(); switchTab("team");
+  fillLeaders(); renderBox(); renderFoes();
+  switchTab(state.tab && Object.keys(state.box).length ? state.tab : "guide"); // 没用过的人先看指引
 })();

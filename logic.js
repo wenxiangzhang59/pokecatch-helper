@@ -1,4 +1,4 @@
-// 纯计算部分：属性、配队、交易评估
+// 纯计算部分：属性、配队、交换评估
 const TYPES = ["一般","格斗","飞行","毒","地面","岩石","虫","幽灵","钢","火","水","草","电","超能力","冰","龙","恶","妖精"];
 const DEX = DEX_RAW.map(([id,name,tw,en,types,stats,from,family,legend,rate,minLv,trade,gen]) =>
   ({id,name,tw,en,types,stats,from,family,legend:!!legend,rate,minLv,trade:!!trade,gen,bst:stats.reduce((a,b)=>a+b,0)}));
@@ -256,7 +256,7 @@ function stageAt(p, cap) {
   return [p, ...next].reduce((a, b) => b.bst > a.bst ? b : a);
 }
 // ---------- 长期培养价值 ----------
-// 从 p 一路进化到 f 的路线，按等级取当时能用的形态（交易进化也算）
+// 从 p 一路进化到 f 的路线，按等级取当时能用的形态（交换进化也算）
 function pathTo(p, f) { const r = []; for (let x = f; x; x = byId.get(x.from)) { r.unshift(x); if (x === p) break; } return r; }
 const onPath = (path, lv) => path.filter((x, i) => !i || x.minLv <= lv).pop();
 // 沿最好的进化路线，对一组守关战的加权平均实力分
@@ -284,7 +284,7 @@ function parseLeft(t) {
   return (g(/(\d+)\s*(?:h|小时|小時)/i) * 3600 + g(/(\d+)\s*(?:min|m\b|分)/i) * 60 + g(/(\d+)\s*(?:s\b|秒)/i)) * 1000;
 }
 
-// 交易价值（0–100 左右）及理由
+// 交换价值（0–100 左右）及理由
 function tradeValue(p, box, giving = false, unseen = false) {
   const top = finals(p).reduce((a, b) => b.bst > a.bst ? b : a);
   const owned = box.has(p.id);
@@ -304,11 +304,11 @@ function tradeValue(p, box, giving = false, unseen = false) {
   else if (!owned) { s += famOwned ? 6 : 12; why.push(famOwned ? "你有同家族的，但没登记过这一只" : "你的盒子里没有"); }
   else { s -= 10; why.push("你已经有了"); }
   if (unseen && !giving) { s += 6; why.push("图鉴还没登记，换来能点亮"); }
-  if (p.next.some(q => q.trade)) { s += 10; why.push(`通过交易会进化成${p.next.filter(q => q.trade).map(q => q.name).join("、")}（可能需要道具）`); }
+  if (p.next.some(q => q.trade)) { s += 10; why.push(`通过交换会进化成${p.next.filter(q => q.trade).map(q => q.name).join("、")}（可能需要道具）`); }
   return { s: Math.round(s), why, top, owned };
 }
 function compareTrade(give, get, box, unseen = false) {
-  if (give.legend || get.legend) return { verdict: "换不了", tone: "bad", text: "传说和幻之宝可梦不能交易。" };
+  if (give.legend || get.legend) return { verdict: "换不了", tone: "bad", text: "传说和幻之宝可梦不能交换。" };
   const g = tradeValue(get, box, false, unseen);
   // 送出去的那只不计“已拥有”加减分
   const others = new Set([...box].filter(id => id !== give.id));
