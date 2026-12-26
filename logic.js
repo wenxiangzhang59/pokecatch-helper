@@ -48,7 +48,9 @@ function damage(a, la, b, lb) {
 LEADERS.forEach((l, i) => { l.boss = BOSS[i] ?? 1; });
 function foesOf(l) { return l[2].map(([id, lv]) => ({ p: byId.get(id), lv, hp: 1.3 * l.boss * Math.pow(Math.max(1, 6 / l[2].length), 0.7), hit: 1.3 * l.boss })); }
 // 打这一场时最多能练到几级（联盟的上限比对手高 3 级）
-const capOf = l => Math.min(100, Math.max(...l[2].map(x => x[1])) + (/^(四天王|冠军 |联盟)/.test(l[1]) ? 3 : 0));
+// 正在打的这一场，以游戏里读到的上限为准（capFix 由面板填）
+const capFix = { l: null, lv: 0 };
+const capOf = l => l === capFix.l ? capFix.lv : Math.min(100, Math.max(...l[2].map(x => x[1])) + (/^(四天王|冠军 |联盟)/.test(l[1]) ? 3 : 0));
 // 单挑：能撑几下 ÷ 几下能打倒，取对数。boss=true 时算上馆主加成
 function edge(a, la, f, boss) {
   const kill = stat(f.p, f.lv, 0) * (boss && f.hp || 1) / damage(a, la, f.p, f.lv), die = stat(a, la, 0) / (damage(f.p, f.lv, a, la) * (boss && f.hit || 1));
@@ -148,7 +150,7 @@ function improve(team, cand, foes, { oneLegend = true, steps = 3, minGain = 4 } 
       const t = cur.map((x, k) => k === i ? c : x);
       if (!teamOk(t, oneLegend)) return;
       const s = winRate(t, foes, 80) + pts(c) - pts(m);
-      if (!best || s > best.s) best = { s, t, out: m.p, in: c, i };
+      if (!best || s > best.s) best = { s, t, out: m.src || m.p, in: c, i };
     }));
     if (!best) break;
     const r = winRate(best.t, foes);
@@ -178,8 +180,8 @@ function recommend(pool, foes, { oneLegend = true, current = [] } = {}) {
 // 长期阵容：六只合起来，在全部地区的守关战里都有人能打（后期的仗更重要）
 function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS } = {}) {
   const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 40).map(m => {
-    const path = pathTo(m.src, lineAvg(m.src, leaders).final);
-    return { m, v: leaders.map(l => { const foes = foesOf(l), lv = Math.max(...foes.map(f => f.lv)); return memberScore({ p: onPath(path, lv), lv }, foes).score * lv; }) };
+    const best = finals(m.src).map(f => ({ f, v: lineAvg(f, leaders).avg })).reduce((a, b) => b.v > a.v ? b : a).f; // 和长期分一样，按养成以后算
+    return { m, v: leaders.map(l => { const foes = foesOf(l), lv = Math.max(...foes.map(f => f.lv)); return memberScore({ p: best, lv }, foes).score * lv; }) };
   });
   // 单只分数的加成按守关战总量缩放，只看一个地区时不会喧宾夺主
   const sum = a => a.reduce((s, l) => s + Math.max(...l[2].map(x => x[1])), 0), bonus = 25 * sum(leaders) / sum(LEADERS);
@@ -247,12 +249,12 @@ function balancedTeam(pool, foes, scoreOf, opt) {
 // 评价现有队伍，并找每个位置最好的替换。所有人按 cap 级比较
 function reviewTeam(team, pool, extra, foes, cap, { oneLegend = true } = {}) {
   const at = p => ({ p, lv: cap });
-  const base = team.map(m => at(m.p)), rate = winRate(base, foes);
+  const base = team.map(m => ({ ...atFull(m.p, m.lv, cap), src: m.p })), rate = winRate(base, foes);
   const members = base.map((m, i) => {
     const rest = base.filter((_, k) => k !== i);
-    return { ...memberScore(m, foes), help: rate - winRate(rest, foes), swaps: [] };
+    return { ...memberScore(m, foes), help: rate - winRate(rest, foes), swaps: [], at: m };
   });
-  const seen = new Set(team.map(m => m.p.id));
+  const seen = new Set([...team, ...base].map(m => m.p.id));
   const cand = [...pool.map(m => ({ ...m, own: true })), ...extra.map(p => ({ p, own: false }))].filter(c => !seen.has(c.p.id) && seen.add(c.p.id));
   // 能在等级上限内进化的也算一种“替换”
   const evo = base.map(m => m.p.next.filter(q => q.minLv <= cap && !q.item).map(p => ({ p, own: true, evo: true })));
@@ -311,6 +313,8 @@ function stageAt(p, cap) {
   const next = p.next.filter(q => q.minLv <= cap && !q.item).map(q => stageAt(q, cap));
   return [p, ...next].reduce((a, b) => b.bst > a.bst ? b : a);
 }
+// 练满是什么样：到等级上限，路上该进化的都进化。已经超过上限的保持原样。所有页面都用它
+const atFull = (src, lv, cap) => { const l = Math.max(cap, lv || 0); return { p: stageAt(src, l), src, lv: l }; };
 // ---------- 长期培养价值 ----------
 // 从 p 一路进化到 f 的路线，按等级取当时能用的形态（交换进化也算）
 function pathTo(p, f) { const r = []; for (let x = f; x; x = byId.get(x.from)) { r.unshift(x); if (x === p) break; } return r; }
@@ -469,7 +473,7 @@ const rareWorth = (lv, badges, done = 0) => Math.round((xpNeed(lv) - done) * Mat
 function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1 } = {}) {
   const seen = new Set(), key = t => t.map(m => m.src.id).sort((a, b) => a - b).join(), cur = current.length ? winRate(current.map(m => ({ p: m.src, lv: m.lv })), foes) : 0;
   const tryOut = (t, lead) => {
-    const r = spendOn(t, foes, cap, res, lead), rate = winRate(r.team, foes), far = goal ? goal(r.team.map(m => m.p)) : 0;
+    const r = spendOn(t, foes, cap, res, lead), rate = winRate(r.team, foes), far = goal ? goal(r.team) : 0;
     const swaps = current.length ? t.filter(m => !current.includes(m)).length : 0, floor = Math.min(cur, 95);
     return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * r.power - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
   };

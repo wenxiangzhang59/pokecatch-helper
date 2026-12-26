@@ -4,7 +4,9 @@ const src = ["data.js", "game.js", "logic.js"].map(f => fs.readFileSync(path.joi
 const out = new Function(src + `
   const regions = [...new Set(LEADERS.map(l => l[0]))], groups = [LEADERS, ...regions.map(r => LEADERS.filter(l => l[0] === r))];
   const base = DEX.filter(p => !p.next.length && !p.legend);           // 和所有非传说的最终形态比
-  const raw = DEX.map(p => groups.map(g => lineAvg(p, g)));
+  // 长期看的是养成以后：没进化的按最好的最终形态算，所以同一只进化前后分数一样
+  const raw = DEX.map((p, i) => groups.map(g => finals(p).map(f => ({ avg: lineAvg(f, g).avg, final: f })).reduce((a, b) => b.avg > a.avg ? b : a))
+    .map((x, k) => k ? x : { ...x, trade: pathTo(p, x.final).slice(1).some(q => q.trade) }));
   const ranks = groups.map((_, k) => base.map(p => raw[p.id - 1][k].avg).sort((a, b) => a - b));
   const pct = (k, v) => Math.round(ranks[k].filter(x => x <= v + 1e-9).length / ranks[k].length * 100);
   const LONG = {};
