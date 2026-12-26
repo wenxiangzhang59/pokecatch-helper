@@ -1,16 +1,27 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { box: {}, berries: null, dur: 60, ahead: 5, region: "关都", leader: 0 };
+const state = { box: {}, team: [], cap: null, berries: null, dur: 60, ahead: 5, region: "关都", leader: 0 };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
   const n = Object.assign(document.createElement(tag), props);
-  n.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+  n.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
   return n;
 }
 const badge = t => { const n = el("span", { className: "t", textContent: TYPES[t] }); n.style.setProperty("--c", COLORS[t]); return n; };
 const badges = ts => ts.length ? ts.flatMap(t => [badge(t), " "]) : ["无"];
+// 图片：从已打开的游戏页面里取来存在本机，只在这里显示
+let thumbs = {};
+function pic(p, { src = thumbs[p.id], sil = false, big = false } = {}) {
+  return el("span", { className: "pic" + (sil ? " dark" : "") + (big ? " bigpic" : "") },
+    src ? el("img", { src, alt: sil ? `${p.name}的剪影` : p.name }) : el("small", { textContent: "暂无图" }));
+}
+function keepThumbs(list) {
+  let n = 0;
+  for (const x of list) { const id = x?.src && !x.shiny && +x.id; if (byId.has(id) && thumbs[id] !== x.src) { thumbs[id] = x.src; n++; } }
+  if (n) chrome.storage.local.set({ thumbs });
+}
 let toastTimer;
 function toast(s) { const t = $("#toast"); t.textContent = s; t.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 3200); }
 const save = () => chrome.storage.local.set(state);
@@ -59,21 +70,38 @@ function collectGame() {
     const i = e?.querySelector("img[data-id]") || [...(e?.querySelectorAll("img") || [])].find(x => /\/pokemon\//.test(x.getAttribute("src") || ""));
     return i ? i.dataset.id || (i.getAttribute("src").match(/\/pokemon\/(?:[\w-]+\/)*(\d+)\.\w+/) || [])[1] || null : null;
   };
+  // 把页面上已经加载好的小图复制一份（画在不进页面的画布上，不联网、不改页面）
+  const cache = new Map();
+  const srcOf = e => {
+    const i = e?.querySelector("img[data-id]") || [...(e?.querySelectorAll("img") || [])].find(x => /\/pokemon\//.test(x.getAttribute("src") || ""));
+    if (!i || !i.complete || !i.naturalWidth || i.naturalWidth > 256) return null;
+    if (!cache.has(i.src)) {
+      try {
+        const c = document.createElement("canvas");
+        c.width = i.naturalWidth; c.height = i.naturalHeight;
+        c.getContext("2d").drawImage(i, 0, 0);
+        cache.set(i.src, c.toDataURL());
+      } catch { cache.set(i.src, null); }
+    }
+    return cache.get(i.src);
+  };
   const txt = e => (e?.textContent || "").replace(/\s+/g, " ").trim();
   const all = q => [...document.querySelectorAll(q)].filter(vis);
   const chap = document.querySelector("#chapter-btn");
   const mons = all(".pc-cell, .slot.filled").filter(e => !e.closest("#evt-lend") && !e.classList.contains("lent")).map(e => ({
-    id: idOf(e), t: (e.title || "") + " " + txt(e.querySelector(".lvl, .lv")),
+    id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), t: (e.title || "") + " " + txt(e.querySelector(".lvl, .lv")),
     lock: e.classList.contains("ug-out") ? "out" : e.matches(".away, .evt-lock") ? "region" : ""
   }));
+  const teamEls = all(".slot.filled[data-team-uid]").length ? all(".slot.filled[data-team-uid]") : all(".tr-row[data-team-uid]");
+  const team = teamEls.map(e => ({ id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), t: txt(e.querySelector(".lv, .tr-lv")) }));
   const wild = [...document.querySelectorAll(".zone-cell[data-id]")].filter(e => vis(e) && !e.classList.contains("off"))
-    .map(e => ({ id: e.dataset.id, t: e.title || "", pct: parseFloat(txt(e.querySelector(".zone-pct")).replace(/[^\d.]/g, "")) || 0 }));
-  const side = b => b && { id: idOf(b), unknown: b.classList.contains("unknown"), any: b.classList.contains("any"), shiny: !!b.querySelector(".shiny-ico") };
-  const offers = all(".ot-tile:not(.own):not(.done)").map(e => ({
-    get: side(e.querySelector(".ot-box.get")), give: side(e.querySelector(".ot-box.give")), can: !e.classList.contains("off"), who: txt(e.querySelector(".ot-who"))
+    .map(e => ({ id: e.dataset.id, src: srcOf(e), t: e.title || "", pct: parseFloat(txt(e.querySelector(".zone-pct")).replace(/[^\d.]/g, "")) || 0 }));
+  const side = b => b && { id: idOf(b), src: srcOf(b), unknown: b.classList.contains("unknown"), any: b.classList.contains("any"), shiny: !!b.querySelector(".shiny-ico") };
+  const offers = all(".ot-tile:not(.own):not(.done)").map((e, i) => ({
+    at: i + 1, get: side(e.querySelector(".ot-box.get")), give: side(e.querySelector(".ot-box.give")), can: !e.classList.contains("off"), who: txt(e.querySelector(".ot-who"))
   })).filter(o => o.get);
-  const species = all(".ot-cell").map(e => ({ get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") })).filter(o => o.get);
-  return { title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, wild, offers, species };
+  const species = all(".ot-cell").map((e, i) => ({ at: i + 1, get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") })).filter(o => o.get);
+  return { title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species };
 }
 async function runInGame(func) {
   const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || ""));
@@ -81,7 +109,15 @@ async function runInGame(func) {
   if (!tab) { toast("没找到游戏页面，请先打开 pokecatch-online.app"); return null; }
   try {
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func });
-    return r.result;
+    const g = r.result;
+    if (g?.mons) {
+      keepThumbs([...g.mons, ...g.team, ...g.wild, ...g.offers.flatMap(o => [o.get, o.give]), ...g.species.map(o => o.get)]);
+      if (g.team.length) { // 顺手记下当前队伍，评分要用
+        state.team = g.team.map(m => ({ id: m.id && baseId(m.id), lv: lvOf(m.t) })).filter(m => m.id);
+        save();
+      }
+    }
+    return g;
   } catch (e) { toast("读取失败：刷新游戏页后再试"); return null; }
 }
 async function readText() {
@@ -193,6 +229,8 @@ $("#readChapter").onclick = async () => {
   if (c) {
     state.region = c.region; $("#region").value = c.region;
     if (c.leader >= 0) state.leader = c.leader;
+    const caps = (g.titleLv.match(/\d+/g) || []).map(Number).filter(n => n <= 100);
+    state.cap = c.leader >= 0 && caps.length ? { region: c.region, leader: c.leader, lv: Math.max(...caps) } : null;
     fillLeaders(); renderFoes(); save();
     nodes.push(el("p", {}, "当前：", el("b", { textContent: g.title }), c.leader >= 0 ? "，已选好这一章的守关对手。" : "。这一章没有固定的守关对手，可以按野生宝可梦配队。"));
   } else {
@@ -211,32 +249,76 @@ function reason(m, foes) {
   return [good.length ? el("p", {}, el("span", { className: "good", textContent: "克制：" }), u(good)) : el("p", { textContent: "没有属性克制，靠自身数值" }),
     risk.length ? el("p", {}, el("span", { className: "bad", textContent: "要小心：" }), u(risk)) : null];
 }
+const capFor = foes => state.cap?.region === state.region && state.cap.leader === state.leader ? Math.max(state.cap.lv, ...foes.map(f => f.lv)) : Math.max(...foes.map(f => f.lv));
+const genNow = () => Math.max(1, REGIONS.indexOf(state.region) + 1 || 6);
+const scoreBox = (n, label) => el("div", { className: "score" }, el("span", { className: `grade ${toneOf(n)}`, textContent: grade(n) }),
+  el("span", {}, el("b", { className: toneOf(n), textContent: `约 ${n}%` }), el("small", { textContent: label })));
+const memberCard = (m, i, foes, ...more) => {
+  const s = memberScore(m, foes);
+  return el("div", { className: "mon" }, el("header", {}, pic(m.p), el("b", { textContent: `${i + 1}. ${m.p.name}` }), el("span", { textContent: `Lv.${m.lv}` }), badges(m.p.types),
+    el("span", { className: `push pts ${toneOf(s.score)}`, title: "对这组对手的实力分", textContent: `${s.score} 分` })),
+    el("div", { className: "bar" }, Object.assign(el("i", { className: toneOf(s.score) }), { style: `width:${s.score}%` })), reason(m, foes), more);
+};
 $("#go").onclick = () => {
   const foes = currentFoes(), out = $("#teamOut");
   if (!foes.length) return toast("先填要打的对手");
-  const cap = Math.max(...foes.map(f => f.lv));
-  const ids = Object.keys(state.box).map(Number);
-  const useCap = $("#sameLv").checked;
-  const gen = Math.max(1, REGIONS.indexOf(state.region) + 1 || 6);
+  const cap = capFor(foes), ids = Object.keys(state.box).map(Number), useCap = $("#sameLv").checked;
   const nodes = [];
   if (ids.length) {
     const unknown = ids.filter(id => !state.box[id]).length;
     const pool = ids.map(id => ({ p: byId.get(id), lv: useCap ? cap : state.box[id] || cap }));
-    const r = pickTeam(pool, foes, { oneLegend: $("#oneLegend").checked });
-    const { win, left, foesLeft } = r.r;
-    const [txt, tone] = win && left > .35 ? ["估算：比较稳", "good"] : win ? ["估算：能赢但很险", "mid"] : [`估算：还差一点，对面会剩 ${foesLeft} 只`, "bad"];
-    nodes.push(el("p", { className: `big ${tone}`, textContent: txt }));
+    const r = recommend(pool, foes, { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) });
+    nodes.push(el("h2", { textContent: "推荐阵容" }), scoreBox(winRate(r.team, foes), useCap ? `都练到 Lv.${cap} 时的通关率` : "按现在等级的通关率"));
+    if (!useCap) nodes.push(scoreBox(winRate(r.team.map(m => ({ p: m.p, lv: Math.max(cap, 1) })), foes), `都练到 Lv.${cap} 时的通关率`));
     if (unknown && !useCap) nodes.push(el("p", { className: "hint", textContent: `有 ${unknown} 只没读到等级，按 Lv.${cap} 算了，结果会偏乐观。` }));
-    nodes.push(el("p", { className: "hint", textContent: "从上到下就是建议的出场顺序。" }));
-    r.team.forEach((m, i) => nodes.push(el("div", { className: "mon" },
-      el("header", {}, el("b", { textContent: `${i + 1}. ${m.p.name}` }), el("span", { textContent: `Lv.${m.lv}` }), badges(m.p.types)), reason(m, foes))));
+    nodes.push(el("p", { className: "hint", textContent: "从上到下就是建议的出场顺序。右边是它对这组对手的实力分，满分 100。" }));
+    r.team.forEach((m, i) => nodes.push(memberCard(m, i, foes)));
   } else nodes.push(el("p", { textContent: "盒子还是空的，先看看打这个对手适合用谁：" }));
-  const wish = wishlist(owned(), foes, cap, gen);
+  const wish = wishlist(owned(), foes, cap, genNow());
   if (wish.length) nodes.push(el("h2", { textContent: ids.length ? "你还没有、值得抓或换的" : "推荐去抓或换" }),
     el("p", { className: "hint", textContent: "按属性和数值选的，不一定在你当前的章节就能抓到。" }),
-    ...wish.map(({ p }) => el("div", { className: "mon" }, el("header", {}, el("b", { textContent: p.name }), badges(p.types),
+    ...wish.map(({ p }) => el("div", { className: "mon" }, el("header", {}, pic(p), el("b", { textContent: p.name }), badges(p.types),
       el("button", { className: "push", textContent: "详情", onclick: () => showDex(p) })), reason({ p }, foes))));
   out.replaceChildren(...nodes);
+};
+
+$("#rate").onclick = async () => {
+  const foes = currentFoes(), out = $("#teamOut");
+  if (!foes.length) return toast("先填要打的对手");
+  const g = await runInGame(collectGame);
+  if (!state.team.length) return g && toast("没读到队伍。请在游戏的冒险主界面或“队伍/电脑”页再点一次");
+  const stale = !g?.team.length;
+  const cap = capFor(foes), oneLegend = $("#oneLegend").checked;
+  const team = state.team.map(m => ({ p: byId.get(m.id), lv: m.lv || state.box[m.id] || cap }));
+  const pool = Object.keys(state.box).map(id => ({ p: byId.get(+id), lv: state.box[id] }));
+  const have = new Set([...owned(), ...team.map(m => m.p.id)]);
+  const extra = wishlist(have, foes, cap, genNow()).map(x => x.p);
+  const r = reviewTeam(team, pool, extra, foes, cap, { oneLegend });
+  const low = team.filter(m => m.lv < cap);
+  const swapRow = c => el("div", { className: "swaprow" }, pic(c.p), el("span", {}, el("b", { textContent: c.evo ? `进化成${c.p.name}` : `换成${c.p.name}` }), " ", badges(c.p.types),
+    el("small", { textContent: `${c.score} 分，通关率 ${r.rate}% → ${c.rate}%` + (c.evo ? "" : c.own ? (c.lv ? `，你有 Lv.${c.lv}` + (c.lv < cap ? `，还要练 ${cap - c.lv} 级` : "") : "，你盒子里有") : "，你还没有，可以留意抓或换") })));
+  const worst = r.members.map((m, i) => ({ m, i })).filter(x => x.m.swaps.length).sort((a, b) => b.m.swaps[0].rate - a.m.swaps[0].rate)[0];
+  const verdict = r.rate >= 90 ? (r.now >= 75 ? "阵容很稳，直接打。" : "阵容没问题，先把等级练上去。")
+    : r.rate >= 75 ? "练满等级后比较稳。" : r.rate >= 45 ? "练满也要看运气，建议换人。" : "练满也难过，优先换人。";
+  out.replaceChildren(...[
+    el("h2", { textContent: "当前队伍评分" }),
+    scoreBox(r.rate, `都练到 Lv.${cap} 时的通关率`), scoreBox(r.now, "按现在等级的通关率"),
+    el("p", { textContent: verdict + (low.length ? `还有 ${low.length} 只没到 Lv.${cap}。` : "等级都够了。") }),
+    stale ? el("p", { className: "hint", textContent: "这一页没有队伍，用的是上次读到的队伍。" }) : null,
+    r.plan.length ? el("div", { className: "mon" }, el("b", { textContent: "建议按这个顺序换人" }),
+      r.plan.map((x, k) => el("div", { className: "swaprow" }, pic(x.out), "→", pic(x.in.p), el("span", {}, el("b", { textContent: `${k + 1}. 第 ${x.i + 1} 位 ${x.out.name} 换成 ${x.in.p.name}` }),
+        el("small", { textContent: `通关率 ${x.from}% → ${x.rate}%` + (x.in.now ? `，你有 Lv.${x.in.now}` + (x.in.now < cap ? `，还要练 ${cap - x.in.now} 级` : "") : "") }))))) : worst ? el("p", {}, el("b", { textContent: "最值得改的一处：" }), `第 ${worst.i + 1} 只${team[worst.i].p.name}${worst.m.swaps[0].evo ? "进化成" : "换成"}${worst.m.swaps[0].p.name}，${r.rate}% → ${worst.m.swaps[0].rate}%`) : null,
+    r.order ? el("p", {}, el("b", { textContent: "只改出场顺序：" }), `${r.order.team.map(m => m.p.name).join(" → ")}，${r.rate}% → ${r.order.rate}%`) : null,
+    r.adds.length ? el("p", {}, el("b", { textContent: `还空着 ${6 - team.length} 个位置，可以加：` }), r.adds.map(c => `${c.p.name}（${c.rate}%）`).join("、")) : null,
+    pool.length ? null : el("p", { className: "hint", textContent: "盒子是空的，只能推荐你没有的。先在上面录入盒子会更准。" }),
+    ...team.map((m, i) => {
+      const mem = r.members[i];
+      return memberCard({ p: m.p, lv: cap }, i, foes,
+        el("p", { className: "hint", textContent: `现在 Lv.${m.lv}，单挑能赢 ${mem.beats}/${foes.length} 只。` + (r.rate < 15 ? "" : mem.help >= 8 ? `主力，去掉它通关率掉 ${mem.help}%。` : mem.help <= 1 ? "对这场帮助很小。" : `去掉它通关率掉 ${mem.help}%。`) }),
+        mem.swaps.map(swapRow));
+    }),
+    el("p", { className: "hint", textContent: "分数按练到等级上限计算，只算守关对手这一场，不含路上的消耗。招式、异色加成和 Mega 没算进去，没有用真实战绩校准过，适合比较高低，别当成准确概率。" })
+  ].filter(Boolean));
 };
 
 // ---------- 交易 ----------
@@ -278,6 +360,8 @@ $("#readTrade").onclick = async () => {
     box.size ? "" : el("p", { className: "hint", textContent: "先在“配队”里录入盒子，才能判断你缺什么。" }),
     sil ? el("label", { className: "check" }, el("input", { type: "checkbox", checked: only, onchange: e => { only = e.target.checked; draw(); } }), ` 只看剪影（${sil} 个）`) : "",
     ...rows.filter(r => !only || r.o.get.unknown).slice(0, 40).map(({ p, q, o, v, c, can, note }) => el("div", { className: "mon" },
+      el("div", { className: "pair" }, pic(p, { src: o.get.src, sil: o.get.unknown, big: true }), q ? [el("span", { textContent: "⇄" }), pic(q, { src: o.give.src, sil: o.give.unknown, big: true })] : null,
+        o.at ? el("small", { textContent: `页面第 ${o.at} 个` + (o.who ? `\n${o.who}` : "") }) : null),
       el("header", {}, el("b", { textContent: p.name }), badges(p.types), tag(o.get), c && !c.text ? el("span", { className: `push ${c.tone}`, textContent: c.verdict }) : ""),
       q ? el("p", {}, "要给：", el("b", { textContent: q.name }), can ? "（你有）" : "（你现在给不了）") : "",
       note ? el("p", { className: "hint", textContent: note + (can ? "，有你能接受的" : "") }) : "",
@@ -298,7 +382,7 @@ function renderDex() {
   const role = p.stats[1] > p.stats[3] * 1.15 ? "物理输出" : p.stats[3] > p.stats[1] * 1.15 ? "特殊输出" : "攻击均衡";
   const kv = (k, v) => [el("span", { textContent: k }), el("span", {}, v)];
   out.replaceChildren(el("div", { className: "mon" },
-    el("header", {}, el("b", { textContent: p.name }), el("span", { className: "en", textContent: `#${p.id} ${p.en}` }), badges(p.types)),
+    el("header", {}, pic(p, { big: true }), el("b", { textContent: p.name }), el("span", { className: "en", textContent: `#${p.id} ${p.en}` }), badges(p.types)),
     el("p", { textContent: `${p.legend ? "传说/幻之宝可梦，不能交易。" : ""}种族值 ${p.bst}，${lvl}；${role}，${p.stats[5] >= 95 ? "速度快" : p.stats[5] <= 50 ? "速度慢" : "速度一般"}。` }),
     el("div", { className: "kv" },
       kv("打谁疼", badges(strongVs(p))), kv("特别怕（4 倍）", badges(d.x4)), kv("怕（2 倍）", badges(d.x2)), kv("抗打", badges(d.half)), kv("完全免疫", badges(d.zero)),
@@ -350,6 +434,8 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => switchTab
 $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en })));
 (async () => {
   Object.assign(state, await chrome.storage.local.get(Object.keys(state)));
+  thumbs = (await chrome.storage.local.get("thumbs")).thumbs || {};
+  $("#ver").textContent = `小参谋 ${chrome.runtime.getManifest().version}，按游戏 v0.6.332 适配`;
   state.berries ??= [{ id: "exp", name: "经验果子（凰梨果）", end: 0 }, { id: "coin", name: "金币果子（兰萨果）", end: 0 }];
   $("#region").value = state.region; $("#dur").value = state.dur; $("#ahead").value = state.ahead;
   fillLeaders(); renderBox(); renderFoes(); switchTab("team");

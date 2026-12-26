@@ -40,3 +40,14 @@ a{color:var(--main)}
 #toast.on{opacity:1}
 [hidden]{display:none!important}
 .tag{font-size:12px;padding:0 6px;border:1px solid var(--line);border-radius:5px}.sil{border-style:dashed;color:var(--mid)}#chapterOut button{text-align:left;font-size:13px}
+.second{margin-top:8px}
+.pic{display:inline-flex;align-items:center;justify-content:center;width:44px;height:36px;flex:none;background:light-dark(#eef0ea,#c9cdd6);border-radius:6px;color:#4a4d55;overflow:hidden}
+.pic img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated}.pic small{font-size:10px}
+.bigpic{width:85px;height:70px}.dark img{filter:brightness(0);opacity:.6}
+.pair{display:flex;align-items:center;gap:8px;margin-bottom:8px}.pair>small{margin-left:auto;text-align:right;white-space:pre-line;color:var(--mute);font-size:12px}
+.score{display:flex;align-items:center;gap:10px;margin:8px 0}.score small{display:block;color:var(--mute);font-size:12.5px}.score b{font-size:18px}
+.grade{width:38px;height:38px;display:grid;place-items:center;border:2px solid currentColor;border-radius:9px;font-size:20px;font-weight:700}
+.pts{font-weight:700;font-variant-numeric:tabular-nums}
+.bar{height:4px;border-radius:2px;background:var(--line);margin-top:7px}.bar i{display:block;height:100%;border-radius:2px;background:currentColor}
+.swaprow{display:flex;gap:9px;align-items:center;margin-top:7px;padding-top:7px;border-top:1px dashed var(--line);font-size:13px}.swaprow small{display:block;color:var(--mute);font-size:12px}.swaprow b{font-size:13px}
+footer{text-align:center;color:var(--mute);font-size:12px;padding:0 0 16px}

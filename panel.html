@@ -40,7 +40,8 @@
   <div id="foes"></div>
   <label class="check"><input type="checkbox" id="oneLegend" checked> 队伍里最多 1 只传说（精英、联盟的规则）</label>
   <label class="check"><input type="checkbox" id="sameLv"> 按等级上限估算（假设都已练到对手最高等级）</label>
-  <button id="go" class="primary wide">推荐阵容</button>
+  <button id="rate" class="primary wide">给我现在的队伍打分</button>
+  <button id="go" class="wide second">从盒子里推荐阵容</button>
   <div id="teamOut" aria-live="polite"></div>
 </section>
 
@@ -52,7 +53,7 @@
   </div>
   <div id="verdict" aria-live="polite"></div>
   <h2>交易页里哪些值得换</h2>
-  <p class="hint">打开游戏的“交易”页再点按钮，按对你的价值排序。没登记图鉴的剪影也会认出来。</p>
+  <p class="hint">打开游戏的“交易”页再点按钮，按对你的价值排序。没登记图鉴的剪影也会认出来，并配上同样的剪影图方便比对。</p>
   <button id="readTrade" class="primary wide">读取当前页面</button>
   <div id="tradeOut" aria-live="polite"></div>
   <details><summary>交易规则速记</summary>
@@ -90,6 +91,7 @@
   <p class="hint">电脑要开着、浏览器要在运行才会弹通知。没弹的话，检查系统设置里 Edge 的通知权限。</p>
 </section>
 
+<footer id="ver"></footer>
 <div id="toast" role="status"></div>
 <script src="data.js"></script>
 <script src="logic.js"></script>

@@ -113,6 +113,108 @@ function pickTeam(pool, foes, { oneLegend = true } = {}) {
   return team.length ? bestOrder(team, foes) : null;
 }
 
+// ---------- 队伍评分 ----------
+// 固定种子的随机数：同样的队伍每次得到同样的分数，换人前后也能公平比较
+function rng(seed) { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// 模拟 n 场，返回胜率 0–100。带伤害浮动、暴击、未命中，外加一个“招式好坏未知”的整体浮动
+function winRate(team, foes, n = 400) {
+  if (!team.length) return 0;
+  const D = team.map(a => foes.map(b => damage(a.p, a.lv, b.p, b.lv)));
+  const B = team.map(a => foes.map(b => damage(b.p, b.lv, a.p, a.lv)));
+  const F = team.map(a => foes.map(b => stat(a.p, a.lv, 5) >= stat(b.p, b.lv, 5)));
+  const H = team.map(a => stat(a.p, a.lv, 0)), G = foes.map(b => stat(b.p, b.lv, 0));
+  let wins = 0;
+  for (let k = 0; k < n; k++) {
+    const r = rng(k * 7919 + 17);
+    const luck = Math.exp(0.35 * Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(6.2832 * r()));
+    const roll = () => { const x = r(); return x < 0.05 ? 0 : (0.92 + 0.16 * r()) * (x > 0.958 ? 1.5 : 1); };
+    let i = 0, j = 0, h = H[0], g = G[0];
+    for (let t = 0; t < 400 && i < team.length && j < foes.length; t++) {
+      const me = D[i][j] * luck * roll(), it = B[i][j] * roll();
+      if (F[i][j]) { g -= me; if (g > 0) h -= it; } else { h -= it; if (h > 0) g -= me; }
+      if (h <= 0) h = H[++i];
+      if (g <= 0) g = G[++j];
+    }
+    if (j >= foes.length) wins++;
+  }
+  return Math.round(wins / n * 100);
+}
+const grade = n => n >= 90 ? "S" : n >= 75 ? "A" : n >= 55 ? "B" : n >= 35 ? "C" : "D";
+const toneOf = n => n >= 75 ? "good" : n >= 45 ? "mid" : "bad";
+// 单只对这组对手的实力分 0–100：平均表现占六成，最拿手的一场占四成
+function memberScore(m, foes) {
+  const v = foes.map(f => duel(m.p, m.lv, f.p, f.lv));
+  const avg = v.reduce((a, b) => a + b, 0) / v.length;
+  return { score: Math.round(Math.max(0, Math.min(100, 50 + 20 * (0.6 * avg + 0.4 * Math.max(...v))))), beats: v.filter(x => x > 0).length };
+}
+const teamOk = (team, oneLegend) => new Set(team.map(m => m.p.family)).size === team.length && !(oneLegend && team.filter(m => m.p.legend).length > 1);
+
+// 每步换提升最大的一处，直到提升不明显。候选的 lv 是上场等级
+function improve(team, cand, foes, { oneLegend = true, steps = 3, minGain = 4 } = {}) {
+  const plan = [], pts = m => memberScore(m, foes).score / 50;
+  let cur = team, rate = winRate(cur, foes);
+  while (plan.length < steps && rate < 95) {
+    let best = null;
+    cur.forEach((m, i) => cand.forEach(c => {
+      if (cur.some(x => x.p.id === c.p.id)) return;
+      const t = cur.map((x, k) => k === i ? c : x);
+      if (!teamOk(t, oneLegend)) return;
+      const s = winRate(t, foes, 80) + pts(c) - pts(m);
+      if (!best || s > best.s) best = { s, t, out: m.p, in: c, i };
+    }));
+    if (!best) break;
+    const r = winRate(best.t, foes);
+    if (r - rate < minGain) break;
+    plan.push({ ...best, from: rate, rate: r });
+    cur = best.t; rate = r;
+  }
+  return { team: cur, rate, plan };
+}
+// 从盒子里挑队：几个起点各自改进，取通关率最高的
+function recommend(pool, foes, { oneLegend = true, current = [] } = {}) {
+  const cand = pool.map(m => ({ ...m, q: memberScore(m, foes).score })).sort((a, b) => b.q - a.q).slice(0, 25);
+  const starts = [pickTeam(pool, foes, { oneLegend })?.team];
+  const mine = current.map(id => pool.find(m => m.p.id === id)).filter(Boolean);
+  if (mine.length === 6 && teamOk(mine, oneLegend)) starts.push(mine);
+  const done = starts.filter(Boolean).flatMap(t => {
+    const r = improve(t, cand, foes, { oneLegend, steps: 6, minGain: 1 }), o = bestOrder(r.team, foes).team;
+    return [r, { team: o, rate: winRate(o, foes) }];
+  });
+  return done.sort((a, b) => b.rate - a.rate)[0] || null;
+}
+
+// 评价现有队伍，并找每个位置最好的替换。所有人按 cap 级比较
+function reviewTeam(team, pool, extra, foes, cap, { oneLegend = true } = {}) {
+  const at = p => ({ p, lv: cap });
+  const base = team.map(m => at(m.p)), rate = winRate(base, foes);
+  const members = base.map((m, i) => {
+    const rest = base.filter((_, k) => k !== i);
+    return { ...memberScore(m, foes), help: rate - winRate(rest, foes), swaps: [] };
+  });
+  const seen = new Set(team.map(m => m.p.id));
+  const cand = [...pool.map(m => ({ ...m, own: true })), ...extra.map(p => ({ p, own: false }))].filter(c => !seen.has(c.p.id) && seen.add(c.p.id));
+  // 能在等级上限内进化的也算一种“替换”
+  const evo = base.map(m => m.p.next.filter(q => q.minLv <= cap && !q.trade).map(p => ({ p, own: true, evo: true })));
+  const fast = cand.map(c => ({ ...c, q: memberScore(at(c.p), foes).score })).sort((a, b) => b.q - a.q);
+  const top = [...fast.filter(c => c.own).slice(0, 25), ...fast.filter(c => !c.own)];
+  members.forEach((mem, i) => {
+    const put = c => base.map((m, k) => k === i ? at(c.p) : m);
+    const list = [...evo[i], ...top].filter(c => teamOk(put(c), oneLegend))
+      .map(c => ({ ...c, est: winRate(put(c), foes, 80) })).sort((a, b) => b.est - a.est || (b.q || 0) - (a.q || 0));
+    const pickN = (f, n) => list.filter(f).slice(0, 4).map(c => ({ ...c, rate: winRate(put(c), foes), score: memberScore(at(c.p), foes).score }))
+      .filter(c => c.rate - rate >= 3 || (c.rate >= rate && c.score - mem.score >= 12)).sort((a, b) => b.rate - a.rate || b.score - a.score).slice(0, n);
+    mem.swaps = [...pickN(c => c.evo, 1), ...pickN(c => c.own && !c.evo, 2), ...pickN(c => !c.own, 1)];
+  });
+  const adds = team.length < 6 ? top.filter(c => c.own && teamOk([...base, at(c.p)], oneLegend)).map(c => ({ ...c, rate: winRate([...base, at(c.p)], foes, 200) })).sort((a, b) => b.rate - a.rate).slice(0, 3) : [];
+  let order = null;
+  if (team.length > 1 && rate < 97) {
+    const o = bestOrder(base, foes).team, r = winRate(o, foes);
+    if (r - rate >= 4) order = { team: o, rate: r };
+  }
+  const plan = improve(base, top.filter(c => c.own).map(c => ({ ...c, now: c.lv, lv: cap })), foes, { oneLegend, steps: 3, minGain: 4 }).plan;
+  return { rate, now: winRate(team, foes), members, adds, order, plan };
+}
+
 // 不在盒子里、但很适合打这些对手的宝可梦
 function wishlist(owned, foes, lv, maxGen, n = 6) {
   const fam = new Set([...owned].map(id => byId.get(id).family));
