@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, shop: null, teamAt: 0, afk: null, afkGoal: "90", afkMute: false, xpRate: 1 };
+const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, slow: false, shop: null, teamAt: 0, afk: null, afkGoal: "90", afkMute: false, xpRate: 1 };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -452,6 +452,15 @@ async function readHere(jump = true) {
   warn("#readChapter", el("b", { textContent: `“${g.where}”页的功能暂未开放` }), el("p", { textContent: `${chap ? chap + "。" : ""}现在能读的有：队伍/电脑、交换、冒险画面、打开的背包、商店。` }));
 }
 $("#readChapter").onclick = () => readHere();
+// 这一章要走的路：每段打谁、通过率多少，标出最难的一段
+function roadBox(team, foes) {
+  if (!foes.segs) return null;
+  const rs = segRates(team, foes), low = Math.min(...rs.map(s => s.rate));
+  const text = (s, k) => [s.wild && `${s.wild} 场野生`, s.men && `${s.men} 个训练家`, s.gym && `${s.gym} 个道馆训练家`, s.boss && foeName()].filter(Boolean).join(" → ");
+  return el("div", { className: "road" }, el("b", { textContent: "这一章要走的路" }), el("small", { textContent: rs.length > 1 ? "每段之间会回血，段内不回血" : "中间没有回血点，要一口气打完" }),
+    el("ol", {}, rs.map((s, k) => el("li", { className: s.rate === low && low < 95 ? "hard" : "" }, el("span", {}, text(s, k), s.count ? el("small", { textContent: `，路上约 ${s.count} 只` }) : null), el("b", { className: toneOf(s.rate), textContent: `${s.rate}%` })))),
+    low < 95 ? el("p", { className: "hint", textContent: (rs.length > 1 ? "标出来的是最难的一段。" : "") + "倒光了会从这一章开头重来，页面开着就会自动再试。" }) : null);
+}
 const foeName = () => state.region === "自定义" ? (state.title || "自定义对手") : LEADERS.filter(l => l[0] === state.region)[state.leader][1].replace(/^\d+ /, "");
 function renderCtx() {
   const auto = state.follow && state.title;
@@ -490,7 +499,7 @@ const summaryCard = (rate, now, cap, text) => el("div", { className: "score" }, 
   el("div", {}, el("b", { className: toneOf(rate), textContent: `通关率约 ${rate}%` }), el("small", { textContent: `　练到 Lv.${cap}` }),
     el("p", {}, now === null ? "" : `现在的等级约 ${now}%。`, text)));
 const aboutScore = () => el("details", { className: "fold" }, el("summary", { textContent: "分数怎么来的" }),
-  el("p", { className: "hint", textContent: "模拟和守关对手打 400 场得出。“本章”分看单只对这组对手的表现，满分 100。写着地区名的那一列，算的是这个地区从当前章节起还没打的守关战。“长期”分算的是六个地区全部 100 场守关战。这两个分都是后期的仗占比更大，88 就是超过 88% 的最终形态；没进化的按最终能养成的样子算。血量、伤害、馆主加成和自动派人都照游戏的公式，招式用同属性的平均强度。没算地区锁定、异色加成、Mega、异常状态和路上的消耗。" }));
+  el("p", { className: "hint", textContent: "模拟把这一章从头走到尾 2000 次得出，路上的对手也算。“本章”分看单只对这组对手的表现，满分 100。写着地区名的那一列，算的是这个地区从当前章节起还没打的守关战。“长期”分算的是六个地区全部 100 场守关战。这两个分都是后期的仗占比更大，88 就是超过 88% 的最终形态；没进化的按最终能养成的样子算。血量、伤害、馆主加成和自动派人都照游戏的公式，招式用同属性的平均强度。没算地区锁定、异色加成、Mega、异常状态和路上的消耗。" }));
 const wishFold = (foes, cap, open) => {
   const wish = wishlist(new Set([...known(), ...state.team.map(m => m.id)]), foes, cap, genNow());
   return wish.length ? el("details", { className: "fold", open }, el("summary", { textContent: "你还没有、值得抓或换的" }),
@@ -517,10 +526,11 @@ function placeBy() {
 }
 // 自定义对手没有地区可言，选了“打通地区”也先按过这一章算
 const goByNow = () => state.goBy === "region" && state.region === "自定义" ? "now" : state.goBy;
+$("#slowBy").onchange = e => { state.slow = e.target.value === "1"; setSim(state.slow); save(); if (!$("#grow").hidden) regrow(); else if (teamMode === "go") $("#go").click(); };
 // 先把“模拟中”画出来，再开始算
 function simulating(out, what, run) {
-  out.replaceChildren(el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), el("small", { textContent: what }))));
-  const me = out.firstChild; requestAnimationFrame(() => setTimeout(() => { if (out.firstChild === me) run(); }, 0));
+  out.replaceChildren(el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), el("small", { textContent: what + (state.slow ? "。选了“更准”，会久一些，请等一下" : "") }))));
+  const me = out.firstChild; requestAnimationFrame(() => setTimeout(() => { if (out.firstChild === me) { const t = Date.now(); run(); simulating.ms = Date.now() - t; const f = out.lastElementChild; if (f && simulating.ms > 1500) out.append(el("p", { className: "hint", textContent: `这次算了 ${(simulating.ms / 1000).toFixed(1)} 秒（${state.slow ? "慢一点，更准" : "快一点"}，可在“计算设置”里换）。` })); } }, 0));
 }
 $("#go").onclick = () => {
   if (!currentFoes().length) return toast("先选要打的对手");
@@ -734,11 +744,12 @@ function boostNow() {
     el("div", { className: "lineup" }, changed ? el("span", { className: "cap", textContent: "优化后" }) : null, after),
     el("table", { className: "cmp" }, el("tr", {}, el("th"), el("th", { textContent: "现在" }), el("th", { textContent: "优化后" })),
       line("这一章通关率", before, r.rate, "%"), tb ? line(`${state.region}剩下的平均`, ta && ta.avg, tb.avg, "%") : null, tb ? line("其中最难的一场", ta && ta.min, tb.min, "%") : null, by === "mix" || by === "long" ? line("平均长期分", la, lb, "") : null),
+    roadBox(r.team, foes),
     changed ? el("p", { className: "hint", textContent: `“优化后”是照下面步骤换人、进化、喂完糖果就去打${left.length ? "，不算之后打怪练的级" : ""}。${free === before ? "" : `只换人和进化是 ${free}%。`}` }) : null,
     tips.length ? el("ul", { className: "tips" }, tips.map(t => el("li", { textContent: t }))) : null, ...steps,
     wait.length ? el("details", {}, el("summary", { textContent: `还能用道具进化的（${wait.length}）` }), el("ul", { className: "tips" }, wait.map(t => el("li", { textContent: t })))) : null,
     el("p", { className: "hint", textContent: boostNow.fresh ? "队伍六只的等级和经验是刚刚读到的。" : "没读到现在的队伍，用的是上次的等级和经验。想要最准，就让游戏停在冒险画面或“队伍/电脑”页再点一次。" }),
-    el("p", { className: "hint", textContent: "按游戏自己的战斗公式模拟，并假设开着“自动切换”（默认就是开的）。招式用同属性的平均强度，所以通关率是估计。换人、购买和喂糖果都要你自己在游戏里点。" })
+    el("p", { className: "hint", textContent: "按游戏自己的战斗公式和每只的招式，把整章从头模拟到尾，并假设开着“自动切换”（默认就是开的）。路上遇到谁是随机的，也没算异常状态和天气，所以还是估计。换人、购买和喂糖果都要你自己在游戏里点。" })
   ].filter(Boolean));
 }
 document.querySelectorAll("#goBy input").forEach(x => x.onchange = () => { state.goBy = x.value; save(); placeBy();
@@ -778,7 +789,7 @@ $("#rate").onclick = async () => {
       el("span", { className: `num ${toneOf(r.adds[0].rate)}` }, `${r.adds[0].rate}%`, el("small", { textContent: "加后" }))) : null
   ].filter(Boolean);
   out.replaceChildren(...[
-    el("h2", { textContent: "你现在队伍的评分" }), summaryCard(r.rate, r.now, cap, verdict),
+    el("h2", { textContent: "你现在队伍的评分" }), summaryCard(r.rate, r.now, cap, verdict), roadBox(team, foes),
     stale ? el("p", { className: "hint", textContent: (g ? `游戏停在“${g.where}”页，读不到队伍，` : "没连上游戏，") + "下面用的是上次读到的。要最新的，就停在“队伍/电脑”页再点一次。" }) : null,
     pool.length ? null : needBox("还不知道你有哪些宝可梦，所以换人建议里都是你没有的。"),
     tips.length ? el("h2", { textContent: "先改这里" }) : null, tips.length ? list(tips) : null,
@@ -1022,9 +1033,9 @@ $("#goAfk").onclick = async () => {
   if (state.team.some(m => !m.lv && !state.box[m.id])) return warn("#goAfk", el("b", { textContent: "有几只没读到等级" }), el("p", { textContent: PAGE.adventure.go + "，再点一次。" }));
   planAfk();
 };
-// 按现在记着的队伍算一遍
+// 按现在记着的队伍算一遍。时间从读到队伍那一刻起算，计算花掉的时间自动扣掉
 function planAfk() {
-  const foes = currentFoes(), cap = capFor(foes), now = Date.now(), seen = myMons(cap).current;
+  const foes = currentFoes(), cap = capFor(foes), now = Math.min(Date.now(), state.teamAt || Date.now()), seen = myMons(cap).current;
   const team = seen.map(m => ({ src: m.src, lv: m.lv, xp: m.xp })), rateOf = t => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes);
   const log = awayPlan(team, ...roadBand(cap), cap, state.region, { rate: state.xpRate, boost: expBerry(now) }), last = log[log.length - 1], full = last.team.every(m => m.lv >= cap);
   const want = state.afkGoal === "full" ? 101 : +state.afkGoal, start = rateOf(team);
@@ -1050,7 +1061,7 @@ function renderAfk() {
     : !a.end ? ["光练级打不过", [`${lead}，六只都已经到上限 Lv.${a.cap} 了。去“变强”页看看换谁、进化谁。`]]
     : over ? ["到时间了，回去看看", [`${a.boss}：估计已经练到 ${a.rate}%。${a.rate >= 70 ? stay : ""}`, "先在游戏里等它补算完经验，再点上面的按钮重新算，就知道练得够不够。"]]
     : [`大约 ${spanOf(a.end - a.from)}后回来（${clockOf(a.end)}）`, [`${lead}，到时约 ${a.rate}%。`,
-      a.kind === "long" ? `要练到你选的程度约需 ${spanOf(a.need)}，但游戏一次最多补算 8 小时，所以到 8 小时先叫你回来收一次。` : a.kind === "stuck" ? `光练级不够：全部练到上限 Lv.${a.cap} 也只有 ${a.top}%。先去“变强”页看看换谁、进化谁，会快得多。${a.need > AWAY.maxMs ? "真要挂的话，游戏一次最多补算 8 小时，到时叫你。" : ""}` : a.kind === "full" ? `六只那时都到上限 Lv.${a.cap}。` : "",
+      a.kind === "long" ? `要练到你选的程度约需 ${spanOf(a.need)}，但游戏一次最多补算 8 小时，所以到 8 小时先叫你回来收一次。` : a.kind === "stuck" && a.top >= 70 ? `练满也只到 ${a.top}%，没有你选的那么稳，但可以试：没过会从这一章开头自动再来。想更稳就去“变强”页看看换谁。` : a.kind === "stuck" ? `光练级不够：全部练到上限 Lv.${a.cap} 也只有 ${a.top}%。先去“变强”页看看换谁、进化谁，会快得多。${a.need > AWAY.maxMs ? "真要挂的话，游戏一次最多补算 8 小时，到时叫你。" : ""}` : a.kind === "full" ? `六只那时都到上限 Lv.${a.cap}。` : "",
       ups.length ? `升级：${ups.join("，")}。` : ""]];
   out.replaceChildren(el("div", { className: "afk" + (over || a.kind === "ready" ? " now" : "") }, el("b", { textContent: say[0] }), a.end && !over ? el("div", { id: "afkLeft" }) : null, say[1].filter(Boolean).map(t => el("p", { textContent: t })),
     el("p", { className: "hint", textContent: `按 ${clockOf(a.from)} 读到的队伍算：${a.team.map(m => byId.get(m.id).name + m.lv).join("、")}。换了人要重新算。` }),
@@ -1124,6 +1135,7 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   $("#region").value = state.region; $("#ahead").value = state.ahead;
   $("#notify").checked = state.notify; $("#aheadWrap").hidden = !state.notify;
   if (state.tSort === "top") state.tSort = "long";
+  setSim(state.slow); $(`#slowBy [value="${+state.slow}"]`).checked = true;
   $("#tSort").value = state.tSort; $(`#goBy [value=${state.goBy}]`).checked = true; setTradeView(state.tView); $("#tSil").checked = state.tSil;
   fillLeaders(); renderBox(); renderFoes();
   switchTab(state.tab && Object.keys(state.box).length ? state.tab : "guide"); // 没用过的人先看指引
