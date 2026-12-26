@@ -23,61 +23,38 @@ function defenses(p) {
 }
 const strongVs = p => TYPES.map((_, t) => t).filter(t => p.types.some(a => EFF[a][t] > 1));
 
+// 能力值、伤害、血量都照游戏的公式；只有招式用同属性的平均强度代替
+const statMemo = new Map(), dmgMemo = new Map();
 function stat(p, lv, i) {
-  const base = Math.floor((2 * p.stats[i] + 15) * lv / 100);
-  return i === 0 ? (p.id === 292 ? 1 : base + lv + 10) : base + 5;
-}
-// 估算 a 打 b 一下的伤害：假设会用本系招式，威力按 70 算
-function damage(a, la, b, lb) {
-  const hit = (type, power, stab) => {
-    const e = eff(type, b.types);
-    if (!e) return 0;
-    const ratio = Math.max(stat(a, la, 1) / stat(b, lb, 2), stat(a, la, 3) / stat(b, lb, 4));
-    return ((2 * la / 5 + 2) * power * ratio / 50 + 2) * stab * e * 0.92;
-  };
-  return Math.max(hit(0, 50, 1), ...a.types.map(t => hit(t, 70, 1.5)), 1);
-}
-// 单挑分数：>0 占优，<0 吃亏
-function duel(a, la, b, lb) {
-  const kill = Math.ceil(stat(b, lb, 0) / damage(a, la, b, lb));
-  const die = Math.ceil(stat(a, la, 0) / damage(b, lb, a, la));
-  const first = stat(a, la, 5) >= stat(b, lb, 5) ? 0.5 : 0;
-  return Math.max(-2.5, Math.min(2.5, Math.log2((die + first) / kill)));
-}
-// 按出场顺序整场模拟，返回 {win, left 我方剩余比例, foesLeft}
-function simulate(team, foes) {
-  let i = 0, j = 0;
-  let mine = team.map(m => stat(m.p, m.lv, 0)), theirs = foes.map(f => stat(f.p, f.lv, 0));
-  const full = mine.reduce((a, b) => a + b, 0);
-  while (i < team.length && j < foes.length) {
-    const a = team[i], b = foes[j];
-    const da = damage(a.p, a.lv, b.p, b.lv), db = damage(b.p, b.lv, a.p, a.lv);
-    if (stat(a.p, a.lv, 5) >= stat(b.p, b.lv, 5)) {
-      theirs[j] -= da; if (theirs[j] > 0) mine[i] -= db;
-    } else {
-      mine[i] -= db; if (mine[i] > 0) theirs[j] -= da;
-    }
-    if (mine[i] <= 0) i++;
-    if (theirs[j] <= 0) j++;
+  const k = p.id * 1000 + lv * 8 + i; let v = statMemo.get(k);
+  if (v === undefined) {
+    const base = Math.floor(2 * p.stats[i] * lv / 100);
+    v = i ? base + 5 : p.id === 292 ? 1 : Math.floor((base + lv + 10) * Math.min(2.5, 1 + 1.5 * lv / 100) * 1.1);
+    statMemo.set(k, v);
   }
-  const left = mine.reduce((s, h) => s + Math.max(0, h), 0) / full;
-  return { win: j >= foes.length, left, foesLeft: foes.length - j };
+  return v;
 }
-const simScore = r => r.win ? 1 + r.left : -r.foesLeft;
-
-function bestOrder(team, foes) {
-  let best = null;
-  const go = (done, rest) => {
-    if (!rest.length) {
-      const r = simulate(done, foes), s = simScore(r);
-      if (!best || s > best.s) best = { s, r, team: done };
-      return;
-    }
-    rest.forEach((m, k) => go([...done, m], [...rest.slice(0, k), ...rest.slice(k + 1)]));
-  };
-  go([], team);
-  return best;
+// a 打 b 一下的平均伤害
+function damage(a, la, b, lb) {
+  const key = ((a.id * 101 + la) * 800 + b.id) * 101 + lb; let v = dmgMemo.get(key);
+  if (v !== undefined) return v;
+  const atk = stat(a, la, 1), spa = stat(a, la, 3), ratio = Math.max((atk >= spa ? 1 : 0.85) * atk / stat(b, lb, 2), (spa >= atk ? 1 : 0.85) * spa / stat(b, lb, 4));
+  const hit = (power, mult) => ((2 * la / 5 + 2) * power * ratio / 50 + 2) * mult;
+  v = Math.max(1, hit(atLevel(MOVE_COVER, la), 0.9), ...a.types.map(t => hit(atLevel(MOVE_PW[t], la), 1.5 * Math.min(4, eff(t, b.types))))) * Math.pow(1.06, la - lb) * 0.945;
+  if (dmgMemo.size > 4e5) dmgMemo.clear();
+  dmgMemo.set(key, v); return v;
 }
+// 一场守关战的对手：馆主的血更厚、打人更疼，人数越少越厚
+LEADERS.forEach((l, i) => { l.boss = BOSS[i] ?? 1; });
+function foesOf(l) { return l[2].map(([id, lv]) => ({ p: byId.get(id), lv, hp: 1.3 * l.boss * Math.pow(Math.max(1, 6 / l[2].length), 0.7), hit: 1.3 * l.boss })); }
+// 打这一场时最多能练到几级（联盟的上限比对手高 3 级）
+const capOf = l => Math.min(100, Math.max(...l[2].map(x => x[1])) + (/^(四天王|冠军 |联盟)/.test(l[1]) ? 3 : 0));
+// 单挑：能撑几下 ÷ 几下能打倒，取对数。boss=true 时算上馆主加成
+function edge(a, la, f, boss) {
+  const kill = stat(f.p, f.lv, 0) * (boss && f.hp || 1) / damage(a, la, f.p, f.lv), die = stat(a, la, 0) / (damage(f.p, f.lv, a, la) * (boss && f.hit || 1));
+  return Math.log2(die / kill);
+}
+const duel = (a, la, b, lb) => Math.max(-2.5, Math.min(2.5, edge(a, la, { p: b, lv: lb }) + (stat(a, la, 5) >= stat(b, lb, 5) ? 0.1 : -0.1)));
 
 // 从 pool 里挑最多 6 只
 function pickTeam(pool, foes, { oneLegend = true } = {}) {
@@ -113,30 +90,38 @@ function pickTeam(pool, foes, { oneLegend = true } = {}) {
     }
     if (!changed) break;
   }
-  return team.length ? bestOrder(team, foes) : null;
+  return team.length ? { team } : null;
 }
 
 // ---------- 队伍评分 ----------
 // 固定种子的随机数：同样的队伍每次得到同样的分数，换人前后也能公平比较
 function rng(seed) { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-// 模拟 n 场，返回胜率 0–100。带伤害浮动、暴击、未命中，外加一个“招式好坏未知”的整体浮动
+// 模拟 n 场，返回胜率 0–100。和游戏的“自动切换”一样：每换一个对手，就派还站着的里面最合适的那只，所以和队伍排序无关
 function winRate(team, foes, n = 400) {
   if (!team.length) return 0;
   const D = team.map(a => foes.map(b => damage(a.p, a.lv, b.p, b.lv)));
-  const B = team.map(a => foes.map(b => damage(b.p, b.lv, a.p, a.lv)));
-  const F = team.map(a => foes.map(b => stat(a.p, a.lv, 5) >= stat(b.p, b.lv, 5)));
-  const H = team.map(a => stat(a.p, a.lv, 0)), G = foes.map(b => stat(b.p, b.lv, 0));
+  const B = team.map(a => foes.map(b => damage(b.p, b.lv, a.p, a.lv) * (b.hit || 1)));
+  const F = team.map(a => foes.map(b => stat(a.p, a.lv, 5) - stat(b.p, b.lv, 5)));
+  const H = team.map(a => stat(a.p, a.lv, 0)), G = foes.map(b => stat(b.p, b.lv, 0) * (b.hp || 1));
+  // 对每个对手，谁最合适（先后次序固定，按宝可梦编号打破平局，换个站位结果也一样）
+  const pick = foes.map((_, j) => team.map((a, i) => ({ i, id: a.p.id, v: Math.log2(H[i] / B[i][j] / (G[j] / D[i][j])) })).sort((x, y) => y.v - x.v || x.id - y.id).map(x => x.i));
   let wins = 0;
   for (let k = 0; k < n; k++) {
     const r = rng(k * 7919 + 17);
-    const luck = Math.exp(0.35 * Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(6.2832 * r()));
-    const roll = () => { const x = r(); return x < 0.05 ? 0 : (0.92 + 0.16 * r()) * (x > 0.958 ? 1.5 : 1); };
-    let i = 0, j = 0, h = H[0], g = G[0];
-    for (let t = 0; t < 400 && i < team.length && j < foes.length; t++) {
-      const me = D[i][j] * luck * roll(), it = B[i][j] * roll();
-      if (F[i][j]) { g -= me; if (g > 0) h -= it; } else { h -= it; if (h > 0) g -= me; }
-      if (h <= 0) h = H[++i];
-      if (g <= 0) g = G[++j];
+    const bell = () => Math.exp(0.2 * Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(6.2832 * r())), luck = bell(), bad = bell(); // 招式只知道平均值，双方各留一点误差
+    const roll = () => (0.92 + 0.16 * r()) * (r() < 1 / 24 ? 1.5 : 1);
+    const h = H.slice(); let alive = team.length, j = 0;
+    for (; j < foes.length && alive; j++) {
+      let g = G[j];
+      for (const i of pick[j]) {
+        while (h[i] > 0 && g > 0) {
+          const me = D[i][j] * luck * roll(), it = B[i][j] * bad * roll(), first = F[i][j] > 0 || (!F[i][j] && r() < 0.5);
+          if (first) { g -= me; if (g > 0) h[i] -= it; } else { h[i] -= it; if (h[i] > 0) g -= me; }
+          if (h[i] <= 0) alive--;
+        }
+        if (g <= 0) break;
+      }
+      if (g > 0) break;
     }
     if (j >= foes.length) wins++;
   }
@@ -178,16 +163,13 @@ function recommend(pool, foes, { oneLegend = true, current = [] } = {}) {
   const cand = pool.map(m => ({ ...m, q: memberScore(m, foes).score })).sort((a, b) => b.q - a.q).slice(0, 25);
   const starts = [pickTeam(pool, foes, { oneLegend })?.team];
   const done = starts.filter(Boolean).flatMap(t => {
-    const r = improve(t, cand, foes, { oneLegend, steps: 6, minGain: 1 }), o = bestOrder(r.team, foes).team;
-    return [r, { team: o, rate: winRate(o, foes) }];
+    return [improve(t, cand, foes, { oneLegend, steps: 6, minGain: 1 })];
   });
   const best = done.sort((a, b) => b.rate - a.rate)[0] || null;
   // 能少换就少换：从现在的队伍出发，提升不到 3% 的不换；结果差不多就用它
   const mine = current.map(id => pool.find(m => (m.src || m.p).id === id)).filter(Boolean);
   if (best && mine.length === 6 && teamOk(mine, oneLegend)) {
-    let r = improve(mine, cand, foes, { oneLegend, steps: 6, minGain: 3 });
-    const o = bestOrder(r.team, foes).team, or = winRate(o, foes);
-    if (or - r.rate >= 3) r = { team: o, rate: or };
+    const r = improve(mine, cand, foes, { oneLegend, steps: 6, minGain: 3 });
     if (r.rate >= best.rate - 3) return r;
   }
   return best;
@@ -197,7 +179,7 @@ function recommend(pool, foes, { oneLegend = true, current = [] } = {}) {
 function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS } = {}) {
   const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 40).map(m => {
     const path = pathTo(m.src, lineAvg(m.src, leaders).final);
-    return { m, v: leaders.map(l => { const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), lv = Math.max(...foes.map(f => f.lv)); return memberScore({ p: onPath(path, lv), lv }, foes).score * lv; }) };
+    return { m, v: leaders.map(l => { const foes = foesOf(l), lv = Math.max(...foes.map(f => f.lv)); return memberScore({ p: onPath(path, lv), lv }, foes).score * lv; }) };
   });
   // 单只分数的加成按守关战总量缩放，只看一个地区时不会喧宾夺主
   const sum = a => a.reduce((s, l) => s + Math.max(...l[2].map(x => x[1])), 0), bonus = 25 * sum(leaders) / sum(LEADERS);
@@ -214,7 +196,7 @@ function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS } = {}) {
 }
 // 打通一个地区：从几套候选出发，把剩下的每一场都模拟一遍，逐个换人直到没有提升
 function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, current = [] } = {}) {
-  const fights = leaders.map(l => { const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })); return { foes, cap: Math.max(...foes.map(f => f.lv)) }; });
+  const fights = leaders.map(l => { const foes = foesOf(l); return { foes, cap: capOf(l) }; });
   const memo = new Map();
   const at = (m, cap) => ({ p: stageAt(m.src, cap), lv: cap });
   // 平均通关率，再看最难的一场，免得卡在某一关
@@ -244,7 +226,7 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
     }
     return { team, s };
   };
-  // 决赛：几套候选都用最佳出场顺序认真打一遍
+  // 决赛：几套候选都认真打一遍
   const real = t => { const r = tour(t.map(m => m.src), leaders).map(x => x.rate); return r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r); };
   const top = [...starts, ...starts.map(t => climb(t, 1).team)].map(team => ({ team, s: real(team) })).sort((a, b) => b.s - a.s)[0];
   if (mine.length === 6 && ok(mine)) { const team = climb(mine, 4).team, v = [team, mine].map(t => ({ t, s: real(t) })).sort((a, b) => b.s - a.s)[0]; if (v.s >= top.s - 4) return v.t; } // 差不多就少换人
@@ -285,13 +267,8 @@ function reviewTeam(team, pool, extra, foes, cap, { oneLegend = true } = {}) {
     mem.swaps = [...pickN(c => c.evo, 1), ...pickN(c => c.own && !c.evo, 2), ...pickN(c => !c.own, 1)];
   });
   const adds = team.length < 6 ? top.filter(c => c.own && teamOk([...base, at(c.p)], oneLegend)).map(c => ({ ...c, rate: winRate([...base, at(c.p)], foes, 200) })).sort((a, b) => b.rate - a.rate).slice(0, 3) : [];
-  let order = null;
-  if (team.length > 1 && rate < 97) {
-    const o = bestOrder(base, foes).team, r = winRate(o, foes);
-    if (r - rate >= 4) order = { team: o, rate: r };
-  }
   const plan = improve(base, top.filter(c => c.own).map(c => ({ ...c, now: c.lv, lv: cap })), foes, { oneLegend, steps: 3, minGain: 4 }).plan;
-  return { rate, now: winRate(team, foes), members, adds, order, plan };
+  return { rate, now: winRate(team, foes), members, adds, plan };
 }
 
 // 不在盒子里、但很适合打这些对手的宝可梦
@@ -345,7 +322,7 @@ function lineAvg(p, leaders) {
     const path = pathTo(p, f);
     let sum = 0, w = 0; // 越往后的仗越重要：按对手等级加权
     for (const l of leaders) {
-      const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), lv = Math.max(...foes.map(x => x.lv));
+      const foes = foesOf(l), lv = Math.max(...foes.map(x => x.lv));
       sum += lv * memberScore({ p: onPath(path, lv), lv }, foes).score; w += lv;
     }
     const avg = sum / w;
@@ -369,9 +346,9 @@ function aheadScore(p, region, from) {
 // 一支队伍从头打到尾：每一场练到该场等级时的通关率
 function tour(srcs, leaders) {
   return leaders.map(l => {
-    const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), cap = Math.max(...foes.map(f => f.lv));
+    const foes = foesOf(l), cap = capOf(l);
     const t = srcs.map(p => ({ p: stageAt(p, cap), lv: cap }));
-    let rate = winRate(t, foes); if (rate < 95) rate = Math.max(rate, winRate(bestOrder(t, foes).team, foes)); // 稳赢的就不用再找最佳顺序
+    const rate = winRate(t, foes);
     return { name: l[1].replace(/^\d+ |^\S+ /, ""), rate };
   });
 }
@@ -380,7 +357,7 @@ function whyEach(team, srcs, foes, leaders = []) {
   const rate = winRate(team, foes), D = team.map(m => foes.map(f => duel(m.p, m.lv, f.p, f.lv)));
   const later = srcs.map(() => []);
   for (const l of leaders) {
-    const fs = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), cap = Math.max(...fs.map(f => f.lv));
+    const fs = foesOf(l), cap = capOf(l);
     const s = srcs.map(p => memberScore({ p: stageAt(p, cap), lv: cap }, fs).score);
     later[s.indexOf(Math.max(...s))].push(l[1].replace(/^\d+ |^\S+ /, ""));
   }
@@ -409,17 +386,17 @@ function fundXp(need, items, money, badges) { // 凑够 need 经验：先用自�
 }
 function spendOn(team, foes, cap, res) {
   const items = { ...res.items }, t = team.map(m => ({ src: m.src, p: stageAt(m.src, m.lv), lv: m.lv, xp: (m.xp || 0) / 100 * xpNeed(m.lv), use: {}, evo: [] }));
-  let money = res.money || 0; const buy = {}, order = a => a.map(m => ({ p: m.p, lv: m.lv }));
+  let money = res.money || 0; const buy = {}, fit = a => a.map(m => ({ p: m.p, lv: m.lv }));
   const soft = m => { const v = foes.map(f => duel(m.p, m.lv, f.p, f.lv)); return 20 * (0.6 * v.reduce((a, b) => a + b, 0) / v.length + 0.4 * Math.max(...v)); };
   const val = f => winRate(f, foes, 200) + 0.5 * f.reduce((s, m) => s + soft(m), 0) / f.length;
   const feed = (m, xp) => { // 和游戏一样：升级扣掉这一级的经验，到上限多的就没了
     const r = { ...m, xp: m.xp + xp }; while (r.lv < cap && r.xp >= xpNeed(r.lv)) { r.xp -= xpNeed(r.lv); r.lv++; }
     if (r.lv >= cap) r.xp = 0; r.p = stageAt(m.p, r.lv); return r;
   };
-  let seq = bestOrder(order(t).map((m, i) => ({ ...m, i })), foes).team.map(m => m.i), cur = val(seq.map(i => order(t)[i]));
-  for (let step = 0; step < 80 && winRate(seq.map(i => order(t)[i]), foes) < 97; step++) {
+  let cur = val(fit(t));
+  for (let step = 0; step < 80 && winRate(fit(t), foes) < 97; step++) {
     let best = null;
-    const tryIt = (i, next, cost, act) => { const g = val(seq.map(k => { const m = k === i ? next : t[k]; return { p: m.p, lv: m.lv }; })) - cur; if (g > 0.05 && (!best || g / cost > best.r)) best = { r: g / cost, i, next, act, g }; };
+    const tryIt = (i, next, cost, act) => { const g = val(fit(t.map((m, k) => k === i ? next : m))) - cur; if (g > 0.05 && (!best || g / cost > best.r)) best = { r: g / cost, i, next, act, g }; };
     t.forEach((m, i) => {
       for (const up of new Set([1, 2, 3, 5, 8, cap - m.lv].filter(n => n > 0 && m.lv + n <= cap))) { // 战力是台阶式的，所以也看一次连升几级
         let need = -m.xp; for (let l = m.lv; l < m.lv + up; l++) need += xpNeed(l);
@@ -438,17 +415,28 @@ function spendOn(team, foes, cap, res) {
     for (const k in act.use) { const b = act.buy[k] || 0; next.use[k] = (next.use[k] || 0) + act.use[k]; items[k] = (items[k] || 0) - (act.use[k] - b); if (b) buy[k] = (buy[k] || 0) + b; }
     money -= act.pay; if (act.evo) next.evo = [...t[i].evo, act.evo];
     t[i] = next; cur += best.g;
-    if (step % 5 === 4) { seq = bestOrder(order(t).map((m, i) => ({ ...m, i })), foes).team.map(m => m.i); cur = val(seq.map(i => order(t)[i])); }
   }
   return { team: t, buy, money, items, spent: (res.money || 0) - money };
 }
-// 几套候选队伍各花一遍资源，取花完后最强的；差不多就用省钱、换人少的
-function boostPlan(teams, foes, cap, res, current = []) {
-  const seen = new Set();
-  return teams.filter(t => t.length && !seen.has(t.map(m => m.src.id).sort().join()) && seen.add(t.map(m => m.src.id).sort().join())).map(t => {
-    const r = spendOn(t, foes, cap, res), o = bestOrder(r.team, foes).team, rate = winRate(o, foes), swaps = t.filter(m => !current.includes(m.src.id)).length;
-    return { ...r, team: o, rate, start: t, s: rate - 0.8 * swaps - 5 * r.spent / Math.max(1, res.money || 1) };
-  }).sort((a, b) => b.s - a.s)[0];
+// 几套候选队伍（现在的队伍也算一套）各花一遍资源，按看重的目标比。goal(team) 0–100，now 是眼前这一章占的比重
+// 换人要有明显好处才换；眼前这一章原来能过的，不会为了长远变得过不去
+function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1 } = {}) {
+  const seen = new Set(), key = t => t.map(m => m.src.id).sort((a, b) => a - b).join(), cur = current.length ? winRate(current.map(m => ({ p: m.src, lv: m.lv })), foes) : 0;
+  const all = [current, ...teams].filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => {
+    const r = spendOn(t, foes, cap, res), rate = winRate(r.team, foes), far = goal ? goal(r.team.map(m => m.p)) : 0;
+    const swaps = current.length ? t.filter(m => !current.includes(m)).length : 0, floor = Math.min(cur, 95);
+    return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - 0.8 * swaps - (swaps ? 2 : 0) - 3 * r.spent / Math.max(1, res.money || 1) };
+  });
+  return all.sort((a, b) => b.s - a.s)[0];
+}
+// 同一只的不同形态只留一只：先留队伍里的，再留等级高的（免得让你把暴鲤龙换成鲤鱼王再进化一遍）
+function oneEach(mons, cap, inTeam) {
+  const best = new Map();
+  for (const m of mons) {
+    const k = stageAt(m.src, cap).id, o = best.get(k), a = inTeam.has(m.src.id), b = o && inTeam.has(o.src.id);
+    if (!o || (a !== b ? a : m.lv !== o.lv ? m.lv > o.lv : m.src.bst > o.src.bst)) best.set(k, m);
+  }
+  return [...best.values()];
 }
 // 游戏里的倒计时文字 → 毫秒
 function parseLeft(t) {
