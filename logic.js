@@ -598,9 +598,10 @@ function roadFoes(lv, { type = null, wild = false, maxId = 721 } = {}) {
   }
   return roadMemo.get(key);
 }
-// 挂机时队里每只每小时大约得多少经验（单位和 xpNeed 相同）。lo–hi：这一章路上的等级
+// 挂机时队里每只每小时大约得多少经验 xp（单位和 xpNeed 相同）、打倒几只 kos。lo–hi：这一章路上的等级
 // 全部章节平均下来：一圈约 8.5 场野生、7.8 场训练家（约 14 只），再加 4 步回血和捡东西
-function xpPerHour(team, lo, hi, region) {
+const xpPerHour = (...a) => roadPace(...a).xp;
+function roadPace(team, lo, hi, region) {
   const lv = Math.max(2, Math.round((lo + hi) / 2)), foes = roadFoes(lv); let hits = 0, worth = 0;
   for (const p of foes) {
     const best = team.reduce((a, m) => { const v = edge(m.p, m.lv, { p, lv }); return !a || v > a.v ? { v, m } : a; }, null).m;
@@ -610,18 +611,52 @@ function xpPerHour(team, lo, hi, region) {
   hits /= foes.length; worth /= foes.length;
   const kos = 8.5 + 14, steps = kos * (2 * hits - 0.5 + 1) + 16.3 + 4 + 8.5 * 0.15 * 4;
   const perKo = (0.8 * Math.pow(lv, 2.4) + 10) / 15 * worth * (8.5 + 14 * 1.5) / kos * (1 + 0.1 / team.length) * (lv < 10 ? 1 + 2 * Math.min(1, (10 - lv) / 8) : 1);
-  return perKo * kos / steps * 3600000 / AWAY.stepMs / (REGION_XP[region] || 1);
+  const perHour = kos / steps * 3600000 / AWAY.stepMs; return { xp: perKo * perHour / (REGION_XP[region] || 1), kos: perHour };
 }
-// 一路挂下去，每次有谁升级就记一笔：[{ms, team}]。team：[{src, lv, xp 百分比}]；boost(ms)：那时的经验果子倍数
-function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit = 72 * 3600000 } = {}) {
-  let t = team.map(m => ({ ...m, got: m.lv >= cap ? 0 : (m.xp || 0) / 100 * xpNeed(m.lv) })), speed = 0; const log = [{ ms: 0, team }], tick = 60000;
+// 一路挂下去，每次有谁升级就记一笔：[{ms, team, bench}]。team：[{src, lv, xp 百分比}]；boost(ms)：那时的经验果子倍数
+// buddy：伙伴的编号；bench：伙伴不在队里时传它，它只拿打倒奖励
+function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit = 72 * 3600000, buddy = null, bench = null } = {}) {
+  const wrap = m => ({ ...m, got: m.lv >= cap ? 0 : (m.xp || 0) / 100 * xpNeed(m.lv) }), out = m => ({ ...m, xp: m.lv >= cap ? 0 : m.got / xpNeed(m.lv) * 100 });
+  let t = [...team, ...(bench ? [bench] : [])].map(wrap), pace = null; const n = team.length, log = [{ ms: 0, team, bench }], tick = 60000, who = bench ? n : team.findIndex(m => m.src.id === buddy);
   for (let ms = tick; ms <= limit && t.some(m => m.lv < cap); ms += tick) {
-    if (!speed) speed = xpPerHour(t.map(m => ({ p: m.src, lv: m.lv })), lo, hi, region) * rate * tick / 3600000;
+    if (!pace) { const p = roadPace(t.slice(0, n).map(m => ({ p: m.src, lv: m.lv })), lo, hi, region), k = rate * tick / 3600000; pace = { xp: p.xp * k, kos: p.kos * k }; }
     let up = false;
-    t = t.map(m => { if (m.lv >= cap) return m; let { lv, got } = m; got += speed * boost(ms); while (lv < cap && got >= xpNeed(lv)) { got -= xpNeed(lv); lv++; up = true; } return { ...m, lv, got: lv >= cap ? 0 : got }; });
-    if (up) { speed = 0; log.push({ ms, team: t.map(m => ({ ...m, xp: m.lv >= cap ? 0 : m.got / xpNeed(m.lv) * 100 })) }); }
+    t = t.map((m, i) => {
+      if (m.lv >= cap) return m; let { lv, got } = m;
+      if (i < n) got += pace.xp * boost(ms) * (i === who ? BUDDY_XP : 1);
+      if (i === who) got += pace.kos / buddyGoal(m.src.id, lv) * 3 * (0.8 * Math.pow(lv, 2.4) + 10) / (REGION_XP[region] || 1);
+      while (lv < cap && got >= xpNeed(lv)) { got -= xpNeed(lv); lv++; up = true; } return { ...m, lv, got: lv >= cap ? 0 : got };
+    });
+    if (up) { pace = null; log.push({ ms, team: t.slice(0, n).map(out), bench: bench && out(t[n]) }); }
   }
   return log;
+}
+// 谁当伙伴最好。reach(队伍) 到了就算达标；比较达标要多久，都达不到就比全队练满要多久
+// 几只一样慢时设谁都省不了全队的时间，就挑自己省得最多的。返回 {m, ms, plain, ok 达没达标, self 它自己多久满级}
+function bestBuddy(team, args, opt, reach) {
+  const cap = args[2], hit = log => log.find(x => reach(x.team)), end = log => (hit(log) || log[log.length - 1]).ms, own = (log, i) => (log.find(x => x.team[i].lv >= cap) || log[log.length - 1]).ms;
+  const base = awayPlan(team, ...args, { ...opt, buddy: null }), plain = end(base);
+  const all = team.map((m, i) => ({ m, i })).filter(x => x.m.lv < cap).map(({ m, i }) => { const log = awayPlan(team, ...args, { ...opt, buddy: m.src.id }), self = own(log, i); return { m, ms: end(log), plain, ok: !!hit(log), self, gain: own(base, i) - self }; });
+  const top = Math.min(...all.map(x => x.ms));
+  const calm = x => x.self >= 15 * 60000; // 几分钟就满级的要很快再换一次，差不多时先不选它
+  return all.filter(x => x.ms <= top + 120000).sort((a, b) => calm(b) - calm(a) || b.gain - a.gain)[0] || null;
+}
+// 伙伴接力：伙伴满级就换下一只最划算的，直到达标或全队满级；两次之间至少隔 15 分钟，免得一直叫你。返回 {log, swaps: [{ms, from, to, lv}]}
+// relay 为 false 时一直用同一只（没开换伙伴提醒，就不能指望你会回来换）
+function relayPlan(team, args, opt, reach, { buddy = null, bench = null, relay = true } = {}) {
+  const cap = args[2], log = [], swaps = []; let t = team, off = 0, who = buddy, side = bench;
+  for (let k = 0; k < 8; k++) {
+    const seg = awayPlan(t, ...args, { ...opt, boost: ms => (opt.boost || (() => 1))(off + ms), buddy: who, bench: side }), goal = seg.findIndex(x => reach(x.team));
+    let full = who === null ? -1 : seg.findIndex(x => side ? x.bench.lv >= cap : x.team.find(m => m.src.id === who).lv >= cap);
+    if (full >= 0 && seg[full].ms < 15 * 60000) { full = seg.findIndex(x => x.ms >= 15 * 60000); if (full < 0) full = seg.length - 1; }
+    const cut = relay && full >= 0 && (goal < 0 || goal > full) ? full : seg.length - 1;
+    log.push(...seg.slice(k ? 1 : 0, cut + 1).map(x => ({ ...x, ms: x.ms + off })));
+    if (cut === seg.length - 1 && !(relay && full === cut)) break;
+    t = seg[cut].team; off += seg[cut].ms; const next = bestBuddy(t, args, { ...opt, boost: ms => (opt.boost || (() => 1))(off + ms) }, reach);
+    if (next && next.plain >= 10 * 60000 && next.gain >= 3 * 60000) { swaps.push({ ms: off, from: who, to: next.m.src.id, lv: next.m.lv }); who = next.m.src.id; } else if (!next) break; else { who = null; }
+    side = null;
+  }
+  return { log, swaps };
 }
 // 从 a 到 b 一共涨了多少经验
 const xpGained = (a, b) => { let s = b.xp / 100 * xpNeed(b.lv) - a.xp / 100 * xpNeed(a.lv); for (let l = a.lv; l < b.lv; l++) s += xpNeed(l); return s; };

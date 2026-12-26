@@ -20,6 +20,19 @@ chrome.alarms.onAlarm.addListener(async (a) => {
     });
     return;
   }
+  if (a.name.startsWith("buddy:")) { // 伙伴练满了，该换下一只
+    const { afk, buddyMute, notify = true } = await chrome.storage.local.get(["afk", "buddyMute", "notify"]), s = afk?.swaps?.[+a.name.slice(6)];
+    if (!notify || buddyMute || !s) return;
+    chrome.notifications.create("buddy", {
+      type: "basic",
+      iconUrl: "icon.png",
+      title: `该换伙伴了：换成${s.toName}`,
+      message: `${s.fromName}应该练满了。在游戏里点开${s.toName}的详情，点爱心球图标。换好后回小参谋重新算一次。`,
+      priority: 2,
+      requireInteraction: true
+    });
+    return;
+  }
   if (!a.name.startsWith("berry:")) return;
   const id = a.name.slice(6);
   const { berries = [], notify = true } = await chrome.storage.local.get(["berries", "notify"]);
