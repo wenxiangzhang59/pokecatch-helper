@@ -387,16 +387,18 @@ function fundXp(need, items, money, badges) { // 凑够 need 经验：先用自�
 function spendOn(team, foes, cap, res) {
   const items = { ...res.items }, t = team.map(m => ({ src: m.src, p: stageAt(m.src, m.lv), lv: m.lv, xp: (m.xp || 0) / 100 * xpNeed(m.lv), use: {}, evo: [] }));
   let money = res.money || 0; const buy = {}, fit = a => a.map(m => ({ p: m.p, lv: m.lv }));
-  const soft = m => { const v = foes.map(f => duel(m.p, m.lv, f.p, f.lv)); return 20 * (0.6 * v.reduce((a, b) => a + b, 0) / v.length + 0.4 * Math.max(...v)); };
-  const val = f => winRate(f, foes, 200) + 0.5 * f.reduce((s, m) => s + soft(m), 0) / f.length;
+  // 战力：对眼前和接下来几场的对手有多占优。通关率到顶以后，靠它继续分出高下
+  const rivals = [...foes, ...(res.ahead || [])], soft = m => { const v = rivals.map(f => edge(m.p, m.lv, f)); return 20 * (0.6 * v.reduce((a, b) => a + b, 0) / v.length + 0.4 * Math.max(...v)); };
+  const power = f => f.reduce((s, m) => s + soft(m), 0) / f.length;
+  const val = f => winRate(f, foes, 200) + 0.5 * power(f);
   const feed = (m, xp) => { // 和游戏一样：升级扣掉这一级的经验，到上限多的就没了
     const r = { ...m, xp: m.xp + xp }; while (r.lv < cap && r.xp >= xpNeed(r.lv)) { r.xp -= xpNeed(r.lv); r.lv++; }
     if (r.lv >= cap) r.xp = 0; r.p = stageAt(m.p, r.lv); return r;
   };
   let cur = val(fit(t));
-  for (let step = 0; step < 80 && winRate(fit(t), foes) < 97; step++) {
+  for (let step = 0; step < 200 && (res.max || winRate(fit(t), foes) < 97); step++) {
     let best = null;
-    const tryIt = (i, next, cost, act) => { const g = val(fit(t.map((m, k) => k === i ? next : m))) - cur; if (g > 0.05 && (!best || g / cost > best.r)) best = { r: g / cost, i, next, act, g }; };
+    const tryIt = (i, next, cost, act) => { const g = val(fit(t.map((m, k) => k === i ? next : m))) - cur; if (g > (res.max ? 1e-6 : 0.05) && (!best || g / cost > best.r)) best = { r: g / cost, i, next, act, g }; };
     t.forEach((m, i) => {
       for (const up of new Set([1, 2, 3, 5, 8, cap - m.lv].filter(n => n > 0 && m.lv + n <= cap))) { // 战力是台阶式的，所以也看一次连升几级
         let need = -m.xp; for (let l = m.lv; l < m.lv + up; l++) need += xpNeed(l);
@@ -416,7 +418,7 @@ function spendOn(team, foes, cap, res) {
     money -= act.pay; if (act.evo) next.evo = [...t[i].evo, act.evo];
     t[i] = next; cur += best.g;
   }
-  return { team: t, buy, money, items, spent: (res.money || 0) - money };
+  return { team: t, buy, money, items, power: power(fit(t)), spent: (res.money || 0) - money };
 }
 // 几套候选队伍（现在的队伍也算一套）各花一遍资源，按看重的目标比。goal(team) 0–100，now 是眼前这一章占的比重
 // 换人要有明显好处才换；眼前这一章原来能过的，不会为了长远变得过不去
@@ -425,7 +427,7 @@ function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1 }
   const all = [current, ...teams].filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => {
     const r = spendOn(t, foes, cap, res), rate = winRate(r.team, foes), far = goal ? goal(r.team.map(m => m.p)) : 0;
     const swaps = current.length ? t.filter(m => !current.includes(m)).length : 0, floor = Math.min(cur, 95);
-    return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - 0.8 * swaps - (swaps ? 2 : 0) - 3 * r.spent / Math.max(1, res.money || 1) };
+    return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * r.power - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
   });
   return all.sort((a, b) => b.s - a.s)[0];
 }

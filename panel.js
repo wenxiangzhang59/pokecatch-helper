@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null };
+const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null, thrift: false };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -261,7 +261,7 @@ function renderGuide() {
 $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
   state.berries.forEach(b => { b.end = 0; delete b.qty; schedule(b); });
-  Object.assign(state, { mons: {}, manual: {}, legacy: false, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, money: null, budget: null });
+  Object.assign(state, { mons: {}, manual: {}, legacy: false, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, money: null, budget: null, thrift: false });
   rebuildBox(); tradeRows = []; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
@@ -554,6 +554,7 @@ function renderRes() {
     el("div", { className: "reshead" }, el("b", { textContent: "能用的资源" }), el("button", { id: "readBag", textContent: "读取背包和金币", onclick: readBag })),
     el("div", { className: "resgrid" }, [...Object.keys(CANDY), RARE].map(k => box(k, nameOf(k) + (k === RARE ? "（商店没有）" : badgesNow() >= CANDY[k].badges ? `（${yen(CANDY[k].price)}）` : `（${CANDY[k].badges} 枚徽章后开卖）`), state.items[k] || null, n => { state.items[k] = n || 0; })),
       box("money", "金币预算", state.budget, n => { state.budget = n; }, state.money === null ? "没读到" : `全部 ${yen(state.money)}`)),
+    el("fieldset", { className: "seg" }, el("legend", { textContent: "花法" }), [[false, "全部用上"], [true, "够过关就停"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "thrift", checked: !!state.thrift === v, onchange: () => { state.thrift = v; save(); $("#boost").click(); } }), el("span", { textContent: t })))),
     evo.length ? el("p", { className: "hint", textContent: `进化道具：${evo.map(k => `${nameOf(k)}×${state.items[k]}`).join("、")}` }) : "",
     el("p", { className: "hint", textContent: `数量也可以自己填。金币预算不填就是全部都能花。商店能买什么按你现在的章节算（${state.region === "自定义" ? "按 3 枚" : `${state.region}已有 ${badgesNow()} 枚`}徽章）。` }));
 }
@@ -581,11 +582,11 @@ function boostNow() {
   // 看重的目标，都折成 0–100
   const tourOf = ps => { const t = tour(ps, leadersLeft()).map(x => x.rate); return { avg: Math.round(t.reduce((a, b) => a + b, 0) / t.length), min: Math.min(...t) }; }, longAvg = ps => ps.reduce((a, p) => a + longOf(p), 0) / ps.length;
   const aim = { current: cur, ...(by === "region" ? { now: 0.5, goal: ps => { const t = tourOf(ps); return 0.7 * t.avg + 0.3 * t.min; } } : by === "long" ? { now: 0.3, goal: longAvg } : by === "mix" ? { now: 1, goal: ps => 0.5 * longAvg(ps) } : {}) };
-  const money = state.budget ?? state.money ?? 0, res = { items: state.items, money, badges: badgesNow(), regions: REGIONS.slice(0, genNow()) };
+  const money = state.budget ?? state.money ?? 0, res = { items: state.items, money, badges: badgesNow(), regions: REGIONS.slice(0, genNow()), max: !state.thrift, ahead: state.region === "自定义" ? [] : leadersLeft().slice(1, 4).flatMap(foesOf) };
   let r = boostPlan(teams.map(back), foes, cap, res, aim), enough = null;
-  if (r.spent > 0) for (const f of [0, 0.25, 0.5, 0.75]) { // 少花一点是不是也差不多
-    const x = boostPlan([r.start], foes, cap, { ...res, money: Math.round(r.spent * f) }, { ...aim, current: r.same ? cur : [] }); if (x.rate >= r.rate - 2) { enough = f; r = x; break; }
-  }
+  const same = () => ({ ...aim, current: r.same ? cur : [] });
+  if (!state.thrift) { const x = boostPlan([r.start], foes, cap, { ...res, max: false }, same()); if (x.rate >= Math.min(97, r.rate - 2)) enough = x; } // 只为过这一章要花多少
+  else if (r.spent > 0) for (const f of [0, 0.25, 0.5, 0.75]) { const x = boostPlan([r.start], foes, cap, { ...res, money: Math.round(r.spent * f) }, same()); if (x.rate >= r.rate - 2) { r = x; break; } }
   const lvNow = a => a.map(m => ({ p: m.src, lv: m.lv })), before = cur.length ? winRate(lvNow(cur), foes) : null;
   const free = winRate(r.start.map(m => ({ p: stageAt(m.src, m.lv), lv: m.lv })), foes);
   const used = r.start.map(m => m.src.id), up = r.start.filter(m => cur.length && !opt.current.includes(m.src.id)).map(m => m.src.name), down = cur.filter(m => !used.includes(m.src.id)).map(m => m.src.name);
@@ -598,12 +599,17 @@ function boostNow() {
   if (fed.length) step("这样喂", list(fed.map(m => { const s0 = r.start.find(x => x.src === m.src), p0 = stageAt(m.src, s0.lv);
     return row(m.p, `${p0.name} Lv.${s0.lv} → ${m.p !== p0 ? m.p.name + " " : ""}Lv.${m.lv}`, `${names(m.use)}${m.p !== p0 && !m.evo.length ? "，途中会进化" : ""}`); })));
   const pin = state.berries.find(b => b.key === "pinap-berry");
-  if (left.length && r.rate < 97) step("剩下的靠打怪练", el("p", { textContent: `${left.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
+  if (left.length) step("剩下的靠打怪练", el("p", { textContent: `${left.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
   const kept = [...Object.keys(CANDY), RARE].filter(k => r.items[k] > 0).map(k => `${nameOf(k)}×${r.items[k]}`), tips = [];
-  if (!r.spent && !fed.length) tips.push(r.rate >= 97 ? "不用喂糖果、不用花金币，已经够稳了。" : "现在没有能用上的糖果或金币。读一下背包，或者自己填数量。");
-  if (enough !== null) tips.push(`推荐预算：${r.spent ? yen(r.spent) + " 金币就够" : "不用花金币"}，再多花通关率也提不了 2%。`);
-  else if (r.spent) tips.push(`花了 ${yen(r.spent)} 金币，剩 ${yen(money - r.spent)}。`);
-  if (kept.length && (fed.length || r.rate >= 97)) tips.push(`省下 ${kept.join("、")}，留给后面的章节。`);
+  const full = r.team.every(m => m.lv >= cap);
+  if (full && fed.length) tips.push(`六只都练到了这一章的上限 Lv.${cap}，再喂会浪费。`);
+  else if (!fed.length && r.start.every(m => m.lv >= cap)) tips.push(`六只都已经到这一章的上限 Lv.${cap}，现在喂糖果会浪费，所以没让你买。打完这一章、上限提高后再来算一次。`);
+  if (r.spent) tips.push(`花 ${yen(r.spent)} 金币，剩 ${yen(money - r.spent)}。` + (!state.thrift && enough && enough.spent < r.spent ? `只求过这一章的话，${enough.spent ? `花 ${yen(enough.spent)} 就够` : "不花金币也够"}。` : ""));
+  else if (!money) tips.push(state.money === null ? "还没读到金币，所以没算购买。点上面的“读取背包和金币”，或者自己填预算。" : "金币预算是 0，所以没算购买。");
+  else if (state.thrift) tips.push(r.rate >= 97 ? "不需要买糖果，不花金币就够过关了。" : "再买糖果也帮不上多少，金币先留着。");
+  else if (full) { if (fed.length) tips.push("不需要买糖果，手上的就够把六只喂到上限。"); }
+  else tips.push("金币不够再升一级，先留着。");
+  if (kept.length) tips.push(`用不上的 ${kept.join("、")} 先留着。`);
   if (before !== null && r.rate < before) tips.push(`这一章会低 ${before - r.rate}%，但还是能过，换来的是后面更强。只想过这一章就不用换。`);
   if (by !== "now" && r.rate < 75) tips.push("这六只是为以后养的，眼前这一章可能过不去。急着过关就选“过这一章”。");
   finish("rate");
