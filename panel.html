@@ -17,6 +17,7 @@
     <button role="tab" data-tab="guide">指引</button>
     <button role="tab" data-tab="box">盒子</button>
     <button role="tab" data-tab="team">队伍</button>
+    <button role="tab" data-tab="grow">变强</button>
     <button role="tab" data-tab="trade">交换</button>
     <button role="tab" data-tab="dex">速查</button>
     <button role="tab" data-tab="berry">果子</button>
@@ -82,20 +83,32 @@
     <button id="rate" class="primary">给队伍打分</button>
     <button id="go">从盒子推荐</button>
   </div>
-  <button id="boost" class="wide">现在怎么变强（换人、进化、糖果、金币）</button>
-  <fieldset id="goBy" class="seg"><legend>推荐时看重</legend>
+  <div id="teamBy"><div id="by">
+  <fieldset id="goBy" class="seg"><legend>看重</legend>
     <label><input type="radio" name="by" value="now"><span>过这一章</span></label>
     <label id="goRegion"><input type="radio" name="by" value="region"><span>打通本地区</span></label>
     <label><input type="radio" name="by" value="mix"><span>边过边养</span></label>
     <label><input type="radio" name="by" value="long"><span>长期培养</span></label>
   </fieldset>
   <p id="goByHint" class="hint" hidden></p>
-  <div id="res" hidden></div>
+  </div></div>
   <div id="teamOut" aria-live="polite"></div>
-  <details class="fold"><summary>计算设置</summary>
+  <div id="teamSet"><details class="fold" id="calcSet"><summary>计算设置</summary>
     <label class="check"><input type="checkbox" id="oneLegend" checked> 最多 1 只传说（精英、联盟的规则）</label>
-    <label class="check"><input type="checkbox" id="sameLv"> 推荐时假设都已练到等级上限</label>
-  </details>
+    <label class="check" id="sameWrap"><input type="checkbox" id="sameLv"> 推荐时假设都已练到等级上限</label>
+  </details></div>
+</section>
+
+<section id="grow" hidden>
+  <p class="lead">手上的糖果、道具和金币怎么花最划算。读背包或商店时，要让游戏停在那一页。</p>
+  <div class="two">
+    <button id="readBag">读取背包或商店</button>
+    <button id="boost" class="primary">算怎么变强</button>
+  </div>
+  <div id="growBy"></div>
+  <details id="resBox"><summary id="resSum"></summary><div id="res"></div></details>
+  <div id="growOut" aria-live="polite"></div>
+  <div id="growSet"></div>
 </section>
 
 <section id="trade" hidden>

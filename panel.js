@@ -258,6 +258,7 @@ function renderGuide() {
     { ok: !!state.title && state.follow, name: "告诉小参谋你打到哪了", did: `正在打：${state.title}`, how: "让游戏停在冒险画面（能看到队伍在走路的那一页），然后点下面。以后打到新章节，点右上角的“读取当前页”就会更新。", btn: "读取当前章节", run: async () => { await readHere(false); renderGuide(); } },
     { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 种`, how: "在游戏里点“队伍/电脑”，再点下面。列表长就滚一屏、读一次，会一直累计，全部读完再点“确认”。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
     { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "停在“队伍/电脑”页或冒险画面都行。会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
+    { ok: state.done.grow, name: "看看怎么变强", did: "算过了", how: "在游戏里打开背包，或者停在商店页，再点下面。会告诉你换谁、喂谁、买什么最划算。", btn: "算怎么变强", run: () => goStep("grow", "#boost") },
     { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。想换哪只，就在游戏里点开它再读一次，会告诉你给哪只最划算。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
     { ok: state.done.berry, name: "盯着果子的时间", did: "读过果子了", how: "回到冒险画面，再点下面。快到期会弹通知，吃还是要你自己吃。", btn: "读取果子时间", run: () => goStep("berry", "#readBerry") }
   ];
@@ -273,7 +274,7 @@ function renderGuide() {
 $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
   state.berries.forEach(b => { b.end = 0; delete b.qty; schedule(b); });
-  Object.assign(state, { mons: {}, manual: {}, legacy: false, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, money: null, budget: null, thrift: false });
+  Object.assign(state, { mons: {}, manual: {}, legacy: false, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, shop: null });
   rebuildBox(); tradeRows = []; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
@@ -391,6 +392,7 @@ function currentFoes() {
 function renderFoes() {
   renderCtx(); renderVerdict(); renderDex(); renderBox(); if (tradeRows.length) drawTrade(); drawPick();
   setTeamView("");
+  $("#growOut").replaceChildren(); renderRes();
   $("#teamOut").replaceChildren(el("p", { className: "hint", textContent: "“给队伍打分”：游戏停在冒险画面或“队伍/电脑”页，评价你现在的六只并建议换谁。“从盒子推荐”：从你读取过的宝可梦里挑最合适的六只。" }));
   $("#foes").replaceChildren(el("div", { className: "chips" }, currentFoes().map(f =>
     el("span", { className: "chip" }, `${f.p.name} ${f.lv} `, badges(f.p.types)))));
@@ -432,13 +434,13 @@ function applyChapter(g) {
   return true;
 }
 // 右上角“读取当前页”：先更新章节，再按游戏停在哪一页跳到对应的功能并直接读
-const HERE = { team: ["box", "#readBox"], trade: ["trade", "#readTrade"], shop: ["team", "#boost"] };
+const HERE = { team: ["box", "#readBox"], trade: ["trade", "#readTrade"], shop: ["grow", "#boost"] };
 async function readHere(jump = true) {
   const g = await readPage("#readChapter", []); if (!g) return; // 章节在每一页都读得到
   const got = applyChapter(g);
   if (!jump) return toast(got ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险画面");
   const id = g.page.id, chap = got ? "章节已更新" : "";
-  if (g.bag) { switchTab("team"); $("#boost").click(); return toast(["读到了背包，正在算怎么变强", chap].filter(Boolean).join("，")); }
+  if (g.bag) { switchTab("grow"); $("#boost").click(); return toast(["读到了背包，正在算怎么变强", chap].filter(Boolean).join("，")); }
   if (id === "adventure" || (!id && g.buffs.seen)) {
     switchTab("berry"); if (g.buffs.seen) finish("berry");
     return toast([chap, g.buffs.on.length ? `读到 ${g.buffs.on.length} 种果子的时间` : "现在没有果子在生效"].filter(Boolean).join("，"));
@@ -486,12 +488,15 @@ const wishFold = (foes, cap, open) => {
 // 当前显示的是哪种结果：打分还是推荐
 let teamMode = "";
 function setTeamView(v) {
-  teamMode = v; const pick = v === "go" || v === "boost";
-  $("#rate").classList.toggle("primary", !pick); $("#go").classList.toggle("primary", v === "go"); $("#boost").classList.toggle("primary", v === "boost");
-  $("#goBy").hidden = !pick; $("#res").hidden = v !== "boost"; if (v === "boost") renderRes();
+  teamMode = v; $("#rate").classList.toggle("primary", v !== "go"); $("#go").classList.toggle("primary", v === "go"); placeBy();
+}
+// “看重”和计算设置两页共用一份，切到哪页就挪到哪页
+function placeBy() {
+  const grow = !$("#grow").hidden; $(grow ? "#growBy" : "#teamBy").append($("#by")); $(grow ? "#growSet" : "#teamSet").append($("#calcSet"));
+  $("#by").hidden = !grow && teamMode !== "go"; $("#sameWrap").hidden = grow;
   $("#goRegion").hidden = state.region === "自定义"; $("#goRegion span").textContent = `打通${state.region}`;
   $(`#goBy [value=${goByNow()}]`).checked = true;
-  $("#goByHint").hidden = !pick; $("#goByHint").textContent = {
+  $("#goByHint").textContent = {
     now: "只看眼前这一章，挑通关率最高的六只，不管以后用不用得上。",
     region: `把${state.region}从这一章起剩下的 ${leadersLeft().length} 场都算上，挑全程最稳的六只。`,
     mix: "先保证这一章能过，再尽量换成以后也用得上的。通关率最多比最强阵容低 10%。",
@@ -503,7 +508,7 @@ const goByNow = () => state.goBy === "region" && state.region === "自定义" ? 
 // 先把“模拟中”画出来，再开始算
 function simulating(out, what, run) {
   out.replaceChildren(el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), el("small", { textContent: what }))));
-  const me = simulating.id = {}; requestAnimationFrame(() => setTimeout(() => { if (simulating.id === me) run(); }, 0));
+  const me = out.firstChild; requestAnimationFrame(() => setTimeout(() => { if (out.firstChild === me) run(); }, 0));
 }
 $("#go").onclick = () => {
   if (!currentFoes().length) return toast("先选要打的对手");
@@ -580,8 +585,9 @@ const candyBadges = () => { const s = shopNow(), ks = Object.keys(CANDY).filter(
 function renderRes() {
   const box = (k, label, val, on, ph = "0") => el("label", {}, el("span", { textContent: label }), el("input", { type: "number", min: 0, value: val ?? "", placeholder: ph, ariaLabel: label, onchange: e => { on(e.target.value === "" ? null : Math.max(0, Math.round(+e.target.value || 0))); save(); $("#boost").click(); } }));
   const evo = Object.keys(state.items).filter(k => EVO_ITEMS[k] && state.items[k] > 0);
+  const candy = Object.keys(CANDY).reduce((a, k) => a + (state.items[k] || 0), 0), cash = state.budget ?? state.money;
+  $("#resSum").replaceChildren(el("b", { textContent: "能用的资源" }), el("small", { textContent: `${cash === null ? "金币没读到" : `金币 ${yen(cash)}`}，经验糖果 ${candy} 颗，神奇糖果 ${state.items[RARE] || 0} 颗${state.saveRare ? "（留着）" : ""}` }));
   $("#res").replaceChildren(
-    el("div", { className: "reshead" }, el("b", { textContent: "能用的资源" }), el("button", { id: "readBag", textContent: "读取背包或商店", onclick: readBag })),
     el("div", { className: "resgrid" }, [...Object.keys(CANDY), RARE].map(k => box(k, nameOf(k) + (k === RARE ? "（商店没有）" : candyBadges() >= CANDY[k].badges ? `（${yen(CANDY[k].price)}）` : `（${CANDY[k].badges} 枚徽章后开卖）`), state.items[k] || null, n => { state.items[k] = n || 0; })),
       box("money", "金币预算", state.budget, n => { state.budget = n; }, state.money === null ? "没读到" : `全部 ${yen(state.money)}`)),
     el("fieldset", { className: "seg" }, el("legend", { textContent: "花法" }), [[false, "全部用上"], [true, "够过关就停"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "thrift", checked: !!state.thrift === v, onchange: () => { state.thrift = v; save(); $("#boost").click(); } }), el("span", { textContent: t })))),
@@ -590,19 +596,19 @@ function renderRes() {
     el("p", { className: "hint", textContent: `数量也可以自己填。金币预算不填就是全部都能花。${shopNow()?.exact ? "商店能买什么，以刚才读到的商店为准。" : `商店能买什么按你现在的章节算（${state.region === "自定义" ? "按 3 枚" : `${state.region}已有 ${badgesNow()} 枚`}徽章）；停在游戏的商店页读一次更准。`}` }));
 }
 async function readBag() {
-  const g = await readPage("#res", ["adventure", "shop"]); if (!g) return;
+  const g = await readPage("#readBag", ["adventure", "shop"]); if (!g) return;
   if (g.shop) { toast(g.shop.selling ? "读到了你有的道具。想知道能买什么，切到商店的“购买”再读一次" : "读到了商店：哪些开放、你有几个"); return $("#boost").click(); }
-  if (!g.bag) { renderRes(); return warn("#res", el("b", { textContent: g.money === null ? "没读到背包" : "只读到了金币，背包没打开" }), el("p", { textContent: "回到冒险画面，在“消耗品”那一栏点“背包”，窗口开着的时候再点一次（没有“背包”按钮，说明里面是空的）。也可以停在商店页读。" })); }
+  if (!g.bag) { renderRes(); return warn("#readBag", el("b", { textContent: g.money === null ? "没读到背包" : "只读到了金币，背包没打开" }), el("p", { textContent: "回到冒险画面，在“消耗品”那一栏点“背包”，窗口开着的时候再点一次（没有“背包”按钮，说明里面是空的）。也可以停在商店页读。" })); }
   toast(`读到了背包${g.money === null ? "" : `和 ${yen(g.money)} 金币`}`); $("#boost").click();
 }
+$("#readBag").onclick = readBag;
 $("#boost").onclick = async () => {
   if (!currentFoes().length) return toast("先选要打的对手");
-  setTeamView("boost");
-  if (!Object.keys(state.box).length) return $("#teamOut").replaceChildren(needBox("要先知道你有哪些宝可梦，才能算怎么变强。"));
+  if (!Object.keys(state.box).length) return $("#growOut").replaceChildren(needBox("要先知道你有哪些宝可梦，才能算怎么变强。"));
   // 顺手看一眼队伍六只现在的等级和经验（只读这六只，不翻盒子）；读不到就用上次的
   const at = state.teamAt; if ((await chrome.tabs.query({})).some(t => HOSTS.test(t.url || ""))) { await runInGame(collectGame); renderRes(); }
   boostNow.fresh = state.teamAt !== at;
-  simulating($("#teamOut"), "试各种换人、进化和喂糖果的组合，大约几秒", boostNow);
+  simulating($("#growOut"), "试各种换人、进化和喂糖果的组合，大约几秒", boostNow);
 };
 // 谁换谁。before：现在的通关率；second：看重的另一个数 {label, unit, of(队伍)}
 function swapList(from, to, foes, second) {
@@ -617,7 +623,7 @@ function swapList(from, to, foes, second) {
 const secondFor = by => by === "region" ? { label: `${state.region}剩下的平均`, unit: "%", of: t => { const r = tour(t.map(m => m.p), leadersLeft()).map(x => x.rate); return r.reduce((a, b) => a + b, 0) / r.length; } }
   : by === "long" || by === "mix" ? { label: "平均长期", unit: " 分", of: t => t.reduce((a, m) => a + longOf(m.src), 0) / t.length } : null;
 function boostNow() {
-  const foes = currentFoes(), out = $("#teamOut"), cap = capFor(foes), by = goByNow(), opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
+  const foes = currentFoes(), out = $("#growOut"), cap = capFor(foes), by = goByNow(), opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
   // 每种挑等级最高、现在能用的那一只
   const own = new Map(); for (const [id, lv] of Object.entries(state.box)) own.set(+id, { src: byId.get(+id), lv: Math.min(cap, lv || 1), xp: 0 });
   for (const m of Object.values(state.mons)) { const o = own.get(m.id); if (o && !m.lock && (m.lv || 0) >= o.lv) o.xp = m.xp || 0; }
@@ -671,7 +677,7 @@ function boostNow() {
   if (kept.length) tips.push(`用不上的 ${kept.join("、")} 先留着。`);
   if (before !== null && r.rate < before) tips.push(`这一章会低 ${before - r.rate}%，但还是能过，换来的是后面更强。只想过这一章就不用换。`);
   if (by !== "now" && r.rate < 75) tips.push("这六只是为以后养的，眼前这一章可能过不去。急着过关就选“过这一章”。");
-  finish("rate");
+  finish("grow");
   // 优化前后对照
   const card = (p, lv, tag, was) => el("div", { className: "mem" }, pic(p), el("b", { textContent: p.name }), el("small", { textContent: was && was !== lv ? `Lv.${was} → ${lv}` : `Lv.${lv}` }), tag && el("span", { className: "tag have-yes", textContent: tag }));
   const old = m => r.start.find(x => x.src === m.src), changed = up.length || evoNow.length || fed.length;
@@ -691,7 +697,9 @@ function boostNow() {
     el("p", { className: "hint", textContent: "按游戏自己的战斗公式模拟，并假设开着“自动切换”（默认就是开的）。招式用同属性的平均强度，所以通关率是估计。换人、购买和喂糖果都要你自己在游戏里点。" })
   ].filter(Boolean));
 }
-document.querySelectorAll("#goBy input").forEach(x => x.onchange = () => { state.goBy = x.value; save(); $(teamMode === "boost" ? "#boost" : "#go").click(); });
+document.querySelectorAll("#goBy input").forEach(x => x.onchange = () => { state.goBy = x.value; save(); placeBy();
+  if (!$("#grow").hidden) { if (teamMode === "go") { setTeamView(""); $("#teamOut").replaceChildren(); } $("#boost").click(); } else { $("#growOut").replaceChildren(); $("#go").click(); }
+});
 
 // 某只（按等级上限内能进化到的形态）打当前对手有多强
 function versus(p) {
@@ -952,12 +960,14 @@ $("#ahead").onchange = e => { state.ahead = Math.min(60, Math.max(0, +e.target.v
 setInterval(() => { if (!$("#berry").hidden) renderBerries(); }, 1000);
 
 // ---------- 启动 ----------
-const WITH_FOES = ["team", "trade", "dex"]; // 这几页的结果和对手有关
+const WITH_FOES = ["team", "grow", "trade", "dex"]; // 这几页的结果和对手有关
 function switchTab(id) {
   document.querySelectorAll(".warn").forEach(x => x.remove());
   document.querySelectorAll("section").forEach(s => s.hidden = s.id !== id);
   document.querySelectorAll("nav button").forEach(b => b.ariaSelected = b.dataset.tab === id);
   $("#foeBox").hidden = !WITH_FOES.includes(id);
+  if (id === "team" || id === "grow") placeBy();
+  if (id === "grow") renderRes();
   if (id === "berry") renderBerries();
   if (id === "guide") { renderGuide(); checkGame(); }
   if (pend.reads && state.tab === "box" && id !== "box") toast(`盒子页还有 ${pendList().length} 只没确认，确认后才会用来推荐`);
