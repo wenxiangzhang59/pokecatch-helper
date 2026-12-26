@@ -191,12 +191,14 @@ function recommend(pool, foes, { oneLegend = true, current = [] } = {}) {
 }
 
 // 长期阵容：六只合起来，在全部地区的守关战里都有人能打（后期的仗更重要）
-function longTeam(pool, scoreOf, { oneLegend = true } = {}) {
+function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS } = {}) {
   const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 40).map(m => {
-    const path = pathTo(m.src, lineAvg(m.src, LEADERS).final);
-    return { m, v: LEADERS.map(l => { const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), lv = Math.max(...foes.map(f => f.lv)); return memberScore({ p: onPath(path, lv), lv }, foes).score * lv; }) };
+    const path = pathTo(m.src, lineAvg(m.src, leaders).final);
+    return { m, v: leaders.map(l => { const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), lv = Math.max(...foes.map(f => f.lv)); return memberScore({ p: onPath(path, lv), lv }, foes).score * lv; }) };
   });
-  const value = t => LEADERS.reduce((s, _, k) => { const x = t.map(c => c.v[k]).sort((a, b) => b - a); return s + x[0] + 0.6 * (x[1] || 0) + 0.4 * (x[2] || 0) + 0.2 * (x[3] || 0); }, 0) + t.reduce((s, c) => s + 25 * scoreOf(c.m.src), 0);
+  // 单只分数的加成按守关战总量缩放，只看一个地区时不会喧宾夺主
+  const sum = a => a.reduce((s, l) => s + Math.max(...l[2].map(x => x[1])), 0), bonus = 25 * sum(leaders) / sum(LEADERS);
+  const value = t => leaders.reduce((s, _, k) => { const x = t.map(c => c.v[k]).sort((a, b) => b - a); return s + x[0] + 0.6 * (x[1] || 0) + 0.4 * (x[2] || 0) + 0.2 * (x[3] || 0); }, 0) + t.reduce((s, c) => s + bonus * scoreOf(c.m.src), 0);
   const ok = (t, c) => !t.some(x => x.m.src.family === c.m.src.family) && !(oneLegend && c.m.src.legend && t.some(x => x.m.src.legend));
   const team = [];
   while (team.length < 6) {
@@ -206,6 +208,42 @@ function longTeam(pool, scoreOf, { oneLegend = true } = {}) {
     team.push(best.c);
   }
   return team.map(c => c.m);
+}
+// 打通一个地区：从几套候选出发，把剩下的每一场都模拟一遍，逐个换人直到没有提升
+function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, current = [] } = {}) {
+  const fights = leaders.map(l => { const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })); return { foes, cap: Math.max(...foes.map(f => f.lv)) }; });
+  const path = new Map(), memo = new Map();
+  const at = (m, cap) => { if (!path.has(m.src.id)) path.set(m.src.id, pathTo(m.src, lineAvg(m.src, leaders).final)); return { p: onPath(path.get(m.src.id), cap), lv: cap }; };
+  // 平均通关率，再看最难的一场，免得卡在某一关
+  const rate = t => {
+    const key = t.map(m => m.src.id).sort((a, b) => a - b).join();
+    if (!memo.has(key)) {
+      const team = [...t].sort((a, b) => a.src.id - b.src.id), r = fights.map(f => winRate(team.map(m => at(m, f.cap)), f.foes));
+      memo.set(key, r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r));
+    }
+    return memo.get(key);
+  };
+  const ok = t => new Set(t.map(m => m.src.family)).size === t.length && !(oneLegend && t.filter(m => m.src.legend).length > 1);
+  const mine = current.map(id => pool.find(m => m.src.id === id)).filter(Boolean);
+  const starts = [longTeam(pool, scoreOf, { oneLegend, leaders }), longTeam(pool, longScore, { oneLegend })];
+  const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 18);
+  const climb = (team, gain) => {
+    let s = rate(team);
+    for (let step = 0; step < 6; step++) {
+      let best = null;
+      team.forEach((_, i) => cand.forEach(c => {
+        if (team.includes(c)) return;
+        const t = team.map((m, k) => k === i ? c : m); if (!ok(t)) return;
+        const v = rate(t); if (v >= s + gain && (!best || v > best.v)) best = { v, t };
+      }));
+      if (!best) break;
+      team = best.t; s = best.v;
+    }
+    return { team, s };
+  };
+  const top = climb(starts.sort((a, b) => rate(b) - rate(a))[0], 1);
+  if (mine.length === 6 && ok(mine)) { const m = climb(mine, 4); if (m.s >= top.s - 4) return m.team; } // 差不多就少换人
+  return top.team;
 }
 // 兼顾：通关率不明显下降的前提下，尽量只用长期分高的
 function balancedTeam(pool, foes, scoreOf, opt) {

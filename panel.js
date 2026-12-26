@@ -49,10 +49,11 @@ const haveTag = p => { const h = have(p); return el("span", { className: `tag ha
 // 长期培养分
 const longOf = p => LONG[p.id][0];
 // 本地区分：当前地区从正在打的这一章起，往后还剩的守关战。自定义对手时没有
+const leadersLeft = () => LEADERS.filter(l => l[0] === state.region).slice(state.leader);
 const localOf = p => state.region === "自定义" ? null : aheadScore(p, state.region, state.leader);
 function longNode(p) {
   const r = LONG[p.id], f = byId.get(r[7]), by = REGIONS.map((n, i) => [n, r[i + 1]]).sort((a, b) => b[1] - a[1]);
-  const n = localOf(p), left = LEADERS.filter(l => l[0] === state.region).length - state.leader;
+  const n = localOf(p), left = leadersLeft().length;
   return el("p", {}, n === null ? null : [`${state.region}剩下 ${left} 场 `, el("b", { className: toneOf(n), textContent: `${n} 分` }), "。"], "长期（全部六个地区）", el("b", { className: toneOf(r[0]), textContent: `${r[0]} 分` }), `，${longWord(r[0])}` + (f === p ? "。" : `，养成${f.name}${r[8] ? "（要交换进化）" : ""}。`),
     `${by[0][0]} ${by[0][1]} 最强，${by[5][0]} ${by[5][1]} 最弱。`);
 }
@@ -396,7 +397,11 @@ const wishFold = (foes, cap, open) => {
 function setTeamView(v) {
   $("#rate").classList.toggle("primary", v !== "go"); $("#go").classList.toggle("primary", v === "go");
   $("#goBy").hidden = v !== "go";
+  $("#goRegion").hidden = state.region === "自定义"; $("#goRegion span").textContent = `打通${state.region}`;
+  $(`#goBy [value=${goByNow()}]`).checked = true;
 }
+// 自定义对手没有地区可言，选了“打通地区”也先按过这一章算
+const goByNow = () => state.goBy === "region" && state.region === "自定义" ? "now" : state.goBy;
 $("#go").onclick = () => {
   const foes = currentFoes(), out = $("#teamOut");
   if (!foes.length) return toast("先选要打的对手");
@@ -406,22 +411,24 @@ $("#go").onclick = () => {
   const unknown = ids.filter(id => !state.box[id]).length;
   const opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
   const poolAt = c => ids.map(id => { const src = byId.get(id); return { p: c ? stageAt(src, cap) : src, src, lv: c ? cap : state.box[id] || cap }; });
+  const by = goByNow(), scoreOf = by === "region" ? localOf : longOf;
   let r, far = false;
-  if (state.goBy === "long") r = { team: bestOrder(longTeam(poolAt(true), longOf, opt), foes).team };
+  if (by === "region") r = { team: bestOrder(conquerTeam(poolAt(true), leadersLeft(), localOf, longOf, opt), foes).team };
+  else if (by === "long") r = { team: bestOrder(longTeam(poolAt(true), longOf, opt), foes).team };
   else {
-    const build = c => state.goBy === "mix" ? balancedTeam(poolAt(c), foes, longOf, opt) : recommend(poolAt(c), foes, opt);
-    r = build(useCap || state.goBy === "mix"); // 兼顾是为了往后养，按练满来比
-    if (!useCap && state.goBy === "now" && r.rate < 25) { far = true; r = build(true); } // 等级差太多时，改挑练满后最强的
+    const build = c => by === "mix" ? balancedTeam(poolAt(c), foes, longOf, opt) : recommend(poolAt(c), foes, opt);
+    r = build(useCap || by === "mix"); // 兼顾是为了往后养，按练满来比
+    if (!useCap && by === "now" && r.rate < 25) { far = true; r = build(true); } // 等级差太多时，改挑练满后最强的
   }
   const top = r.team.map(m => ({ p: stageAt(m.src, cap), lv: cap })), now = r.team.map(m => ({ p: m.src, lv: state.box[m.src.id] || cap }));
-  const avgLong = Math.round(r.team.reduce((a, m) => a + longOf(m.src), 0) / r.team.length);
-  const say = { now: far ? "等级还差得多，照这套练级。" : "按下面的顺序出场。", mix: "能过这一章，又尽量用值得养的。", long: "按全部六个地区挑的，这一章不一定最合适。" }[state.goBy];
+  const avgLong = Math.round(r.team.reduce((a, m) => a + scoreOf(m.src), 0) / r.team.length);
+  const say = { now: far ? "等级还差得多，照这套练级。" : "按下面的顺序出场。", mix: "能过这一章，又尽量用值得养的。", region: `按${state.region}剩下的 ${leadersLeft().length} 场挑的，这一章不一定最合适。`, long: "按全部六个地区挑的，这一章不一定最合适。" }[by];
   const cur = state.team.map(m => m.id), used = r.team.map(m => m.src.id);
   const down = cur.filter(id => !used.includes(id)).map(id => byId.get(id).name), up = used.filter(id => !cur.includes(id)).map(id => byId.get(id).name);
   const diff = !cur.length ? "" : !up.length ? "和你现在的队伍一样，不用换人" + (used.join() !== cur.join() ? "，只调出场顺序。" : "。") : `和现在比：换上 ${up.join("、")}` + (down.length ? `，换下 ${down.join("、")}。` : "。");
   out.replaceChildren(...[
     el("h2", { textContent: "从盒子里挑出的推荐阵容" }), diff ? el("p", { textContent: diff }) : null,
-    summaryCard(winRate(top, foes), winRate(now, foes), cap, `${say}六只平均长期 ${avgLong} 分。`.replace("六只", r.team.length === 6 ? "六只" : `${r.team.length} 只`)),
+    summaryCard(winRate(top, foes), winRate(now, foes), cap, `${say}六只平均${by === "region" ? state.region : "长期"} ${avgLong} 分。`.replace("六只", r.team.length === 6 ? "六只" : `${r.team.length} 只`)),
     unknown ? el("p", { className: "hint", textContent: `有 ${unknown} 只没读到等级，按 Lv.${cap} 算，会偏乐观。` }) : null,
     list(now.map((m, i) => item(m.p, `${i + 1}. ${m.p.name}`, [cur.length && !cur.includes(m.p.id) ? el("span", { className: "tag have-yes", textContent: "换上" }) : null, " ", `现在 Lv.${m.lv}` + (m.lv < cap ? `，还要练 ${cap - m.lv} 级` : "") + (top[i].p !== m.p ? `，会进化成${top[i].p.name}` : "")], points(memberScore(top[i], foes).score, m.p), reason(top[i], foes), longNode(m.p)))),
     wishFold(foes, cap, false), aboutScore()
