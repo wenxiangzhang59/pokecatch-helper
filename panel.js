@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null, thrift: false };
+const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, shop: null, teamAt: 0 };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -124,15 +124,16 @@ function collectGame() {
   };
   const txt = e => (e?.textContent || "").replace(/\s+/g, " ").trim();
   const all = q => [...document.querySelectorAll(q)].filter(vis);
+  const xpOf = e => parseFloat(e.querySelector("[class*=xp] > div, [class*=xp] > i")?.style.width) || 0; // 经验条走了百分之几
   const chap = document.querySelector("#chapter-btn");
   const mons = all(".pc-cell:not(.ghost), .slot.filled").filter(e => !e.closest("#pen-grid, [id^=evt-], [id^=screen-e]") && !e.classList.contains("lent")).map(e => ({
-    uid: e.dataset.uid || "", id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), xp: parseFloat(e.querySelector("[class*=xp] > div, [class*=xp] > i")?.style.width) || 0, t: (e.title || "") + " " + txt(e.querySelector(".lvl, .lv")),
+    uid: e.dataset.uid || "", id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), xp: xpOf(e), t: (e.title || "") + " " + txt(e.querySelector(".lvl, .lv")),
     lock: e.dataset.out === "team" ? "" : e.classList.contains("ug-out") ? "out" : e.matches(".away, .evt-lock") ? "region" : ""
   }));
   // 当前队伍：优先读正式队伍栏；滚动后出现的迷你栏是同一支队伍，不能重复算
   const teamEls = ["#team-slots .slot.filled", "#team-mini .slot.filled", ".tr-row[data-team-uid]", ".slot.filled[data-team-uid]"].map(q => [...document.querySelectorAll(q)].filter(vis)).find(x => x.length) || [];
   const team = [...new Map(teamEls.map(e => [e.dataset.teamUid || e.dataset.uid || e, e])).values()].slice(0, 6)
-    .map(e => ({ id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), t: txt(e.querySelector(".lv, .tr-lv")) }));
+    .map(e => ({ id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), xp: xpOf(e), t: txt(e.querySelector(".lv, .tr-lv")) }));
   const wild = [...document.querySelectorAll(".zone-cell[data-id]")].filter(e => vis(e) && !e.classList.contains("off"))
     .map(e => ({ id: e.dataset.id, src: srcOf(e), t: e.title || "", pct: parseFloat(txt(e.querySelector(".zone-pct")).replace(/[^\d.]/g, "")) || 0 }));
   const side = b => b && { id: idOf(b), src: srcOf(b), unknown: b.classList.contains("unknown"), any: b.classList.contains("any"), have: b.classList.contains("have"), missing: b.classList.contains("missing"), shiny: !!b.querySelector(".shiny-ico") };
@@ -165,13 +166,17 @@ function collectGame() {
   const money = !/\d/.test(cash) ? null : unit ? Math.round(parseFloat(cash.replace(/[^\d.]/g, "")) * unit) : +cash.replace(/\D/g, "");
   // 打开着的背包窗口：糖果和进化道具
   const cells = all(".bag-modal .bag-cell[data-k]"), bag = cells.length ? Object.fromEntries(cells.map(e => [e.dataset.k, +txt(e.querySelector(".bag-qty")).replace(/\D/g, "") || 0])) : null;
-  return { page, money, bag, buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species, drawer };
+  // 商店页：每件商品开没开、已有几个、没开的话写着什么条件
+  const goods = all("#shop-grid .sh-item[data-id]"), selling = goods.some(e => e.classList.contains("sh-sell"));
+  const shop = goods.length ? { selling, list: Object.fromEntries(goods.map(e => [e.dataset.id, { open: !e.classList.contains("locked"), n: /\d/.test(txt(e.querySelector(".have, .sh-owned b"))) ? +txt(e.querySelector(".have, .sh-owned b")).replace(/\D/g, "") : null, why: txt(e.querySelector(".sh-find, .sh-lock")) }])) } : null;
+  return { page, money, bag, shop, buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species, drawer };
 }
 // 读之前先看游戏停在哪一页，不对就在按钮下面说清楚该去哪
 const PAGE = {
   team: { name: "队伍/电脑", go: "在游戏菜单里点“队伍/电脑”" },
   adventure: { name: "冒险", go: "点游戏左上角的章节卡片（窄窗口点“冒险”），回到冒险画面" },
-  trade: { name: "交换", go: "在游戏菜单里点“娱乐 → 交换”" }
+  trade: { name: "交换", go: "在游戏菜单里点“娱乐 → 交换”" },
+  shop: { name: "商店", go: "在游戏菜单里点“商店”" }
 };
 function warn(btn, ...kids) {
   const at = $(btn).closest(".two") || $(btn).closest("#ctx") || $(btn);
@@ -188,6 +193,7 @@ async function readPage(btn, ok) {
   return g;
 }
 const wrongPage = (btn, g, ok) => warn(btn, el("b", { textContent: `游戏现在停在“${g.where}”页，这里读不了` }), el("p", { textContent: `${ok.map(k => PAGE[k].go).join("，或者")}，再点一次。` }));
+const chapKey = () => `${state.region}|${state.leader}`;
 async function runInGame(func, btn) {
   const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || ""));
   const tab = tabs.find(t => t.active) || tabs[0];
@@ -202,7 +208,7 @@ async function runInGame(func, btn) {
     if (g?.mons) {
       keepThumbs([...g.mons, ...g.team, ...g.wild, ...g.offers.flatMap(o => [o.get, o.give]), ...g.species.map(o => o.get), ...(g.drawer?.offers || []).map(o => o.give)]);
       if (g.team.length) { // 顺手记下当前队伍，评分要用
-        state.team = g.team.map(m => ({ id: m.id && baseId(m.id), lv: lvOf(m.t) })).filter(m => m.id);
+        state.team = g.team.map(m => ({ id: m.id && baseId(m.id), lv: lvOf(m.t), xp: m.xp })).filter(m => m.id); state.teamAt = Date.now();
         save();
       }
       if (g.money !== null && !g.page.titled) state.money = g.money;
@@ -217,6 +223,12 @@ async function runInGame(func, btn) {
       if (changed) { rebuildBox(); save(); renderBox(); }
       syncBerries(g.buffs);
       if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
+      if (g.shop) {
+        for (const [k, x] of Object.entries(g.shop.list)) if (x.n !== null) state.items[k] = x.n;
+        if (g.shop.selling) for (const k of [...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)]) { if (!g.shop.list[k] && (k === RARE || CANDY[k] || EVO_ITEMS[k][1])) state.items[k] = 0; } // “出售”里没有就是一个都没有
+        else state.shop = { at: Date.now(), for: state.follow && parseChapter(g.title) ? chapKey() : "", open: Object.fromEntries(Object.entries(g.shop.list).map(([k, x]) => [k, x.open])), why: Object.fromEntries(Object.entries(g.shop.list).filter(x => x[1].why).map(([k, x]) => [k, x.why])) };
+        save();
+      }
     }
     return g;
   } catch (e) { if (btn) warn(btn, el("b", { textContent: "读取失败" }), el("p", { textContent: "刷新一下游戏页面，再点一次。" })); else toast("读取失败：刷新游戏页后再试"); return null; }
@@ -431,6 +443,7 @@ async function readHere(jump = true) {
     switchTab("berry"); if (g.buffs.seen) finish("berry");
     return toast([chap, g.buffs.on.length ? `读到 ${g.buffs.on.length} 种果子的时间` : "现在没有果子在生效"].filter(Boolean).join("，"));
   }
+  if (g.shop) toast(g.shop.selling ? "读到了你有的道具。想知道能买什么，切到商店的“购买”再读一次" : "读到了商店，正在算怎么变强");
   if (HERE[id]) { switchTab(HERE[id][0]); return $(HERE[id][1]).click(); }
   if (!id) return toast(got ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险画面");
   warn("#readChapter", el("b", { textContent: `“${g.where}”页的功能暂未开放` }), el("p", { textContent: `${chap ? chap + "。" : ""}现在能读的有：队伍/电脑、交换、冒险画面、打开的背包、商店。` }));
@@ -561,26 +574,34 @@ const goNow = () => {
 // ---------- 现在怎么变强：换人、进化、喂糖果、买东西 ----------
 const nameOf = k => k === RARE ? "神奇糖果" : CANDY[k]?.name || EVO_ITEMS[k]?.[0] || k, yen = n => n.toLocaleString("en-US");
 const badgesNow = () => state.region === "自定义" ? 3 : LEADERS.filter(l => l[0] === state.region).slice(0, state.leader).filter(l => /^\d/.test(l[1])).length;
+const shopNow = () => state.shop && { open: state.shop.open, exact: state.shop.for === chapKey() };
+// 糖果开卖看徽章；这一章读过商店，就以商店写的为准
+const candyBadges = () => { const s = shopNow(), ks = Object.keys(CANDY).filter(k => s?.open[k]); return s?.exact && ks.length ? Math.max(...ks.map(k => CANDY[k].badges)) : badgesNow(); };
 function renderRes() {
   const box = (k, label, val, on, ph = "0") => el("label", {}, el("span", { textContent: label }), el("input", { type: "number", min: 0, value: val ?? "", placeholder: ph, ariaLabel: label, onchange: e => { on(e.target.value === "" ? null : Math.max(0, Math.round(+e.target.value || 0))); save(); $("#boost").click(); } }));
   const evo = Object.keys(state.items).filter(k => EVO_ITEMS[k] && state.items[k] > 0);
   $("#res").replaceChildren(
-    el("div", { className: "reshead" }, el("b", { textContent: "能用的资源" }), el("button", { id: "readBag", textContent: "读取背包和金币", onclick: readBag })),
-    el("div", { className: "resgrid" }, [...Object.keys(CANDY), RARE].map(k => box(k, nameOf(k) + (k === RARE ? "（商店没有）" : badgesNow() >= CANDY[k].badges ? `（${yen(CANDY[k].price)}）` : `（${CANDY[k].badges} 枚徽章后开卖）`), state.items[k] || null, n => { state.items[k] = n || 0; })),
+    el("div", { className: "reshead" }, el("b", { textContent: "能用的资源" }), el("button", { id: "readBag", textContent: "读取背包或商店", onclick: readBag })),
+    el("div", { className: "resgrid" }, [...Object.keys(CANDY), RARE].map(k => box(k, nameOf(k) + (k === RARE ? "（商店没有）" : candyBadges() >= CANDY[k].badges ? `（${yen(CANDY[k].price)}）` : `（${CANDY[k].badges} 枚徽章后开卖）`), state.items[k] || null, n => { state.items[k] = n || 0; })),
       box("money", "金币预算", state.budget, n => { state.budget = n; }, state.money === null ? "没读到" : `全部 ${yen(state.money)}`)),
     el("fieldset", { className: "seg" }, el("legend", { textContent: "花法" }), [[false, "全部用上"], [true, "够过关就停"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "thrift", checked: !!state.thrift === v, onchange: () => { state.thrift = v; save(); $("#boost").click(); } }), el("span", { textContent: t })))),
+    el("fieldset", { className: "seg" }, el("legend", { textContent: "神奇糖果" }), [[false, "不够时才用"], [true, "留着不用"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "rare", checked: !!state.saveRare === v, onchange: () => { state.saveRare = v; save(); $("#boost").click(); } }), el("span", { textContent: t })))),
     evo.length ? el("p", { className: "hint", textContent: `进化道具：${evo.map(k => `${nameOf(k)}×${state.items[k]}`).join("、")}` }) : "",
-    el("p", { className: "hint", textContent: `数量也可以自己填。金币预算不填就是全部都能花。商店能买什么按你现在的章节算（${state.region === "自定义" ? "按 3 枚" : `${state.region}已有 ${badgesNow()} 枚`}徽章）。` }));
+    el("p", { className: "hint", textContent: `数量也可以自己填。金币预算不填就是全部都能花。${shopNow()?.exact ? "商店能买什么，以刚才读到的商店为准。" : `商店能买什么按你现在的章节算（${state.region === "自定义" ? "按 3 枚" : `${state.region}已有 ${badgesNow()} 枚`}徽章）；停在游戏的商店页读一次更准。`}` }));
 }
 async function readBag() {
-  const g = await readPage("#res", ["adventure"]); if (!g) return;
-  if (!g.bag) { renderRes(); return warn("#res", el("b", { textContent: g.money === null ? "没读到背包" : "只读到了金币，背包没打开" }), el("p", { textContent: "回到冒险画面，在“消耗品”那一栏点“背包”，窗口开着的时候再点一次。没有“背包”按钮，说明里面是空的。" })); }
+  const g = await readPage("#res", ["adventure", "shop"]); if (!g) return;
+  if (g.shop) { toast(g.shop.selling ? "读到了你有的道具。想知道能买什么，切到商店的“购买”再读一次" : "读到了商店：哪些开放、你有几个"); return $("#boost").click(); }
+  if (!g.bag) { renderRes(); return warn("#res", el("b", { textContent: g.money === null ? "没读到背包" : "只读到了金币，背包没打开" }), el("p", { textContent: "回到冒险画面，在“消耗品”那一栏点“背包”，窗口开着的时候再点一次（没有“背包”按钮，说明里面是空的）。也可以停在商店页读。" })); }
   toast(`读到了背包${g.money === null ? "" : `和 ${yen(g.money)} 金币`}`); $("#boost").click();
 }
-$("#boost").onclick = () => {
+$("#boost").onclick = async () => {
   if (!currentFoes().length) return toast("先选要打的对手");
   setTeamView("boost");
   if (!Object.keys(state.box).length) return $("#teamOut").replaceChildren(needBox("要先知道你有哪些宝可梦，才能算怎么变强。"));
+  // 顺手看一眼队伍六只现在的等级和经验（只读这六只，不翻盒子）；读不到就用上次的
+  const at = state.teamAt; if ((await chrome.tabs.query({})).some(t => HOSTS.test(t.url || ""))) { await runInGame(collectGame); renderRes(); }
+  boostNow.fresh = state.teamAt !== at;
   simulating($("#teamOut"), "试各种换人、进化和喂糖果的组合，大约几秒", boostNow);
 };
 // 谁换谁。before：现在的通关率；second：看重的另一个数 {label, unit, of(队伍)}
@@ -600,7 +621,8 @@ function boostNow() {
   // 每种挑等级最高、现在能用的那一只
   const own = new Map(); for (const [id, lv] of Object.entries(state.box)) own.set(+id, { src: byId.get(+id), lv: Math.min(cap, lv || 1), xp: 0 });
   for (const m of Object.values(state.mons)) { const o = own.get(m.id); if (o && !m.lock && (m.lv || 0) >= o.lv) o.xp = m.xp || 0; }
-  for (const m of state.team) if (!own.has(m.id)) own.set(m.id, { src: byId.get(m.id), lv: Math.min(cap, m.lv || 1), xp: 0 });
+  // 队伍里的六只以刚读到的等级和经验为准
+  for (const m of state.team) own.set(m.id, { src: byId.get(m.id), lv: Math.min(cap, m.lv || state.box[m.id] || 1), xp: m.lv >= cap ? 0 : m.xp || 0 });
   const mine = oneEach([...own.values()], cap, new Set(opt.current)), pool = up => mine.map(m => { const lv = Math.min(cap, m.lv + up); return { p: stageAt(m.src, lv), src: m.src, lv }; }), back = t => t.map(m => own.get(m.src.id));
   const cur = state.team.map(m => own.get(m.id)).filter(Boolean);
   const teams = [...(by === "region" ? [conquerTeam(pool(99), leadersLeft(), localOf, longOf, opt)] : by === "long" ? [longTeam(pool(99), longOf, opt)] : by === "mix" ? [balancedTeam(pool(99), foes, longOf, opt).team] : []),
@@ -608,7 +630,7 @@ function boostNow() {
   // 看重的目标，都折成 0–100
   const tourOf = ps => { const t = tour(ps, leadersLeft()).map(x => x.rate); return { avg: Math.round(t.reduce((a, b) => a + b, 0) / t.length), min: Math.min(...t) }; }, longAvg = ps => ps.reduce((a, p) => a + longOf(p), 0) / ps.length;
   const aim = { current: cur, ...(by === "region" ? { now: 0.5, goal: ps => { const t = tourOf(ps); return 0.7 * t.avg + 0.3 * t.min; } } : by === "long" ? { now: 0.3, goal: longAvg } : by === "mix" ? { now: 1, goal: ps => 0.5 * longAvg(ps) } : {}) };
-  const money = state.budget ?? state.money ?? 0, res = { items: state.items, money, badges: badgesNow(), regions: REGIONS.slice(0, genNow()), max: !state.thrift, ahead: state.region === "自定义" ? [] : leadersLeft().slice(1, 4).flatMap(foesOf) };
+  const money = state.budget ?? state.money ?? 0, res = { items: state.saveRare ? { ...state.items, [RARE]: 0 } : state.items, money, badges: candyBadges(), regions: REGIONS.slice(0, genNow()), shop: shopNow(), max: !state.thrift, ahead: state.region === "自定义" ? [] : leadersLeft().slice(1, 4).flatMap(foesOf) };
   let r = boostPlan(teams.map(back), foes, cap, res, aim), enough = null;
   const same = () => ({ ...aim, current: r.same ? cur : [] });
   if (!state.thrift) { const x = boostPlan([r.start], foes, cap, { ...res, max: false }, same()); if (x.rate >= Math.min(97, r.rate - 2)) enough = x; } // 只为过这一章要花多少
@@ -617,24 +639,35 @@ function boostNow() {
   const free = winRate(r.start.map(m => ({ p: stageAt(m.src, m.lv), lv: m.lv })), foes);
   const used = r.start.map(m => m.src.id), up = r.start.filter(m => cur.length && !opt.current.includes(m.src.id)).map(m => m.src.name);
   const evoNow = r.start.filter(m => stageAt(m.src, m.lv) !== m.src), fed = r.team.filter(m => Object.keys(m.use).length), left = r.team.filter(m => m.lv < cap);
+  const pct = m => m.xp >= 1 && m.lv < cap ? `（经验 ${Math.round(m.xp)}%）` : "";
   const names = o => Object.entries(o).filter(x => x[1]).map(([k, n]) => `${nameOf(k)}×${n}`).join("、"), row = (p, title, text, num) => el("div", { className: "item plain" }, pic(p), el("span", { className: "main" }, el("b", { textContent: title }), el("small", { textContent: text })), num);
   const steps = []; let no = 0; const step = (t, ...k) => steps.push(el("h2", { textContent: `${++no}. ${t}` }), ...k.filter(Boolean));
   if (up.length) step(`换人，共 ${up.length} 只`, ...swapList(cur.map(m => ({ src: m.src, p: m.src, lv: m.lv })), r.team, foes, secondFor(by)), fed.length ? el("p", { className: "hint", textContent: "上面的数字已经算上了下面的进化和喂糖果。" }) : null);
   if (evoNow.length) step("先进化，不花东西", list(evoNow.map(m => row(stageAt(m.src, m.lv), `${m.src.name} → ${stageAt(m.src, m.lv).name}`, `Lv.${m.lv} 已经够了`))));
   if (Object.keys(r.buy).length) step(`去商店买，共 ${yen(r.spent)} 金币`, el("p", { textContent: `${names(r.buy)}。` }));
   if (fed.length) step("这样喂", list(fed.map(m => { const s0 = r.start.find(x => x.src === m.src), p0 = stageAt(m.src, s0.lv);
-    return row(m.p, `${p0.name} Lv.${s0.lv} → ${m.p !== p0 ? m.p.name + " " : ""}Lv.${m.lv}`, `${names(m.use)}${m.p !== p0 && !m.evo.length ? "，途中会进化" : ""}`); })));
+    return row(m.p, `${p0.name} Lv.${s0.lv} → ${m.p !== p0 ? m.p.name + " " : ""}Lv.${m.lv}`, `${pct(s0)}${m.use[RARE] && m.mid > s0.lv ? `先喂 ${names({ ...m.use, [RARE]: 0 })} 到 Lv.${m.mid}，再用神奇糖果×${m.use[RARE]}` : names(m.use)}${m.p !== p0 && !m.evo.length ? "，途中会进化" : ""}`); })));
   const pin = state.berries.find(b => b.key === "pinap-berry");
   if (left.length) step("剩下的靠打怪练", el("p", { textContent: `${left.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
-  const kept = [...Object.keys(CANDY), RARE].filter(k => r.items[k] > 0).map(k => `${nameOf(k)}×${r.items[k]}`), tips = [];
+  const kept = Object.keys(CANDY).filter(k => r.items[k] > 0).map(k => `${nameOf(k)}×${r.items[k]}`), tips = [];
   const full = r.team.every(m => m.lv >= cap);
   if (full && fed.length) tips.push(`六只都练到了这一章的上限 Lv.${cap}，再喂会浪费。`);
   else if (!fed.length && r.start.every(m => m.lv >= cap)) tips.push(`六只都已经到这一章的上限 Lv.${cap}，现在喂糖果会浪费，所以没让你买。打完这一章、上限提高后再来算一次。`);
   if (r.spent) tips.push(`花 ${yen(r.spent)} 金币，剩 ${yen(money - r.spent)}。` + (!state.thrift && enough && enough.spent < r.spent ? `只求过这一章的话，${enough.spent ? `花 ${yen(enough.spent)} 就够` : "不花金币也够"}。` : ""));
-  else if (!money) tips.push(state.money === null ? "还没读到金币，所以没算购买。点上面的“读取背包和金币”，或者自己填预算。" : "金币预算是 0，所以没算购买。");
+  else if (!money) tips.push(state.money === null ? "还没读到金币，所以没算购买。点上面的“读取背包或商店”，或者自己填预算。" : "金币预算是 0，所以没算购买。");
   else if (state.thrift) tips.push(r.rate >= 97 ? "不需要买糖果，不花金币就够过关了。" : "再买糖果也帮不上多少，金币先留着。");
   else if (full) { if (fed.length) tips.push("不需要买糖果，手上的就够把六只喂到上限。"); }
   else tips.push("金币不够再升一级，先留着。");
+  const usedRare = r.team.reduce((a, m) => a + (m.use[RARE] || 0), 0), keptRare = state.saveRare ? state.items[RARE] || 0 : r.items[RARE] || 0, b = candyBadges();
+  if (usedRare) tips.push(`神奇糖果用了 ${usedRare} 颗，都用在最费经验的几级，一颗约省 ${yen(rareWorth(cap - 1, b))} 金币。`);
+  if (keptRare) tips.push(`神奇糖果×${keptRare} ${state.saveRare ? "按你的选择留着" : "这次不用，留着更值"}：现在一颗约顶 ${yen(rareWorth(cap - 1, b))} 金币，到 Lv.80 约顶 ${yen(rareWorth(80, 8))}。`);
+  // 还能用道具进化、但这次没安排的，说清楚为什么
+  const wait = r.team.flatMap(m => m.p.next.filter(q => q.item && EVO_ITEMS[q.item] && !(r.items[q.item] > 0)).map(q => {
+    const [name, price] = EVO_ITEMS[q.item], who = `${m.p.name}→${q.name} 要${name}`, say = state.shop?.why[q.item];
+    if (!price) return `${who}：商店不卖`;
+    if (!evoOpen(q.item, res.regions, res.shop)) return evoOnce(q.item) || say ? `${who}：${shopNow()?.exact ? say ? `商店还没开放（${say.replace(/\s*›$/, "")}）` : "商店里还没有" : "要先在冒险里找到第一个，商店才卖。找到过的话，停在商店页读一次"}` : `${who}：到${EVO_ITEMS[q.item][2] || "后面"}才开卖`;
+    return price > money - r.spent ? r.spent ? `${who}（${yen(price)}）：这次的钱花在别处更划算` : `${who}（${yen(price)}）：还差 ${yen(price - money)} 金币` : `${who}（${yen(price)}）：进化后对目标帮助不大，没安排`;
+  }));
   if (kept.length) tips.push(`用不上的 ${kept.join("、")} 先留着。`);
   if (before !== null && r.rate < before) tips.push(`这一章会低 ${before - r.rate}%，但还是能过，换来的是后面更强。只想过这一章就不用换。`);
   if (by !== "now" && r.rate < 75) tips.push("这六只是为以后养的，眼前这一章可能过不去。急着过关就选“过这一章”。");
@@ -653,6 +686,8 @@ function boostNow() {
       line("这一章通关率", before, r.rate, "%"), tb ? line(`${state.region}剩下的平均`, ta && ta.avg, tb.avg, "%") : null, tb ? line("其中最难的一场", ta && ta.min, tb.min, "%") : null, by === "mix" || by === "long" ? line("平均长期分", la, lb, "") : null),
     changed && free !== r.rate ? el("p", { className: "hint", textContent: `只换人和进化是 ${free}%，加上糖果和金币到 ${r.rate}%。` }) : null,
     tips.length ? el("ul", { className: "tips" }, tips.map(t => el("li", { textContent: t }))) : null, ...steps,
+    wait.length ? el("details", {}, el("summary", { textContent: `还能用道具进化的（${wait.length}）` }), el("ul", { className: "tips" }, wait.map(t => el("li", { textContent: t })))) : null,
+    el("p", { className: "hint", textContent: boostNow.fresh ? "队伍六只的等级和经验是刚刚读到的。" : "没读到现在的队伍，用的是上次的等级和经验。想要最准，就让游戏停在冒险画面或“队伍/电脑”页再点一次。" }),
     el("p", { className: "hint", textContent: "按游戏自己的战斗公式模拟，并假设开着“自动切换”（默认就是开的）。招式用同属性的平均强度，所以通关率是估计。换人、购买和喂糖果都要你自己在游戏里点。" })
   ].filter(Boolean));
 }

@@ -377,59 +377,113 @@ function fundXp(need, items, money, badges) { // 凑够 need 经验：先用自�
   for (const k of ks) { const n = Math.min(items[k] || 0, Math.floor(rem / CANDY[k].xp)); if (n > 0) own(k, n); }
   if (rem > 0) { const k = [...ks].reverse().find(k => (items[k] || 0) > (use[k] || 0) && CANDY[k].xp >= rem); if (k) own(k, 1); }
   if (rem > 0) {
-    const shop = ks.filter(k => badges >= CANDY[k].badges), get = (k, n) => { use[k] = (use[k] || 0) + n; buy[k] = (buy[k] || 0) + n; rem -= n * CANDY[k].xp; pay += n * CANDY[k].price; };
-    for (const k of shop) { const n = Math.floor(rem / CANDY[k].xp); if (n > 0) get(k, n); }
-    if (rem > 0) { const k = shop.reduce((a, b) => Math.ceil(rem / CANDY[b].xp) * CANDY[b].price < Math.ceil(rem / CANDY[a].xp) * CANDY[a].price ? b : a); get(k, Math.ceil(rem / CANDY[k].xp)); }
+    // 大的买整数颗，最后用某一种补齐；试每一种补法，取最便宜的（同价取经验多的）
+    const shop = ks.filter(k => badges >= CANDY[k].badges); let best = null;
+    shop.forEach((last, n) => {
+      const b = {}; let left = rem, p = 0;
+      shop.slice(0, n + 1).forEach(k => { const c = k === last ? Math.ceil(left / CANDY[k].xp) : Math.floor(left / CANDY[k].xp); if (c > 0) { b[k] = c; left -= c * CANDY[k].xp; p += c * CANDY[k].price; } });
+      if (!best || p < best.p || (p === best.p && left < best.left)) best = { b, p, left };
+    });
+    if (!best) return null;
+    for (const k in best.b) { use[k] = (use[k] || 0) + best.b[k]; buy[k] = best.b[k]; } pay = best.p;
     if (pay > money) return null;
   }
   return { use, buy, pay, cost: cost + pay, xp: Object.entries(use).reduce((a, [k, n]) => a + n * CANDY[k].xp, 0) };
 }
-function spendOn(team, foes, cap, res) {
-  const items = { ...res.items }, t = team.map(m => ({ src: m.src, p: stageAt(m.src, m.lv), lv: m.lv, xp: (m.xp || 0) / 100 * xpNeed(m.lv), use: {}, evo: [] }));
-  let money = res.money || 0; const buy = {}, fit = a => a.map(m => ({ p: m.p, lv: m.lv }));
+// 给定每只要练到几级，算出最省的喂法。神奇糖果等级越高越值，所以先用经验糖果和金币；
+// 实在不够，才用最少的几颗，而且只用在最费经验的那几级（先喂经验糖果，最后才用它）
+function settle(t, goal, items, money, badges, cap) {
+  const steps = t.map((m, i) => { const a = []; for (let l = m.lv; l < goal[i]; l++) a.push(xpNeed(l) - (l === m.lv ? m.xp : 0)); return a; }), rare = t.map(() => 0);
+  for (let r = 0; ; r++) {
+    const left = { ...items }, buy = {}, use = t.map(() => ({})); let pay = 0, cost = 40000 * r, ok = true; const got = t.map(() => 0);
+    const by = t.map((_, i) => ({ i, need: steps[i].slice(0, steps[i].length - rare[i]).reduce((a, b) => a + b, 0) })).filter(x => x.need > 0).sort((a, b) => b.need - a.need);
+    for (const { i, need } of by) {
+      const f = fundXp(Math.max(1, Math.ceil(need)), left, money - pay, badges); if (!f) { ok = false; break; }
+      for (const k in f.use) { left[k] = (left[k] || 0) - (f.use[k] - (f.buy[k] || 0)); use[i][k] = f.use[k]; }
+      for (const k in f.buy) buy[k] = (buy[k] || 0) + f.buy[k];
+      pay += f.pay; cost += f.cost; got[i] = f.xp;
+    }
+    if (ok) {
+      const team = t.map((m, i) => { // 和游戏一样：升级扣掉这一级的经验，到上限多的就没了
+        let lv = m.lv, xp = m.xp + got[i]; while (lv < cap && xp >= xpNeed(lv)) { xp -= xpNeed(lv); lv++; }
+        const mid = lv; if (rare[i]) { lv = Math.min(cap, lv + rare[i]); xp = 0; use[i][RARE] = rare[i]; }
+        return { ...m, lv, mid, xp: lv >= cap ? 0 : xp, use: { ...use[i] }, p: stageAt(m.base, lv) };
+      });
+      left[RARE] = (left[RARE] || 0) - r; return { team, buy, pay, cost, left };
+    }
+    if (r >= (items[RARE] || 0)) return null;
+    let top = -1; steps.forEach((a, i) => { const k = a.length - rare[i] - 1; if (k >= 0 && (top < 0 || a[k] > steps[top][steps[top].length - rare[top] - 1])) top = i; });
+    if (top < 0) return null; rare[top]++;
+  }
+}
+// 进化道具现在能不能在商店买。普通石头和连接线一直有；有的要到了对应地区；50 万的那些要先在冒险里找到第一个
+// shop：刚读到的商店 {open: {道具: 是否开放}, exact: 是不是当前章节读的}。开过的不会再关，没开的以后可能会开
+const evoOnce = k => EVO_ITEMS[k][1] === 500000 && k !== "link-cable";
+function evoOpen(k, regions = [], shop = null) {
+  const [, price, region] = EVO_ITEMS[k]; if (!price) return false;
+  if (shop?.open[k]) return true; if (shop?.exact) return false;
+  return !evoOnce(k) && (!region || regions.includes(region));
+}
+// lead：先把这些道具进化做了，再花剩下的 [[第几只, 进化成谁]]
+function spendOn(team, foes, cap, res, lead = []) {
+  // base：已经用道具进化到的形态；起点的等级和经验不变，每一步都从头重新分配糖果
+  let t0 = team.map(m => ({ src: m.src, base: m.src, lv: m.lv, xp: (m.xp || 0) / 100 * xpNeed(m.lv), evo: [] })), goal = team.map(m => m.lv), evoItems = { ...res.items }, evoPay = 0;
+  const evoBuy = {}, fit = a => a.map(m => ({ p: m.p, lv: m.lv }));
   // 战力：对眼前和接下来几场的对手有多占优。通关率到顶以后，靠它继续分出高下
-  const rivals = [...foes, ...(res.ahead || [])], soft = m => { const v = rivals.map(f => edge(m.p, m.lv, f)); return 20 * (0.6 * v.reduce((a, b) => a + b, 0) / v.length + 0.4 * Math.max(...v)); };
-  const power = f => f.reduce((s, m) => s + soft(m), 0) / f.length;
-  const val = f => winRate(f, foes, 200) + 0.5 * power(f);
-  const feed = (m, xp) => { // 和游戏一样：升级扣掉这一级的经验，到上限多的就没了
-    const r = { ...m, xp: m.xp + xp }; while (r.lv < cap && r.xp >= xpNeed(r.lv)) { r.xp -= xpNeed(r.lv); r.lv++; }
-    if (r.lv >= cap) r.xp = 0; r.p = stageAt(m.p, r.lv); return r;
+  const rivals = [...foes, ...(res.ahead || [])], memo = new Map(), soft = m => {
+    const k = m.p.id * 101 + m.lv; if (!memo.has(k)) { const v = rivals.map(f => edge(m.p, m.lv, f)); memo.set(k, 20 * (0.6 * v.reduce((a, b) => a + b, 0) / v.length + 0.4 * Math.max(...v))); } return memo.get(k);
   };
-  let cur = val(fit(t));
-  for (let step = 0; step < 200 && (res.max || winRate(fit(t), foes) < 97); step++) {
+  const power = f => f.reduce((s, m) => s + soft(m), 0) / f.length, val = f => winRate(f, foes, 200) + 0.5 * power(f), money = res.money || 0;
+  for (const [i, q] of lead) {
+    const own = evoItems[q.item] > 0; if (!own) { evoPay += EVO_ITEMS[q.item][1]; evoBuy[q.item] = (evoBuy[q.item] || 0) + 1; } else evoItems = { ...evoItems, [q.item]: evoItems[q.item] - 1 };
+    t0 = t0.map((x, k) => k === i ? { ...x, base: q, evo: [...x.evo, q] } : x);
+  }
+  let now = settle(t0, goal, evoItems, money - evoPay, res.badges, cap), cur = val(fit(now.team));
+  for (let step = 0; step < 150 && (res.max || winRate(fit(now.team), foes) < 97); step++) {
     let best = null;
-    const tryIt = (i, next, cost, act) => { const g = val(fit(t.map((m, k) => k === i ? next : m))) - cur; if (g > (res.max ? 1e-6 : 0.05) && (!best || g / cost > best.r)) best = { r: g / cost, i, next, act, g }; };
-    t.forEach((m, i) => {
-      for (const up of new Set([1, 2, 3, 5, 8, cap - m.lv].filter(n => n > 0 && m.lv + n <= cap))) { // 战力是台阶式的，所以也看一次连升几级
-        let need = -m.xp; for (let l = m.lv; l < m.lv + up; l++) need += xpNeed(l);
-        const f = fundXp(Math.max(1, need), items, money, res.badges); if (f) tryIt(i, feed(m, f.xp), f.cost, f);
-        if ((items[RARE] || 0) >= up) tryIt(i, { ...m, lv: m.lv + up, p: stageAt(m.p, m.lv + up), xp: 0 }, 4000 * up, { use: { [RARE]: up }, buy: {}, pay: 0 });
-      }
-      for (const q of m.p.next) if (q.item) {
-        const [, price, region] = EVO_ITEMS[q.item], own = items[q.item] > 0;
-        if (!own && !(price && price <= money && (!region || (res.regions || []).includes(region)))) continue;
-        tryIt(i, { ...m, p: stageAt(q, m.lv) }, own ? 0.3 * (price || 1e5) : price, { use: { [q.item]: 1 }, buy: own ? {} : { [q.item]: 1 }, pay: own ? 0 : price, evo: q });
+    const tryIt = (t, g, items, paid, extra, act) => {
+      const n = settle(t, g, items, money - paid, res.badges, cap); if (!n) return;
+      const up = val(fit(n.team)) - cur, cost = Math.max(200, n.cost - now.cost + extra);
+      if (up > (res.max ? 1e-6 : 0.05) && (!best || up / cost > best.r)) best = { r: up / cost, up, n, t, g, items, paid, act };
+    };
+    t0.forEach((m, i) => {
+      const lv = Math.max(goal[i], now.team[i].lv); // 战力是台阶式的，所以也看一次连升几级
+      for (const up of new Set([1, 2, 3, 5, 8, cap - lv].filter(n => n > 0 && lv + n <= cap))) tryIt(t0, goal.map((g, k) => k === i ? lv + up : g), evoItems, evoPay, 0);
+      for (const q of now.team[i].p.next) if (q.item) {
+        const price = EVO_ITEMS[q.item][1], own = evoItems[q.item] > 0;
+        if (!own && !(price <= money - evoPay && evoOpen(q.item, res.regions, res.shop))) continue;
+        tryIt(t0.map((x, k) => k === i ? { ...x, base: q, evo: [...x.evo, q] } : x), goal, own ? { ...evoItems, [q.item]: evoItems[q.item] - 1 } : evoItems, evoPay + (own ? 0 : price), own ? 0.3 * (price || 1e5) : price, own ? null : q.item);
       }
     });
     if (!best) break;
-    const { i, next, act } = best;
-    next.use = { ...t[i].use };
-    for (const k in act.use) { const b = act.buy[k] || 0; next.use[k] = (next.use[k] || 0) + act.use[k]; items[k] = (items[k] || 0) - (act.use[k] - b); if (b) buy[k] = (buy[k] || 0) + b; }
-    money -= act.pay; if (act.evo) next.evo = [...t[i].evo, act.evo];
-    t[i] = next; cur += best.g;
+    if (best.act) evoBuy[best.act] = (evoBuy[best.act] || 0) + 1;
+    ({ n: now, t: t0, g: goal, items: evoItems, paid: evoPay } = best); cur += best.up;
   }
-  return { team: t, buy, money, items, power: power(fit(t)), spent: (res.money || 0) - money };
+  const done = now.team.map(m => ({ ...m, use: { ...m.use, ...m.evo.reduce((o, q) => ({ ...o, [q.item]: (o[q.item] || 0) + 1 }), {}) } }));
+  return { team: done, buy: { ...now.buy, ...evoBuy }, money: money - now.pay - evoPay, items: now.left, power: power(fit(done)), spent: now.pay + evoPay };
 }
+// 一颗神奇糖果在 lv 级顶多少金币的经验糖果（按那时商店里最划算的算）
+const rareWorth = (lv, badges, done = 0) => Math.round((xpNeed(lv) - done) * Math.min(...Object.values(CANDY).filter(c => badges >= c.badges).map(c => c.price / c.xp)) / 100) * 100;
 // 几套候选队伍（现在的队伍也算一套）各花一遍资源，按看重的目标比。goal(team) 0–100，now 是眼前这一章占的比重
 // 换人要有明显好处才换；眼前这一章原来能过的，不会为了长远变得过不去
 function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1 } = {}) {
   const seen = new Set(), key = t => t.map(m => m.src.id).sort((a, b) => a - b).join(), cur = current.length ? winRate(current.map(m => ({ p: m.src, lv: m.lv })), foes) : 0;
-  const all = [current, ...teams].filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => {
-    const r = spendOn(t, foes, cap, res), rate = winRate(r.team, foes), far = goal ? goal(r.team.map(m => m.p)) : 0;
+  const tryOut = (t, lead) => {
+    const r = spendOn(t, foes, cap, res, lead), rate = winRate(r.team, foes), far = goal ? goal(r.team.map(m => m.p)) : 0;
     const swaps = current.length ? t.filter(m => !current.includes(m)).length : 0, floor = Math.min(cur, 95);
     return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * r.power - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
-  });
-  return all.sort((a, b) => b.s - a.s)[0];
+  };
+  let top = [current, ...teams].filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => tryOut(t, [])).sort((a, b) => b.s - a.s)[0];
+  // 上面是一点点往上加，糖果会先把钱花光。所以再试试先留钱买进化道具，更好才换
+  for (let lead = [], n = 0; top && n < 2; n++) {
+    let best = null; const paid = lead.reduce((a, [, q]) => a + ((res.items[q.item] || 0) > 0 ? 0 : EVO_ITEMS[q.item][1]), 0);
+    top.start.forEach((m, i) => { if (!lead.some(x => x[0] === i)) for (const q of new Set([m.src, stageAt(m.src, top.team[i].lv)].flatMap(p => p.next)))
+      if (q.item && !((res.items[q.item] || 0) > 0) && evoOpen(q.item, res.regions, res.shop) && EVO_ITEMS[q.item][1] <= (res.money || 0) - paid && (q.from === m.src.id || stageAt(m.src, m.lv).id === q.from)) {
+        const l = [...lead, [i, q]], r = tryOut(top.start, l); if (r.s > top.s + 0.5 && (!best || r.s > best.r.s)) best = { r, l };
+      } });
+    if (!best) break; top = best.r; lead = best.l;
+  }
+  return top;
 }
 // 把“一队换一队”拆成一对一对：每次挑作用最大的那一对，方便只采纳前几个
 // from / to：[{src, p, lv}]，留下来的那几只用 to 里的状态
