@@ -64,6 +64,7 @@
   <button id="readBox" class="primary wide">读取我的宝可梦</button>
   <p class="hint">一次只能读到屏幕附近的。滚一屏、读一次，会一直累计，全部读完再点一次确认。</p>
   <div id="boxPreview"></div>
+  <div id="loose" class="note" hidden></div>
   <div id="longBox"><h2>最值得长期养的</h2><div id="longList"></div></div>
   <details class="fold"><summary>全部 <span id="boxCount"></span></summary><div id="boxList"></div></details>
   <details class="fold"><summary>手动添加</summary>
@@ -84,9 +85,10 @@
   <fieldset id="goBy" class="seg"><legend>推荐时看重</legend>
     <label><input type="radio" name="by" value="now"><span>过这一章</span></label>
     <label id="goRegion"><input type="radio" name="by" value="region"><span>打通本地区</span></label>
-    <label><input type="radio" name="by" value="mix"><span>两者兼顾</span></label>
+    <label><input type="radio" name="by" value="mix"><span>边过边养</span></label>
     <label><input type="radio" name="by" value="long"><span>长期培养</span></label>
   </fieldset>
+  <p id="goByHint" class="hint" hidden></p>
   <div id="teamOut" aria-live="polite"></div>
   <details class="fold"><summary>计算设置</summary>
     <label class="check"><input type="checkbox" id="oneLegend" checked> 最多 1 只传说（精英、联盟的规则）</label>

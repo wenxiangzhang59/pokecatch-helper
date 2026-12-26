@@ -218,7 +218,7 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
   const rate = t => {
     const key = t.map(m => m.src.id).sort((a, b) => a - b).join();
     if (!memo.has(key)) {
-      const team = [...t].sort((a, b) => a.src.id - b.src.id), r = fights.map(f => winRate(team.map(m => at(m, f.cap)), f.foes));
+      const team = [...t].sort((a, b) => a.src.id - b.src.id), r = fights.map(f => winRate(team.map(m => at(m, f.cap)), f.foes, 100)); // 只是比较高低，100 场够用
       memo.set(key, r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r));
     }
     return memo.get(key);
@@ -241,8 +241,10 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
     }
     return { team, s };
   };
-  const top = climb(starts.sort((a, b) => rate(b) - rate(a))[0], 1);
-  if (mine.length === 6 && ok(mine)) { const m = climb(mine, 4); if (m.s >= top.s - 4) return m.team; } // 差不多就少换人
+  // 决赛：几套候选都用最佳出场顺序认真打一遍
+  const real = t => { const r = tour(t.map(m => m.src), leaders).map(x => x.rate); return r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r); };
+  const top = [...starts, ...starts.map(t => climb(t, 1).team)].map(team => ({ team, s: real(team) })).sort((a, b) => b.s - a.s)[0];
+  if (mine.length === 6 && ok(mine)) { const team = climb(mine, 4).team, v = [team, mine].map(t => ({ t, s: real(t) })).sort((a, b) => b.s - a.s)[0]; if (v.s >= top.s - 4) return v.t; } // 差不多就少换人
   return top.team;
 }
 // 兼顾：通关率不明显下降的前提下，尽量只用长期分高的
@@ -360,6 +362,29 @@ function aheadScore(p, region, from) {
   }
   if (!c.by.has(p.id)) { const v = lineAvg(p, c.leaders).avg; c.by.set(p.id, Math.round(c.rank.filter(x => x <= v + 1e-9).length / c.rank.length * 100)); }
   return c.by.get(p.id);
+}
+// 一支队伍从头打到尾：每一场练到该场等级时的通关率
+function tour(srcs, leaders) {
+  return leaders.map(l => {
+    const foes = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), cap = Math.max(...foes.map(f => f.lv));
+    const t = srcs.map(p => ({ p: stageAt(p, cap), lv: cap }));
+    let rate = winRate(t, foes); if (rate < 95) rate = Math.max(rate, winRate(bestOrder(t, foes).team, foes)); // 稳赢的就不用再找最佳顺序
+    return { name: l[1].replace(/^\d+ |^\S+ /, ""), rate };
+  });
+}
+// 每一只为什么在队里：这一章它最拿手谁、少了它差多少、往后哪几场靠它
+function whyEach(team, srcs, foes, leaders = []) {
+  const rate = winRate(team, foes), D = team.map(m => foes.map(f => duel(m.p, m.lv, f.p, f.lv)));
+  const later = srcs.map(() => []);
+  for (const l of leaders) {
+    const fs = l[2].map(([id, lv]) => ({ p: byId.get(id), lv })), cap = Math.max(...fs.map(f => f.lv));
+    const s = srcs.map(p => memberScore({ p: stageAt(p, cap), lv: cap }, fs).score);
+    later[s.indexOf(Math.max(...s))].push(l[1].replace(/^\d+ |^\S+ /, ""));
+  }
+  return team.map((m, i) => ({
+    best: foes.filter((_, k) => D[i][k] > 0 && D.every(d => d[k] <= D[i][k])).map(f => f.p.name),
+    beats: D[i].filter(x => x > 0).length, drop: team.length > 1 ? rate - winRate(team.filter((_, k) => k !== i), foes) : 0, later: later[i]
+  }));
 }
 const longWord = n => n >= 80 ? "值得长期养" : n >= 50 ? "够用" : "过渡用";
 

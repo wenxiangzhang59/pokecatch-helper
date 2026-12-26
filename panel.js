@@ -271,6 +271,11 @@ function renderBox() {
   const total = Object.keys(state.mons).length;
   $("#boxCount").textContent = total ? `共记了 ${total} 只，能上场 ${count} 只（${ids.length} 种）` : `${ids.length} 种`;
   const best = ids.map(id => byId.get(id)).sort((a, b) => longOf(b) - longOf(a)).filter((p, i, a) => a.findIndex(q => q.family === p.family) === i).slice(0, 8);
+  // 只有名字、对不上具体哪一只的：手动加的，或者旧版本在别的页面误读进来的
+  const seen = new Set(Object.values(state.mons).map(m => m.id)), loose = total ? Object.keys(state.manual).map(Number).filter(id => !seen.has(id)) : [];
+  $("#loose").hidden = !loose.length;
+  $("#loose").replaceChildren(...(loose.length ? [el("b", { textContent: `有 ${loose.length} 种不确定是不是你的` }), el("p", { textContent: `${loose.slice(0, 8).map(id => byId.get(id).name).join("、")}${loose.length > 8 ? " 等" : ""}。读盒子时没见过它们，可能是在别的页面误读的，或者你手动加的。` }),
+    el("button", { textContent: "都去掉", onclick: () => { loose.forEach(id => delete state.manual[id]); rebuildBox(); save(); renderBox(); toast(`去掉了 ${loose.length} 种`); } })] : []));
   $("#longBox").hidden = !ids.length;
   $("#longList").replaceChildren(list(best.map(p => item(p, p.name, state.box[p.id] ? `Lv.${state.box[p.id]}` : null, points(null, p), longNode(p), el("button", { textContent: "这是谁", onclick: () => showDex(p) })))));
   $("#boxList").replaceChildren(
@@ -453,6 +458,12 @@ function setTeamView(v) {
   $("#goBy").hidden = v !== "go";
   $("#goRegion").hidden = state.region === "自定义"; $("#goRegion span").textContent = `打通${state.region}`;
   $(`#goBy [value=${goByNow()}]`).checked = true;
+  $("#goByHint").hidden = v !== "go"; $("#goByHint").textContent = {
+    now: "只看眼前这一章，挑通关率最高的六只，不管以后用不用得上。",
+    region: `把${state.region}从这一章起剩下的 ${leadersLeft().length} 场都算上，挑全程最稳的六只。`,
+    mix: "先保证这一章能过，再尽量换成以后也用得上的。通关率最多比最强阵容低 10%。",
+    long: "不管这一章，按全部六个地区挑最值得一直养的六只。"
+  }[goByNow()];
 }
 // 自定义对手没有地区可言，选了“打通地区”也先按过这一章算
 const goByNow = () => state.goBy === "region" && state.region === "自定义" ? "now" : state.goBy;
@@ -475,16 +486,44 @@ $("#go").onclick = () => {
     if (!useCap && by === "now" && r.rate < 25) { far = true; r = build(true); } // 等级差太多时，改挑练满后最强的
   }
   const top = r.team.map(m => ({ p: stageAt(m.src, cap), lv: cap })), now = r.team.map(m => ({ p: m.src, lv: state.box[m.src.id] || cap }));
-  const avgLong = Math.round(r.team.reduce((a, m) => a + scoreOf(m.src), 0) / r.team.length);
-  const say = { now: far ? "等级还差得多，照这套练级。" : "按下面的顺序出场。", mix: "能过这一章，又尽量用值得养的。", region: `按${state.region}剩下的 ${leadersLeft().length} 场挑的，这一章不一定最合适。`, long: "按全部六个地区挑的，这一章不一定最合适。" }[by];
-  const cur = state.team.map(m => m.id), used = r.team.map(m => m.src.id);
+  const srcs = r.team.map(m => m.src), left = state.region === "自定义" ? [] : leadersLeft();
+  const why = whyEach(top, srcs, foes, by === "region" ? left : by === "long" || by === "mix" ? LEADERS : []);
+  const cur = state.team.map(m => m.id), used = srcs.map(p => p.id);
   const down = cur.filter(id => !used.includes(id)).map(id => byId.get(id).name), up = used.filter(id => !cur.includes(id)).map(id => byId.get(id).name);
   const diff = !cur.length ? "" : !up.length ? "和你现在的队伍一样，不用换人" + (used.join() !== cur.join() ? "，只调出场顺序。" : "。") : `和现在比：换上 ${up.join("、")}` + (down.length ? `，换下 ${down.join("、")}。` : "。");
+  // 整队的理由：用这种挑法看重的那个数，和现在的队伍比
+  const rate = winRate(top, foes), curSrc = cur.map(id => byId.get(id)), curRate = cur.length ? winRate(curSrc.map(p => ({ p: stageAt(p, cap), lv: cap })), foes) : null;
+  const avg = (a, f) => Math.round(a.reduce((x, p) => x + f(p), 0) / a.length), from = (a, b, u) => a === null || !up.length ? `${b}${u}` : `${a}${u} → ${b}${u}`;
+  const reasons = [];
+  if (by === "region") {
+    const t = tour(srcs, left), c = cur.length && up.length ? tour(curSrc, left) : null, hard = t.reduce((a, b) => b.rate < a.rate ? b : a), mean = x => avg(x, y => y.rate);
+    reasons.push(`${state.region}剩下 ${left.length} 场平均通关率 ${from(c && mean(c), mean(t), "%")}。`, hard.rate >= 95 ? "每一场都很稳。" : `最难的是${hard.name}，约 ${hard.rate}%。`);
+  } else {
+    if (by === "now" && !useCap && !far) {
+      const lvOfMine = m => ({ p: byId.get(m.id), lv: m.lv || state.box[m.id] || cap });
+      reasons.push(`按现在的等级，这一章通关率 ${from(cur.length ? winRate(state.team.map(lvOfMine), foes) : null, winRate(now, foes), "%")}。`);
+    } else if (by !== "long") reasons.push(`这一章通关率 ${from(curRate, rate, "%")}（都练到 Lv.${cap}）。`);
+    if (by !== "now") reasons.push(`平均长期 ${from(cur.length ? avg(curSrc, longOf) : null, avg(srcs, longOf), " 分")}。`);
+    if (by === "long" && rate < 75) reasons.push(`这一章只有约 ${rate}%，先过关的话选“过这一章”。`);
+  }
+  const hit = new Set(why.flatMap(w => w.best)), open = [...new Set(foes.map(f => f.p.name))].filter(n => !hit.has(n));
+  reasons.push(open.length ? `单挑没有谁能稳赢${open.join("、")}，要靠几只接力。` : "对手每一只都有人能单挑赢。");
+  const names = a => [...new Set(a)], few = (a, n = 3) => a.slice(0, n).join("、") + (a.length > n ? ` 等 ${a.length} 个` : "");
+  const whyText = (w, p) => {
+    const t = [], lt = names(w.later);
+    if (w.best.length) t.push(`队里最会打${few(names(w.best))}`);
+    if (w.drop >= 3) t.push(`少了它通关率掉 ${w.drop}%`);
+    if (lt.length) t.push(`${by === "region" ? "往后" : "长远看，"}打${few(lt, 2)}靠它`);
+    if (by !== "now" && t.length < 2 && longOf(p) >= 75) t.push(`长期 ${longOf(p)}，值得养`);
+    if (!t.length) t.push(w.beats === foes.length ? "对手每一只都能单挑赢" : w.beats ? `能单挑赢 ${w.beats} 只对手` : "补位用，单挑不占优");
+    return t.slice(0, 2).join("；") + "。";
+  };
   out.replaceChildren(...[
     el("h2", { textContent: "从盒子里挑出的推荐阵容" }), diff ? el("p", { textContent: diff }) : null,
-    summaryCard(winRate(top, foes), winRate(now, foes), cap, `${say}六只平均${by === "region" ? state.region : "长期"} ${avgLong} 分。`.replace("六只", r.team.length === 6 ? "六只" : `${r.team.length} 只`)),
+    summaryCard(rate, winRate(now, foes), cap, far ? "等级还差得多，照这套练级。" : "按下面的顺序出场。"),
+    el("div", { className: "why" }, el("b", { textContent: "为什么这么挑" }), el("ul", {}, reasons.map(t => el("li", { textContent: t })))),
     unknown ? el("p", { className: "hint", textContent: `有 ${unknown} 只没读到等级，按 Lv.${cap} 算，会偏乐观。` }) : null,
-    list(now.map((m, i) => item(m.p, `${i + 1}. ${m.p.name}`, [cur.length && !cur.includes(m.p.id) ? el("span", { className: "tag have-yes", textContent: "换上" }) : null, " ", `现在 Lv.${m.lv}` + (m.lv < cap ? `，还要练 ${cap - m.lv} 级` : "") + (top[i].p !== m.p ? `，会进化成${top[i].p.name}` : "")], points(memberScore(top[i], foes).score, m.p), reason(top[i], foes), longNode(m.p)))),
+    list(now.map((m, i) => item(m.p, `${i + 1}. ${m.p.name}`, [cur.length && !cur.includes(m.p.id) ? el("span", { className: "tag have-yes", textContent: "换上" }) : null, " ", `现在 Lv.${m.lv}` + (m.lv < cap ? `，还要练 ${cap - m.lv} 级` : "") + (top[i].p !== m.p ? `，会进化成${top[i].p.name}` : ""), el("span", { className: "because", textContent: whyText(why[i], srcs[i]) })], points(memberScore(top[i], foes).score, m.p), reason(top[i], foes), longNode(m.p)))),
     wishFold(foes, cap, false), aboutScore()
   ].filter(Boolean));
 };
@@ -554,6 +593,12 @@ const REC = [[80, "强烈推荐", "good"], [65, "推荐", "good"], [45, "可以�
 const recOf = n => REC.find(r => n >= r[0]);
 let tradeRows = [], pickRows = null, pickOf = null;
 const hardOf = p => { let r = p; while (r.from) r = byId.get(r.from); return r.rate <= 45 ? 15 : r.rate <= 90 ? 8 : 0; };
+// 要给的那只你自己有几只（只数同样颜色、现在能用的）
+function countTag(q, shiny, can) {
+  const all = Object.values(state.mons).filter(m => m.id === q.id && !!m.shiny === shiny), n = all.filter(m => !m.lock).length, locked = all.length - n;
+  const t = n ? `你有 ${n} 只` : locked ? "你有，但用不了" : can ? "你有，几只没读到" : "你没有";
+  return el("span", { className: `tag have-${n ? "yes" : locked || can ? "lock" : "no"}`, textContent: t + (n && locked ? `，另 ${locked} 只锁着` : "") });
+}
 // 给出 q 的代价，越低越不心疼。换异色必须给异色，换普通必须给普通，所以只数同样颜色、没锁住的
 function giveCost(q, shiny = false) {
   const all = Object.values(state.mons).filter(m => m.id === q.id), mine = all.filter(m => !m.lock && !!m.shiny === shiny);
@@ -562,7 +607,7 @@ function giveCost(q, shiny = false) {
   const spare = n > 1 && n > inTeam; // 有多余的，给出去一只不影响
   const lv = spare ? Math.min(...mine.map(m => m.lv || 1)) : Math.max(0, ...mine.map(m => m.lv || 0));
   let cost = 0.5 * long + hard + 0.1 * lv;
-  if (spare) { cost = cost * 0.45; why.push(`你有 ${n} 只${shiny ? "异色" : ""}，给一只不影响${n > 1 ? "，给等级最低的" : ""}`); }
+  if (spare) { cost = cost * 0.45; why.push("有多的，给一只不影响，给等级最低的"); }
   else if (inTeam) { cost += 25; why.push("正在队伍里，给了要另找人补"); }
   else if (n === 1) { cost += 8; why.push(shiny ? "你只有这一只异色" : "你只有这一只"); }
   if (shiny) why.push("要给的是异色，很难得，想清楚再换");
@@ -620,7 +665,7 @@ function drawPick() {
   const can = rows.filter(r => r.can), no = rows.filter(r => !r.can), best = can.find(r => r.q);
   const draw = r => el("details", { className: "item" + (r.can ? "" : " off") },
     el("summary", {}, r.q ? twin(r.q, { src: r.o.give.src, sil: r.o.give.unknown }) : el("span", { className: "pic", textContent: "?" }),
-      el("span", { className: "main" }, el("b", { textContent: r.q ? `给 ${pickOf.shiny ? "异色" : ""}${r.q.name}` : "给一只他缺的异色" }), " ", r.q && badges(r.q.types), r === best && el("span", { className: "tag have-yes", textContent: "最划算" }), r.wait && el("span", { className: "tag have-lock", textContent: "要等冷却" }),
+      el("span", { className: "main" }, el("b", { textContent: r.q ? `给 ${pickOf.shiny ? "异色" : ""}${r.q.name}` : "给一只他缺的异色" }), " ", r.q && badges(r.q.types), r.q && countTag(r.q, pickOf.shiny, r.can), r === best && el("span", { className: "tag have-yes best", textContent: "最划算" }), r.wait && el("span", { className: "tag have-lock", textContent: "要等冷却" }),
         el("small", { textContent: (r.q ? r.c.why[0] : "由你自己挑一只") + (r.n > 1 ? `，有 ${r.n} 个人要` : "") })),
       r.rec !== null && el("span", { className: `num ${recOf(r.rec)[2]}` }, String(r.rec), el("small", { textContent: recOf(r.rec)[1] }))),
     el("div", { className: "more" }, where(r), r.q && el("p", { textContent: r.c.why.join("；") + "。" }), r.q && el("button", { textContent: "这是谁", onclick: () => showDex(r.q) })));
@@ -657,10 +702,10 @@ function drawTrade() {
     ...group(r => el("details", { className: "item" + (r.can ? "" : " off") },
       el("summary", {}, twin(r.p, { src: r.o.get.src, sil: r.unknown, big: true }),
         el("span", { className: "main" }, el("b", { textContent: r.p.name }), " ", badges(r.p.types), isShiny(r.o) && el("span", { className: "tag", textContent: "异色" }), r.unknown && el("span", { className: "tag sil", textContent: "剪影" }), have(r.p).k !== "no" && haveTag(r.p),
-          el("small", { textContent: r.q ? `给 ${r.q.name}` + (r.wait ? "，还要等冷却" : r.can ? "" : "（你没有）") : r.note || "" })), num(r)),
+          el("small", {}, r.q ? [`给 ${r.q.name}${r.wait ? "，还要等冷却" : ""} `, countTag(r.q, isShiny(r.o), r.can)] : r.note || "")), num(r)),
       el("div", { className: "more" },
         where(r),
-        r.q && el("div", { className: "swaprow" }, pic(r.p, { src: r.o.get.src }), "⇄", pic(r.q, { src: r.o.give.src }), el("span", { textContent: `要给 ${r.q.name}` })),
+        r.q && el("div", { className: "swaprow" }, pic(r.p, { src: r.o.get.src }), "⇄", pic(r.q, { src: r.o.give.src }), el("span", { textContent: `要给 ${r.q.name} ` }), countTag(r.q, isShiny(r.o), r.can)),
         r.vs && r.vs.node, longNode(r.p), el("p", { textContent: r.v.why.join("；") + "。" }), r.q && el("p", { textContent: `给出${r.q.name}：${giveCost(r.q, isShiny(r.o)).why.join("；")}。` }),
         el("button", { textContent: "这是谁", onclick: () => showDex(r.p) }))))
   ].filter(Boolean));
