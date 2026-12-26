@@ -98,3 +98,4 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 @media (max-width:330px){.seg legend{display:none}}
 .reset{display:flex;gap:12px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px;margin-top:6px}.reset .hint{margin:0}
 .bell{white-space:nowrap;font-size:13px;cursor:pointer;padding:6px 0}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 8px}.stats>div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:baseline}.stats b{font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}.stats span{font-size:14px}.stats small{grid-column:1/-1;color:var(--mute);font-size:12px}

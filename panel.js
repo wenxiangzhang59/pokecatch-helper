@@ -207,7 +207,7 @@ function renderGuide() {
   const steps = [
     { ok: gameOpen, name: "打开游戏", did: "游戏已经打开", how: "在 Edge 里打开游戏并进入你的存档。小参谋可以一直开在旁边。", btn: "打开游戏", run: () => chrome.tabs.create({ url: "https://pokecatch-online.app/" }) },
     { ok: !!state.title && state.follow, name: "告诉小参谋你打到哪了", did: `正在打：${state.title}`, how: "让游戏停在冒险画面（能看到队伍在走路的那一页），然后点下面。右上角的“更新章节”是同一个按钮，以后打到新章节点它就行。", btn: "读取当前章节", run: async () => { await $("#readChapter").onclick(); renderGuide(); } },
-    { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 种`, how: "在游戏里点“队伍/电脑”，再点下面。读完核对一下名单，点“确认”。列表很长就往下滚一屏再读一次。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
+    { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 种`, how: "在游戏里点“队伍/电脑”，再点下面。列表长就滚一屏、读一次，会一直累计，全部读完再点“确认”。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
     { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "停在“队伍/电脑”页或冒险画面都行。会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
     { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。想换哪只，就在游戏里点开它再读一次，会告诉你给哪只最划算。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
     { ok: state.done.berry, name: "盯着果子的时间", did: "读过果子了", how: "回到冒险画面，再点下面。快到期会弹通知，吃还是要你自己吃。", btn: "读取果子时间", run: () => goStep("berry", "#readBerry") }
@@ -229,7 +229,7 @@ $("#reset").onclick = async () => {
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
   for (const id of ["#boxPreview", "#chapterOut", "#tradeOut"]) $(id).replaceChildren();
-  $("#tradeBar").hidden = true;
+  clearPend(); $("#tradeBar").hidden = true;
   fillLeaders(); renderBox(); renderFoes(); renderGuide(); scrollTo(0, 0); toast("已清空，从第一步重新开始");
 };
 
@@ -252,8 +252,13 @@ function renderBox() {
       : el("p", { className: "hint", textContent: "还是空的。" }),
     ids.length ? el("button", { textContent: "清空盒子", onclick: () => { if (confirm("清空小参谋里记录的盒子？不影响游戏。")) { state.mons = {}; state.manual = {}; rebuildBox(); save(); renderBox(); } } }) : "");
 }
+// 边滚边读：每次读到的先累计在 pend 里，最后点一次确认才写进盒子。关掉侧边栏也不丢（浏览器关掉才清）
+let pend = { mons: {}, reads: 0, now: 0, add: 0, locked: 0 };
+const keepPend = () => chrome.storage.session?.set({ pend }).catch(() => {});
+const clearPend = () => { pend = { mons: {}, reads: 0, now: 0, add: 0, locked: 0 }; keepPend(); $("#boxPreview").replaceChildren(); $("#readBox").textContent = "读取我的宝可梦"; };
+const isNew = ([u, m]) => m.text ? !(m.id in state.manual) : !(u in state.mons);
+const pendList = () => Object.entries(pend.mons).filter(([, m]) => !m.drop);
 $("#readBox").onclick = async () => {
-  const before = new Set(Object.keys(state.mons));
   const g = await runInGame(collectGame); if (!g) return;
   const read = new Map(); // 编号 → 这一只。同一只出现两遍也只算一次
   if (g.mons.length) for (const m of g.mons) {
@@ -262,32 +267,41 @@ $("#readBox").onclick = async () => {
     read.set(m.uid || `${id}|${m.t}`, { id, lv: lvOf(m.t), lock: m.lock, shiny: m.shiny });
   } else (await readText())?.forEach((lv, id) => read.set(`t${id}`, { id, lv, lock: "", text: true }));
   if (!read.size) return g.mons.length && toast("没认出宝可梦");
-  const box = $("#boxPreview"), isNew = u => !before.has(u);
-  const draw = () => {
-    const all = [...read], ok = all.filter(([, m]) => !m.lock), fresh = ok.filter(([u]) => isNew(u)), out = all.filter(([, m]) => m.lock === "out"), reg = all.filter(([, m]) => m.lock === "region");
-    const chip = ([u, m], x) => el("span", { className: "chip" }, byId.get(m.id).name + (m.lv ? ` Lv.${m.lv}` : ""),
-      x && el("button", { textContent: "×", ariaLabel: `不要${byId.get(m.id).name}`, onclick: () => { read.delete(u); draw(); } }));
-    box.replaceChildren(...[
-      el("p", { textContent: `这一屏能上场的有 ${ok.length} 只` + (ok.length === fresh.length ? "。" : fresh.length ? `，其中 ${fresh.length} 只是新的：` : "，之前都记过了，等级已更新。") }),
-      before.size ? el("p", { className: "hint", textContent: `之前共记了 ${before.size} 只，都还在。这里只数这一屏，滚动后数字会变。` }) : null,
-      g.nowLocked ? el("p", { textContent: `有 ${g.nowLocked} 只记过的现在被地区锁定或外派了，先不算能上场。记录还在，解锁后再读一次就回来。` }) : null,
-      fresh.length ? el("div", { className: "chips" }, fresh.map(x => chip(x, true))) : null,
-      reg.length + out.length ? el("details", { className: "fold" }, el("summary", { textContent: `跳过 ${reg.length + out.length} 只（${[reg.length && `地区锁定 ${reg.length}`, out.length && `外派中 ${out.length}`].filter(Boolean).join("，")}）` }),
-        el("div", { className: "chips" }, [...reg, ...out].map(x => chip(x))),
-        out.length ? el("button", { textContent: "外派中的也加入", onclick: () => { out.forEach(([, m]) => Object.assign(m, { lock: "", force: true })); draw(); } }) : "") : null,
-      state.legacy ? el("p", { className: "hint", textContent: "这次改成按每一只记录，旧名单会清掉。请从列表最上面开始，边滚边读一遍。" }) : null,
-      el("div", { className: "row" }, el("button", { className: "primary", textContent: "确认", onclick: () => confirmRead(read, fresh.length) }), el("button", { textContent: "取消", onclick: () => box.replaceChildren() }))
-    ].filter(Boolean));
-  };
-  draw();
+  const had = Object.keys(pend.mons).length;
+  read.forEach((m, u) => { // 之前手动去掉的、说好要加入的外派宝可梦，再读到也照旧
+    const old = pend.mons[u];
+    pend.mons[u] = { ...m, ...(old?.drop && { drop: true }), ...(old?.force && m.lock === "out" && { force: true, lock: "" }) };
+  });
+  pend.reads++; pend.now = read.size; pend.add = Object.keys(pend.mons).length - had; pend.locked += g.nowLocked;
+  keepPend(); drawPend();
 };
-function confirmRead(read, fresh) {
+function drawPend() {
+  if (!pend.reads) return;
+  const all = pendList(), ok = all.filter(([, m]) => !m.lock), fresh = ok.filter(isNew), out = all.filter(([, m]) => m.lock === "out"), reg = all.filter(([, m]) => m.lock === "region");
+  const chip = ([u, m], x) => el("span", { className: "chip" }, byId.get(m.id).name + (m.lv ? ` Lv.${m.lv}` : ""),
+    x && el("button", { textContent: "×", ariaLabel: `不要${byId.get(m.id).name}`, onclick: () => { pend.mons[u].drop = true; keepPend(); drawPend(); } }));
+  const stat = (n, t, sub) => el("div", {}, el("b", { textContent: n }), el("span", { textContent: t }), el("small", { textContent: sub }));
+  $("#readBox").textContent = "滚一屏，再读取";
+  $("#boxPreview").replaceChildren(...[
+    el("div", { className: "stats" }, stat(pend.now, "这一屏", pend.add ? `多了 ${pend.add} 只` : "没有新的"), stat(all.length, "累计读到", `读了 ${pend.reads} 次`)),
+    el("p", { textContent: pend.add ? "接着往下滚，再点上面读取。全部读完了再确认。" : "这一屏都读过了。到底了就可以确认，没到底就再往下滚。" }),
+    el("div", { className: "row" }, el("button", { className: "primary", textContent: `读完了，确认 ${all.length} 只`, onclick: confirmRead }), el("button", { textContent: "不要这次的", onclick: clearPend })),
+    state.legacy ? el("p", { className: "hint", textContent: "这次改成按每一只记录，确认后旧名单会清掉。请从列表最上面开始读。" }) : null,
+    pend.locked ? el("p", { textContent: `有 ${pend.locked} 只记过的现在被地区锁定或外派了，先不算能上场。记录还在，解锁后再读一次就回来。` }) : null,
+    fresh.length ? el("details", { className: "fold" }, el("summary", { textContent: `盒子里还没有的 ${fresh.length} 只` }), el("div", { className: "chips" }, fresh.map(x => chip(x, true)))) : null,
+    reg.length + out.length ? el("details", { className: "fold" }, el("summary", { textContent: `不能上场的 ${reg.length + out.length} 只（${[reg.length && `地区锁定 ${reg.length}`, out.length && `外派中 ${out.length}`].filter(Boolean).join("，")}）` }),
+      el("div", { className: "chips" }, [...reg, ...out].map(x => chip(x))),
+      out.length ? el("button", { textContent: "外派中的也算能上场", onclick: () => { out.forEach(([, m]) => Object.assign(m, { lock: "", force: true })); keepPend(); drawPend(); } }) : "") : null
+  ].filter(Boolean));
+}
+function confirmRead() {
+  const all = pendList(), fresh = all.filter(x => !x[1].lock && isNew(x)).length;
   if (state.legacy) { state.manual = {}; state.legacy = false; }
-  read.forEach((m, u) => { if (m.text) state.manual[m.id] = m.lv || state.manual[m.id] || null; else state.mons[u] = { id: m.id, lv: m.lv, lock: m.lock, shiny: !!m.shiny, ...(m.force && { force: true }) }; });
-  rebuildBox(); save(); renderBox();
+  all.forEach(([u, m]) => { if (m.text) state.manual[m.id] = m.lv || state.manual[m.id] || null; else state.mons[u] = { id: m.id, lv: m.lv, lock: m.lock, shiny: !!m.shiny, ...(m.force && { force: true }) }; });
+  clearPend(); rebuildBox(); save(); renderBox();
   const total = Object.keys(state.mons).length, usable = Object.values(state.mons).filter(m => !m.lock).length;
-  $("#boxPreview").replaceChildren(...(state.done.rate ? [] : [el("button", { className: "wide", textContent: "还有没读到的就继续读；读完了点这里，给队伍打分", onclick: () => goStep("team", "#rate") })]));
-  toast(`新增 ${fresh} 只` + (total ? `，共记了 ${total} 只，能上场 ${usable} 只` : ""));
+  if (!state.done.rate) $("#boxPreview").replaceChildren(el("button", { className: "wide", textContent: "下一步：给队伍打分", onclick: () => goStep("team", "#rate") }));
+  toast(`新增 ${fresh} 只` + (total ? `，盒子共记了 ${total} 只，能上场 ${usable} 只` : ""));
 }
 $("#addBox").onsubmit = e => {
   e.preventDefault();
@@ -703,6 +717,7 @@ function switchTab(id) {
   $("#foeBox").hidden = !WITH_FOES.includes(id);
   if (id === "berry") renderBerries();
   if (id === "guide") { renderGuide(); checkGame(); }
+  if (pend.reads && state.tab === "box" && id !== "box") toast(`盒子页还有 ${pendList().length} 只没确认，确认后才会用来推荐`);
   if (state.tab !== id) { state.tab = id; save(); }
   scrollTo(0, 0);
 }
@@ -714,6 +729,7 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   if (state.legacy === null) { state.legacy = Object.keys(state.box).length > 0; state.manual = { ...state.box }; } // 1.6 以前按种类记的旧名单
   state.team = state.team.slice(0, 6);
   rebuildBox();
+  pend = (await chrome.storage.session?.get("pend"))?.pend || pend; drawPend();
   thumbs = (await chrome.storage.local.get("thumbs")).thumbs || {};
   $("#ver").textContent = `小参谋 ${chrome.runtime.getManifest().version}，按游戏 v0.6.332 适配`;
   state.berries ??= [{ id: "exp", key: "pinap-berry", name: "经验果子（凰梨果）", end: 0 }, { id: "coin", key: "lansat-berry", name: "金币果子（兰萨果）", end: 0 }];
