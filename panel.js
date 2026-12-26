@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false };
+const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -25,6 +25,15 @@ function keepThumbs(list) {
 let toastTimer;
 function toast(s) { const t = $("#toast"); t.textContent = s; t.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 3200); }
 const save = () => chrome.storage.local.set(state);
+// 每一只都按游戏里的编号记在 mons 里；box（种类→最高等级）和 locked 由它推出来
+function rebuildBox() {
+  state.box = {}; state.locked = {};
+  const put = (id, lv) => { state.box[id] = Math.max(state.box[id] || 0, lv || 0) || null; };
+  Object.entries(state.manual).forEach(([id, lv]) => put(id, lv));
+  const all = Object.values(state.mons);
+  all.filter(m => !m.lock).forEach(m => put(m.id, m.lv));
+  all.filter(m => m.lock && !(m.id in state.box)).forEach(m => { if (state.locked[m.id] !== "out") state.locked[m.id] = m.lock; });
+}
 const owned = () => new Set(Object.keys(state.box).map(Number));
 const known = () => new Set([...owned(), ...Object.keys(state.locked).map(Number)]); // 包括被锁住、外派中的
 // 有没有这只：已有 / 有小形态 / 有但锁着 / 没有
@@ -106,12 +115,14 @@ function collectGame() {
   const txt = e => (e?.textContent || "").replace(/\s+/g, " ").trim();
   const all = q => [...document.querySelectorAll(q)].filter(vis);
   const chap = document.querySelector("#chapter-btn");
-  const mons = all(".pc-cell, .slot.filled").filter(e => !e.closest("#evt-lend") && !e.classList.contains("lent")).map(e => ({
-    id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), t: (e.title || "") + " " + txt(e.querySelector(".lvl, .lv")),
+  const mons = all(".pc-cell:not(.ghost), .slot.filled").filter(e => !e.closest("#evt-lend") && !e.classList.contains("lent")).map(e => ({
+    uid: e.dataset.uid || "", id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), t: (e.title || "") + " " + txt(e.querySelector(".lvl, .lv")),
     lock: e.classList.contains("ug-out") ? "out" : e.matches(".away, .evt-lock") ? "region" : ""
   }));
-  const teamEls = all(".slot.filled[data-team-uid]").length ? all(".slot.filled[data-team-uid]") : all(".tr-row[data-team-uid]");
-  const team = teamEls.map(e => ({ id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), t: txt(e.querySelector(".lv, .tr-lv")) }));
+  // 当前队伍：优先读正式队伍栏；滚动后出现的迷你栏是同一支队伍，不能重复算
+  const teamEls = ["#team-slots .slot.filled", "#team-mini .slot.filled", ".tr-row[data-team-uid]", ".slot.filled[data-team-uid]"].map(q => [...document.querySelectorAll(q)].filter(vis)).find(x => x.length) || [];
+  const team = [...new Map(teamEls.map(e => [e.dataset.teamUid || e.dataset.uid || e, e])).values()].slice(0, 6)
+    .map(e => ({ id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), t: txt(e.querySelector(".lv, .tr-lv")) }));
   const wild = [...document.querySelectorAll(".zone-cell[data-id]")].filter(e => vis(e) && !e.classList.contains("off"))
     .map(e => ({ id: e.dataset.id, src: srcOf(e), t: e.title || "", pct: parseFloat(txt(e.querySelector(".zone-pct")).replace(/[^\d.]/g, "")) || 0 }));
   const side = b => b && { id: idOf(b), src: srcOf(b), unknown: b.classList.contains("unknown"), any: b.classList.contains("any"), have: b.classList.contains("have"), missing: b.classList.contains("missing"), shiny: !!b.querySelector(".shiny-ico") };
@@ -149,6 +160,14 @@ async function runInGame(func) {
         state.team = g.team.map(m => ({ id: m.id && baseId(m.id), lv: lvOf(m.t) })).filter(m => m.id);
         save();
       }
+      // 已经记过的，顺手更新等级、进化和锁定状态
+      let changed = false;
+      for (const m of g.mons) {
+        const old = state.mons[m.uid], id = m.id && baseId(m.id); if (!old || !id) continue;
+        const lv = lvOf(m.t) || old.lv, lock = old.force && m.lock === "out" ? "" : m.lock;
+        if (old.id !== id || old.lv !== lv || old.lock !== lock) { Object.assign(old, { id, lv, lock }); changed = true; }
+      }
+      if (changed) { rebuildBox(); save(); renderBox(); }
       syncBerries(g.buffs);
       if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
     }
@@ -178,7 +197,7 @@ function renderGuide() {
   const steps = [
     { ok: gameOpen, name: "打开游戏", did: "游戏已经打开", how: "在 Edge 里打开游戏并进入你的存档。小参谋可以一直开在旁边。", btn: "打开游戏", run: () => chrome.tabs.create({ url: "https://pokecatch-online.app/" }) },
     { ok: !!state.title && state.follow, name: "告诉小参谋你打到哪了", did: `正在打：${state.title}`, how: "让游戏停在冒险画面（能看到队伍在走路的那一页），然后点下面。右上角的“更新章节”是同一个按钮，以后打到新章节点它就行。", btn: "读取当前章节", run: async () => { await $("#readChapter").onclick(); renderGuide(); } },
-    { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 只`, how: "在游戏里点“队伍/电脑”，再点下面。读完核对一下名单，点“确认”。列表很长就往下滚一屏再读一次。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
+    { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 种`, how: "在游戏里点“队伍/电脑”，再点下面。读完核对一下名单，点“确认”。列表很长就往下滚一屏再读一次。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
     { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "停在“队伍/电脑”页或冒险画面都行。会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
     { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
     { ok: state.done.berry, name: "盯着果子的时间", did: "读过果子了", how: "回到冒险画面，再点下面。快到期会弹通知，吃还是要你自己吃。", btn: "读取果子时间", run: () => goStep("berry", "#readBerry") }
@@ -195,61 +214,61 @@ function renderGuide() {
 // ---------- 盒子 ----------
 function renderBox() {
   const ids = Object.keys(state.box).map(Number).sort((a, b) => a - b);
-  $("#boxCount").textContent = `${ids.length} 只`;
+  const count = Object.values(state.mons).filter(m => !m.lock).length;
+  $("#boxCount").textContent = `${ids.length} 种` + (count ? `，${count} 只` : "");
   const best = ids.map(id => byId.get(id)).sort((a, b) => longOf(b) - longOf(a)).filter((p, i, a) => a.findIndex(q => q.family === p.family) === i).slice(0, 8);
   $("#longBox").hidden = !ids.length;
   $("#longList").replaceChildren(list(best.map(p => item(p, p.name, state.box[p.id] ? `Lv.${state.box[p.id]}` : null, points(null, p), longNode(p), el("button", { textContent: "这是谁", onclick: () => showDex(p) })))));
   $("#boxList").replaceChildren(
     ids.length ? el("div", { className: "chips" }, ids.map(id => el("span", { className: "chip" },
       byId.get(id).name + (state.box[id] ? ` Lv.${state.box[id]}` : ""),
-      el("button", { textContent: "×", ariaLabel: `移除${byId.get(id).name}`, onclick: () => { delete state.box[id]; save(); renderBox(); } }))))
+      el("button", { textContent: "×", ariaLabel: `移除${byId.get(id).name}`, onclick: () => {
+        delete state.manual[id]; for (const u in state.mons) if (state.mons[u].id === id && !state.mons[u].lock) delete state.mons[u];
+        rebuildBox(); save(); renderBox();
+      } }))))
       : el("p", { className: "hint", textContent: "还是空的。" }),
-    ids.length ? el("button", { textContent: "清空盒子", onclick: () => { if (confirm("清空小参谋里记录的盒子？不影响游戏。")) { state.box = {}; state.locked = {}; save(); renderBox(); } } }) : "");
+    ids.length ? el("button", { textContent: "清空盒子", onclick: () => { if (confirm("清空小参谋里记录的盒子？不影响游戏。")) { state.mons = {}; state.manual = {}; rebuildBox(); save(); renderBox(); } } }) : "");
 }
 $("#readBox").onclick = async () => {
+  const before = new Set(Object.keys(state.mons));
   const g = await runInGame(collectGame); if (!g) return;
-  const pick = new Map(), skip = new Map();
-  if (g.mons.length) {
-    for (const m of g.mons) {
-      const id = m.id && baseId(m.id); if (!id) continue;
-      const to = m.lock ? skip : pick, lv = lvOf(m.t);
-      const old = to.get(id);
-      to.set(id, { lv: Math.max(old?.lv || 0, lv || 0) || null, lock: m.lock });
-    }
-    // 同一种如果有一只能上场，就不算被锁
-    pick.forEach((_, id) => skip.delete(id));
-  } else (await readText())?.forEach((lv, id) => pick.set(id, { lv, lock: "" }));
-  if (!pick.size && !skip.size) return g.mons.length && toast("没认出宝可梦");
-  const box = $("#boxPreview");
-  const chip = ([id, v], map) => el("span", { className: "chip" }, byId.get(id).name + (v.lv ? ` Lv.${v.lv}` : ""),
-    map && el("button", { textContent: "×", ariaLabel: `去掉${byId.get(id).name}`, onclick: () => { map.delete(id); draw(); } }));
-  const count = k => [...skip.values()].filter(v => v.lock === k).length;
-  const stale = [...skip].filter(([id, v]) => v.lock === "region" && id in state.box).map(([id]) => id);
-  const draw = () => box.replaceChildren(
-    el("p", { textContent: pick.size ? `能上场的有 ${pick.size} 种：` : "这一屏没有能上场的。" }),
-    el("div", { className: "chips" }, [...pick].map(x => chip(x, pick))),
-    skip.size ? el("details", {}, el("summary", { textContent: `已跳过 ${skip.size} 种（${[count("region") && `地区锁定 ${count("region")}`, count("out") && `外派中 ${count("out")}`].filter(Boolean).join("，")}）` }),
-      el("div", { className: "chips" }, [...skip].map(x => chip(x))),
-      count("out") ? el("button", { textContent: "外派中的也加入", onclick: () => { skip.forEach((v, id) => { if (v.lock === "out") { pick.set(id, v); skip.delete(id); } }); draw(); } }) : "") : "",
-    stale.length ? el("p", { className: "hint", textContent: `盒子里原有的 ${stale.map(id => byId.get(id).name).join("、")} 现在被地区锁定，确认时会移出。` }) : "",
-    el("div", { className: "row" },
-      el("button", { className: "primary", textContent: "确认", onclick: () => {
-        stale.forEach(id => delete state.box[id]);
-        skip.forEach((v, id) => { if (!(id in state.box)) state.locked[id] = v.lock; });
-        pick.forEach((_, id) => delete state.locked[id]);
-        pick.forEach((v, id) => state.box[id] = v.lv || state.box[id] || null);
-        save(); renderBox();
-        box.replaceChildren(...(state.done.rate ? [] : [el("button", { className: "wide", textContent: "还有没读到的就继续读；读完了点这里，给队伍打分", onclick: () => goStep("team", "#rate") })])); toast(`已加入 ${pick.size} 种` + (stale.length ? `，移出 ${stale.length} 种` : ""));
-      } }),
-      el("button", { textContent: "取消", onclick: () => box.replaceChildren() })));
+  const read = new Map(); // 编号 → 这一只。同一只出现两遍也只算一次
+  if (g.mons.length) for (const m of g.mons) {
+    const id = m.id && baseId(m.id); if (!id) continue;
+    read.set(m.uid || `${id}|${m.t}`, { id, lv: lvOf(m.t), lock: m.lock });
+  } else (await readText())?.forEach((lv, id) => read.set(`t${id}`, { id, lv, lock: "", text: true }));
+  if (!read.size) return g.mons.length && toast("没认出宝可梦");
+  const box = $("#boxPreview"), isNew = u => !before.has(u);
+  const draw = () => {
+    const all = [...read], ok = all.filter(([, m]) => !m.lock), fresh = ok.filter(([u]) => isNew(u)), out = all.filter(([, m]) => m.lock === "out"), reg = all.filter(([, m]) => m.lock === "region");
+    const chip = ([u, m], x) => el("span", { className: "chip" }, byId.get(m.id).name + (m.lv ? ` Lv.${m.lv}` : ""),
+      x && el("button", { textContent: "×", ariaLabel: `不要${byId.get(m.id).name}`, onclick: () => { read.delete(u); draw(); } }));
+    box.replaceChildren(...[
+      el("p", { textContent: `这一屏能上场的有 ${ok.length} 只` + (ok.length === fresh.length ? "。" : fresh.length ? `，其中 ${fresh.length} 只是新的：` : "，之前都记过了，等级已更新。") }),
+      fresh.length ? el("div", { className: "chips" }, fresh.map(x => chip(x, true))) : null,
+      reg.length + out.length ? el("details", { className: "fold" }, el("summary", { textContent: `跳过 ${reg.length + out.length} 只（${[reg.length && `地区锁定 ${reg.length}`, out.length && `外派中 ${out.length}`].filter(Boolean).join("，")}）` }),
+        el("div", { className: "chips" }, [...reg, ...out].map(x => chip(x))),
+        out.length ? el("button", { textContent: "外派中的也加入", onclick: () => { out.forEach(([, m]) => Object.assign(m, { lock: "", force: true })); draw(); } }) : "") : null,
+      state.legacy ? el("p", { className: "hint", textContent: "这次改成按每一只记录，旧名单会清掉。请从列表最上面开始，边滚边读一遍。" }) : null,
+      el("div", { className: "row" }, el("button", { className: "primary", textContent: "确认", onclick: () => confirmRead(read, fresh.length) }), el("button", { textContent: "取消", onclick: () => box.replaceChildren() }))
+    ].filter(Boolean));
+  };
   draw();
 };
+function confirmRead(read, fresh) {
+  if (state.legacy) { state.manual = {}; state.legacy = false; }
+  read.forEach((m, u) => { if (m.text) state.manual[m.id] = m.lv || state.manual[m.id] || null; else state.mons[u] = { id: m.id, lv: m.lv, lock: m.lock, ...(m.force && { force: true }) }; });
+  rebuildBox(); save(); renderBox();
+  const total = Object.values(state.mons).filter(m => !m.lock).length;
+  $("#boxPreview").replaceChildren(...(state.done.rate ? [] : [el("button", { className: "wide", textContent: "还有没读到的就继续读；读完了点这里，给队伍打分", onclick: () => goStep("team", "#rate") })]));
+  toast(`新增 ${fresh} 只` + (total ? `，盒子里现在能上场的共 ${total} 只` : ""));
+}
 $("#addBox").onsubmit = e => {
   e.preventDefault();
   const f = e.target, p = lookup(f.n.value);
   if (!p) return toast("没找到这个名字，请从下拉列表里选");
-  state.box[p.id] = +f.l.value || state.box[p.id] || null;
-  save(); renderBox(); f.reset(); f.n.focus();
+  state.manual[p.id] = +f.l.value || state.manual[p.id] || null;
+  rebuildBox(); save(); renderBox(); f.reset(); f.n.focus();
 };
 
 // ---------- 配队 ----------
@@ -568,6 +587,9 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => switchTab
 $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en })));
 (async () => {
   Object.assign(state, await chrome.storage.local.get(Object.keys(state)));
+  if (state.legacy === null) { state.legacy = Object.keys(state.box).length > 0; state.manual = { ...state.box }; } // 1.6 以前按种类记的旧名单
+  state.team = state.team.slice(0, 6);
+  rebuildBox();
   thumbs = (await chrome.storage.local.get("thumbs")).thumbs || {};
   $("#ver").textContent = `小参谋 ${chrome.runtime.getManifest().version}，按游戏 v0.6.332 适配`;
   state.berries ??= [{ id: "exp", key: "pinap-berry", name: "经验果子（凰梨果）", end: 0 }, { id: "coin", key: "lansat-berry", name: "金币果子（兰萨果）", end: 0 }];
