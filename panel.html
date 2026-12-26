@@ -42,6 +42,7 @@
       <dt>通关率</dt><dd>模拟和这一章的守关对手打 400 场，能赢多少。</dd>
       <dt>本章分</dt><dd>这只打当前对手有多强，满分 100。</dd>
       <dt>长期分</dt><dd>放到整个地图来看值不值得养。80 以上值得长期养，50 以下当过渡用。</dd>
+      <dt>推荐度</dt><dd>交换值不值：得到的那只对你有多大用，减去给出那只有多心疼。50 是不赚不亏，越高越值。</dd>
       <dt>剪影</dt><dd>你还没在图鉴登记的宝可梦，游戏里只显示黑影，这里会告诉你是谁。</dd>
       <dt>绿框</dt><dd>你手上有对方想要的，现在就能换。</dd>
     </dl>
@@ -79,7 +80,7 @@
     <button id="rate" class="primary">给队伍打分</button>
     <button id="go">从盒子推荐</button>
   </div>
-  <fieldset id="goBy"><legend>推荐时看重</legend>
+  <fieldset id="goBy" class="seg"><legend>推荐时看重</legend>
     <label><input type="radio" name="by" value="now"><span>过这一章</span></label>
     <label><input type="radio" name="by" value="mix"><span>两者兼顾</span></label>
     <label><input type="radio" name="by" value="long"><span>长期培养</span></label>
@@ -92,8 +93,14 @@
 </section>
 
 <section id="trade" hidden>
-  <p class="lead">挑出值得换的。先在游戏里点“娱乐 → 交换”，再点下面的按钮。</p>
+  <p class="lead">挑出值得换的。先在游戏里点“娱乐 → 交换”，再点下面的按钮。点开了某一只的话，会自动比较给哪只最划算。</p>
   <button id="readTrade" class="primary wide">读取交换页</button>
+  <fieldset id="tView" class="seg"><legend>看</legend>
+    <label><input type="radio" name="tv" value="all" checked><span>全部挂单</span></label>
+    <label><input type="radio" name="tv" value="pick"><span>点开的这只</span></label>
+  </fieldset>
+  <div id="pickView" hidden><div id="pickOut" aria-live="polite"></div></div>
+  <div id="allView">
   <div id="tradeBar" class="tools" hidden>
     <select id="tSort" aria-label="排序方式">
       <option value="rec">按推荐程度</option>
@@ -104,6 +111,7 @@
     <label><input type="checkbox" id="tSil"> 只看剪影</label>
   </div>
   <div id="tradeOut" aria-live="polite"></div>
+  </div>
   <details class="fold"><summary>手动比较两只</summary>
     <div class="two">
       <label>我给出<input id="give" list="names" placeholder="名字" autocomplete="off"></label>

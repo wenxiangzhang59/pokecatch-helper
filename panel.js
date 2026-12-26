@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false };
+const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -136,16 +136,19 @@ function collectGame() {
     rows.forEach((r, i) => r.sort((a, b) => a[1].left - b[1].left).forEach(([e], j) => pos.set(e, { row: i + 1, col: j + 1, solo: r.length === 1 && rows.every(x => x.length === 1) })));
     return pos;
   };
-  const tileAt = place(".ot-tile"), cellAt = place(".ot-cell");
-  const offers = all(".ot-tile:not(.own):not(.done)").map((e, i) => ({
-    at: i + 1, pos: tileAt.get(e), get: side(e.querySelector(".ot-box.get")), give: side(e.querySelector(".ot-box.give")), can: !e.classList.contains("off") && !e.querySelector(".ot-box.give.missing"), wait: e.classList.contains("wait"), who: txt(e.querySelector(".ot-who"))
-  })).filter(o => o.get);
+  const cellAt = place(".ot-cell");
+  const offersIn = (scope, not = "") => { const at = place(scope + ".ot-tile" + not); return all(scope + ".ot-tile" + not).filter(e => !e.matches(".own, .done")).map((e, i) => ({
+    at: i + 1, pos: at.get(e), get: side(e.querySelector(".ot-box.get")), give: side(e.querySelector(".ot-box.give")), can: !e.classList.contains("off") && !e.querySelector(".ot-box.give.missing"), wait: e.classList.contains("wait"), who: txt(e.querySelector(".ot-who"))
+  })).filter(o => o.get); };
+  const offers = offersIn("", ":not(.ot-dr-list *)");
+  // 点开某一只后弹出的抽屉：拿不同的宝可梦换这一只
+  const dr = all(".ot-dr-list")[0], drawer = dr ? { get: side(dr.parentElement.querySelector(".mvd-head .ot-box.get")), offers: offersIn(".ot-dr-list ") } : null;
   const species = all(".ot-cell").map((e, i) => ({ at: i + 1, pos: cellAt.get(e), get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
   // 果子：右上角正在生效的倒计时，以及背包里的数量
   const arena = document.querySelector("#arena");
   const buffs = { seen: !!arena && vis(arena), on: [...document.querySelectorAll("#buff-stack .buff-pill")].map(e => ({ key: e.dataset.k, name: e.getAttribute("aria-label") || "", t: txt(e.querySelector("b")) })),
     bag: [...document.querySelectorAll("#bag-panel .bag-cell[data-k$='-berry']")].map(e => ({ key: e.dataset.k, qty: +txt(e.querySelector(".bag-qty")).replace(/\D/g, "") || 0 })) };
-  return { buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species };
+  return { buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species, drawer };
 }
 async function runInGame(func) {
   const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || ""));
@@ -155,7 +158,7 @@ async function runInGame(func) {
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func });
     const g = r.result;
     if (g?.mons) {
-      keepThumbs([...g.mons, ...g.team, ...g.wild, ...g.offers.flatMap(o => [o.get, o.give]), ...g.species.map(o => o.get)]);
+      keepThumbs([...g.mons, ...g.team, ...g.wild, ...g.offers.flatMap(o => [o.get, o.give]), ...g.species.map(o => o.get), ...(g.drawer?.offers || []).map(o => o.give)]);
       if (g.team.length) { // 顺手记下当前队伍，评分要用
         state.team = g.team.map(m => ({ id: m.id && baseId(m.id), lv: lvOf(m.t) })).filter(m => m.id);
         save();
@@ -199,7 +202,7 @@ function renderGuide() {
     { ok: !!state.title && state.follow, name: "告诉小参谋你打到哪了", did: `正在打：${state.title}`, how: "让游戏停在冒险画面（能看到队伍在走路的那一页），然后点下面。右上角的“更新章节”是同一个按钮，以后打到新章节点它就行。", btn: "读取当前章节", run: async () => { await $("#readChapter").onclick(); renderGuide(); } },
     { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 种`, how: "在游戏里点“队伍/电脑”，再点下面。读完核对一下名单，点“确认”。列表很长就往下滚一屏再读一次。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
     { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "停在“队伍/电脑”页或冒险画面都行。会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
-    { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
+    { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。想换哪只，就在游戏里点开它再读一次，会告诉你给哪只最划算。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
     { ok: state.done.berry, name: "盯着果子的时间", did: "读过果子了", how: "回到冒险画面，再点下面。快到期会弹通知，吃还是要你自己吃。", btn: "读取果子时间", run: () => goStep("berry", "#readBerry") }
   ];
   const cur = steps.findIndex(x => !x.ok), n = steps.filter(x => x.ok).length;
@@ -215,7 +218,7 @@ $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
   state.berries.forEach(b => { b.end = 0; delete b.qty; schedule(b); });
   Object.assign(state, { mons: {}, manual: {}, legacy: false, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0 });
-  rebuildBox(); tradeRows = []; thumbs = {};
+  rebuildBox(); tradeRows = []; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
   for (const id of ["#boxPreview", "#chapterOut", "#tradeOut"]) $(id).replaceChildren();
@@ -305,7 +308,7 @@ function currentFoes() {
   }).filter(Boolean);
 }
 function renderFoes() {
-  renderCtx(); renderVerdict(); renderDex(); if (tradeRows.length) drawTrade();
+  renderCtx(); renderVerdict(); renderDex(); if (tradeRows.length) drawTrade(); drawPick();
   $("#teamOut").replaceChildren(el("p", { className: "hint", textContent: "“给队伍打分”：游戏停在冒险画面或“队伍/电脑”页，评价你现在的六只并建议换谁。“从盒子推荐”：从你读取过的宝可梦里挑最合适的六只。" }));
   $("#foes").replaceChildren(el("div", { className: "chips" }, currentFoes().map(f =>
     el("span", { className: "chip" }, `${f.p.name} ${f.lv} `, badges(f.p.types)))));
@@ -465,23 +468,39 @@ $("#rate").onclick = async () => {
 function renderVerdict() {
   const a = lookup($("#give").value), b = lookup($("#get").value), out = $("#verdict");
   if (!a || !b) return out.replaceChildren();
-  const r = compareTrade(a, b, known());
-  if (r.text) return out.replaceChildren(el("h2", { className: "bad", textContent: r.verdict }), el("p", { textContent: r.text }));
-  const side = (label, p, v) => el("div", { className: "item plain" }, pic(p), el("span", { className: "main" }, `${label} `, el("b", { textContent: p.name }), " ", badges(p.types), el("small", { textContent: v.why.join("；") + "。" })));
-  out.replaceChildren(el("h2", { className: r.tone, textContent: r.verdict }), list([side("得到", b, r.get), side("给出", a, r.give)]));
+  if (a.legend || b.legend) return out.replaceChildren(el("h2", { className: "bad", textContent: "换不了" }), el("p", { textContent: "传说和幻之宝可梦不能交换。" }));
+  const n = dealOf(b, a), side = (label, p, why) => el("div", { className: "item plain" }, pic(p), el("span", { className: "main" }, `${label} `, el("b", { textContent: p.name }), " ", badges(p.types), el("small", { textContent: why.join("；") + "。" })));
+  out.replaceChildren(el("h2", { className: recOf(n)[2], textContent: `${recOf(n)[1]}（${n} 分）` }), list([side("得到", b, tradeValue(b, known()).why), side("给出", a, giveCost(a).why)]));
 }
 $("#give").oninput = $("#get").oninput = renderVerdict;
-// 推荐度 0–100：值不值（潜力、难抓、你缺不缺，减去你给出的那只）为主，打当前对手的强弱为辅
+// 推荐度 0–100：得到的那只对你值多少，减去给出那只的代价，50 是不赚不亏
 const REC = [[80, "强烈推荐", "good"], [65, "推荐", "good"], [45, "可以考虑", "mid"], [0, "不推荐", "bad"]];
 const recOf = n => REC.find(r => n >= r[0]);
-let tradeRows = [];
-function rateTrade(r) {
-  const box = known(), c = r.q ? compareTrade(r.q, r.p, box, r.unknown) : null, v = c?.get || tradeValue(r.p, box, false, r.unknown);
-  const vs = versus(r.p), adj = (vs ? Math.max(-8, Math.min(10, (vs.n - 55) / 4)) : 0) + (longOf(r.p) - 50) / 10;
-  return { ...r, c, v, vs, rec: Math.round(Math.max(0, Math.min(100, 50 + 0.8 * (c?.d ?? v.s - 50) + adj))) };
+let tradeRows = [], pickRows = null, pickOf = null;
+const hardOf = p => { let r = p; while (r.from) r = byId.get(r.from); return r.rate <= 45 ? 15 : r.rate <= 90 ? 8 : 0; };
+// 给出 q 的代价，越低越不心疼
+function giveCost(q) {
+  const mine = Object.values(state.mons).filter(m => m.id === q.id), n = mine.length || (q.id in state.box ? 1 : 0);
+  const inTeam = state.team.filter(m => m.id === q.id).length, long = longOf(q), hard = hardOf(q), why = [];
+  const spare = n > 1 && n > inTeam; // 有多余的，给出去一只不影响
+  const lv = spare ? Math.min(...mine.map(m => m.lv || 1)) : Math.max(0, ...mine.map(m => m.lv || 0));
+  let cost = 0.5 * long + hard + 0.1 * lv;
+  if (spare) { cost = cost * 0.45; why.push(`你有 ${n} 只，给一只不影响${n > 1 ? "，给等级最低的" : ""}`); }
+  else if (inTeam) { cost += 25; why.push("正在队伍里，给了要另找人补"); }
+  else if (n === 1) { cost += 8; why.push("你只有这一只"); }
+  why.push(`长期 ${long}，${longWord(long)}`, hard === 15 ? "野外很难再抓" : hard ? "再抓要花点时间" : "野外容易再抓");
+  return { cost, why, spare, inTeam: !!inTeam };
 }
+function getWorth(p, unknown) {
+  const h = have(p).k, fam = [...known()].some(id => byId.get(id).family === p.family), vs = versus(p);
+  return 0.5 * longOf(p) + hardOf(p) + (h === "no" && !fam ? 15 : h === "no" ? 7 : 0) + (unknown ? 6 : 0) + (vs ? Math.max(-6, Math.min(8, (vs.n - 55) / 5)) : 0);
+}
+// 没有写明要给什么时，按给出一只普通的（代价 32）估
+const dealOf = (p, q, unknown) => Math.round(Math.max(0, Math.min(100, 50 + getWorth(p, unknown) - (q ? giveCost(q).cost : 32))));
+function rateTrade(r) { return { ...r, v: tradeValue(r.p, known(), false, r.unknown), vs: versus(r.p), rec: dealOf(r.p, r.q, r.unknown) }; }
 $("#readTrade").onclick = async () => {
   const g = await runInGame(collectGame); if (!g) return;
+  if (g.drawer) return showPick(g.drawer);
   const mon = x => x?.id ? byId.get(baseId(x.id)) : null;
   const make = (o, i) => { const p = mon(o.get); return p && !p.legend && { p, q: mon(o.give), o, can: o.can, wait: o.wait, note: o.note, unknown: !!o.get.unknown, at: o.at ?? i }; };
   let rows = g.offers.map(make).filter(Boolean);
@@ -490,8 +509,49 @@ $("#readTrade").onclick = async () => {
   if (!rows.length) return;
   const seen = new Set();
   tradeRows = rows.sort((a, b) => b.can - a.can).filter(r => { const k = `${r.p.id}|${r.q?.id}|${r.o.get.shiny}`; return !seen.has(k) && seen.add(k); });
-  finish("trade"); drawTrade();
+  finish("trade"); setTradeView("all"); drawTrade();
 };
+const where = r => r.o.pos && el("p", {}, "在游戏里找：", el("b", { textContent: r.o.pos.solo ? `从上往下第 ${r.o.pos.row} 个` : `第 ${r.o.pos.row} 排，左起第 ${r.o.pos.col} 个` }), r.o.who ? `，挂单人 ${r.o.who}` : "");
+// ---------- 点开的这只：给哪只最划算 ----------
+function setTradeView(v) {
+  state.tView = v; save();
+  $("#allView").hidden = v !== "all"; $("#pickView").hidden = v !== "pick";
+  $(`#tView [value=${v}]`).checked = true;
+}
+document.querySelectorAll("#tView input").forEach(x => x.onchange = () => { setTradeView(x.value); if (x.value === "pick") drawPick(); });
+function showPick(d) {
+  const first = d.get?.id ? d.get : d.offers[0]?.get, p = first?.id && byId.get(baseId(first.id));
+  setTradeView("pick");
+  if (!p || !d.offers.length) { pickRows = null; drawPick(); return toast(p ? "挂单还没加载出来，等一下再读" : "没认出你点开的是哪只"); }
+  pickOf = { p, src: first.src, unknown: !!first.unknown, shiny: !!first.shiny };
+  const m = new Map();
+  for (const o of d.offers) { // 要同一只的挂单合并，留第一个能换的
+    const q = o.give?.id ? byId.get(baseId(o.give.id)) : null, k = q ? q.id : "any", old = m.get(k);
+    if (!old) m.set(k, { q, o, can: o.can, wait: o.wait, n: 1 }); else { old.n++; if (o.can && !old.can) Object.assign(old, { o, can: true, wait: o.wait }); }
+  }
+  pickRows = [...m.values()]; finish("trade"); drawPick();
+}
+function drawPick() {
+  const out = $("#pickOut");
+  if (!pickRows) return out.replaceChildren(el("p", { className: "hint", textContent: "在游戏的交换页点开想要的那只，等右边的挂单列表出来，再点上面的“读取交换页”。会告诉你给哪只最划算。" }));
+  const { p, unknown } = pickOf, rows = pickRows.map(r => ({ ...r, c: r.q && giveCost(r.q), rec: r.q ? dealOf(p, r.q, unknown) : null })).sort((a, b) => (b.rec ?? -1) - (a.rec ?? -1));
+  const can = rows.filter(r => r.can), no = rows.filter(r => !r.can), best = can.find(r => r.q);
+  const draw = r => el("details", { className: "item" + (r.can ? "" : " off") },
+    el("summary", {}, r.q ? pic(r.q, { src: r.o.give.src, sil: r.o.give.unknown }) : el("span", { className: "pic", textContent: "?" }),
+      el("span", { className: "main" }, el("b", { textContent: r.q ? `给 ${r.q.name}` : "给一只他缺的异色" }), " ", r.q && badges(r.q.types), r === best && el("span", { className: "tag have-yes", textContent: "最划算" }), r.wait && el("span", { className: "tag have-lock", textContent: "要等冷却" }),
+        el("small", { textContent: (r.q ? r.c.why[0] : "由你自己挑一只") + (r.n > 1 ? `，有 ${r.n} 个人要` : "") })),
+      r.rec !== null && el("span", { className: `num ${recOf(r.rec)[2]}` }, String(r.rec), el("small", { textContent: recOf(r.rec)[1] }))),
+    el("div", { className: "more" }, where(r), r.q && el("p", { textContent: r.c.why.join("；") + "。" }), r.q && el("button", { textContent: "这是谁", onclick: () => showDex(r.q) })));
+  const say = !best ? "这里没有你现在能换的。" : best.rec >= 65 ? `给 ${best.q.name} 最划算，可以换。` : best.rec >= 45 ? `最好的是给 ${best.q.name}，不赚不亏，看你想不想要。` : `都不太划算，最不亏的是给 ${best.q.name}，建议再等等。`;
+  out.replaceChildren(...[
+    el("div", { className: "score" }, pic(p, { src: pickOf.src, sil: unknown, big: true }), el("div", {}, el("small", { textContent: "你想要的" }), el("div", {}, el("b", { textContent: p.name }), " ", badges(p.types), haveTag(p), pickOf.shiny && el("span", { className: "tag", textContent: "异色" })), el("p", { textContent: say }))),
+    owned().size ? null : needBox("还不知道你有哪些宝可梦，结果会不准。"),
+    el("details", { className: "fold" }, el("summary", { textContent: `${p.name} 值不值得要` }), versus(p)?.node, longNode(p), el("p", { textContent: tradeValue(p, known(), false, unknown).why.join("；") + "。" })),
+    can.length ? el("h2", { className: "good", textContent: `能给的 ${can.length} 种` }) : null,
+    can.length ? Object.assign(list(can.map(draw)), { className: "list canlist" }) : null,
+    no.length ? el("details", { className: "fold", open: !can.length }, el("summary", { textContent: `你给不了的 ${no.length} 种` }), list(no.map(draw))) : null
+  ].filter(Boolean));
+}
 function drawTrade() {
   const all = tradeRows.map(rateTrade), out = $("#tradeOut");
   const by = { rec: (a, b) => b.rec - a.rec || b.can - a.can, vs: (a, b) => (b.vs?.n || 0) - (a.vs?.n || 0) || b.rec - a.rec, long: (a, b) => longOf(b.p) - longOf(a.p) || b.rec - a.rec, page: (a, b) => a.at - b.at }[state.tSort];
@@ -517,9 +577,9 @@ function drawTrade() {
         el("span", { className: "main" }, el("b", { textContent: r.p.name }), " ", badges(r.p.types), r.o.get.shiny && el("span", { className: "tag", textContent: "异色" }), r.unknown && el("span", { className: "tag sil", textContent: "剪影" }), have(r.p).k !== "no" && haveTag(r.p),
           el("small", { textContent: r.q ? `给 ${r.q.name}` + (r.wait ? "，还要等冷却" : r.can ? "" : "（你没有）") : r.note || "" })), num(r)),
       el("div", { className: "more" },
-        r.o.pos && el("p", {}, "在游戏里找：", el("b", { textContent: r.o.pos.solo ? `从上往下第 ${r.o.pos.row} 个` : `第 ${r.o.pos.row} 排，左起第 ${r.o.pos.col} 个` }), r.o.who ? `，挂单人 ${r.o.who}` : ""),
+        where(r),
         r.q && el("div", { className: "swaprow" }, pic(r.p, { src: r.o.get.src, sil: r.unknown }), "⇄", pic(r.q, { src: r.o.give.src, sil: r.o.give.unknown }), el("span", { textContent: `要给 ${r.q.name}` })),
-        r.vs && r.vs.node, longNode(r.p), el("p", { textContent: r.v.why.join("；") + "。" }),
+        r.vs && r.vs.node, longNode(r.p), el("p", { textContent: r.v.why.join("；") + "。" }), r.q && el("p", { textContent: `给出${r.q.name}：${giveCost(r.q).why.join("；")}。` }),
         el("button", { textContent: "这是谁", onclick: () => showDex(r.p) }))))
   ].filter(Boolean));
 }
@@ -621,7 +681,7 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   $("#region").value = state.region; $("#ahead").value = state.ahead;
   $("#notify").checked = state.notify; $("#aheadWrap").hidden = !state.notify;
   if (state.tSort === "top") state.tSort = "long";
-  $("#tSort").value = state.tSort; $(`#goBy [value=${state.goBy}]`).checked = true; $("#tSil").checked = state.tSil;
+  $("#tSort").value = state.tSort; $(`#goBy [value=${state.goBy}]`).checked = true; setTradeView(state.tView); $("#tSil").checked = state.tSil;
   fillLeaders(); renderBox(); renderFoes();
   switchTab(state.tab && Object.keys(state.box).length ? state.tab : "guide"); // 没用过的人先看指引
 })();

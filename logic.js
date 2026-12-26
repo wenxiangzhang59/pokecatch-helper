@@ -336,16 +336,6 @@ function tradeValue(p, box, giving = false, unseen = false) {
   if (p.next.some(q => q.trade)) { s += 10; why.push(`通过交换会进化成${p.next.filter(q => q.trade).map(q => q.name).join("、")}（可能需要道具）`); }
   return { s: Math.round(s), why, top, owned };
 }
-function compareTrade(give, get, box, unseen = false) {
-  if (give.legend || get.legend) return { verdict: "换不了", tone: "bad", text: "传说和幻之宝可梦不能交换。" };
-  const g = tradeValue(get, box, false, unseen);
-  // 送出去的那只不计“已拥有”加减分
-  const others = new Set([...box].filter(id => id !== give.id));
-  const v = tradeValue(give, others, true);
-  const d = g.s - v.s;
-  const [verdict, tone] = d >= 12 ? ["值得换", "good"] : d >= -8 ? ["差不多", "mid"] : ["不划算", "bad"];
-  return { verdict, tone, get: g, give: v, d };
-}
 
 // 从文字里找宝可梦名字（最长优先，避免“超梦”被认成别的）
 const NAME_INDEX = new Map();
@@ -379,4 +369,4 @@ function parseBlocks(blocks) {
   }
   return found;
 }
-if (typeof module !== "undefined") module.exports = { DEX, byId, TYPES, pickTeam, wishlist, compareTrade, tradeValue, parseBlocks, defenses, eff, simulate };
+if (typeof module !== "undefined") module.exports = { DEX, byId, TYPES, pickTeam, wishlist, tradeValue, parseBlocks, defenses, eff, simulate };

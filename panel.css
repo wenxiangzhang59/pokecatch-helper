@@ -89,11 +89,11 @@ nav{padding:0 4px}
 .again{padding:2px 9px;font-size:12.5px;align-self:center}
 dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;color:var(--mute)}
 .need{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:13px;margin:10px 0;padding:9px 11px;border:1px dashed var(--mid);border-radius:9px}
-#goBy{border:0;margin:10px 0 0;padding:0;display:flex;align-items:center;gap:0;font-size:13px}
-#goBy legend{float:left;padding:0;margin-right:10px;color:var(--mute)}
-#goBy label{flex:1;cursor:pointer;position:relative}#goBy input{position:absolute;width:1px;height:1px;padding:0;opacity:0;pointer-events:none}
-#goBy span{display:block;text-align:center;padding:4px 2px;border:1px solid var(--line);background:var(--card);white-space:nowrap}
-#goBy label+label span{border-left:0}#goBy label:first-of-type span{border-radius:7px 0 0 7px}#goBy label:last-of-type span{border-radius:0 7px 7px 0}
-#goBy input:checked+span{background:var(--main);color:var(--on);border-color:var(--main)}#goBy input:focus-visible+span{outline:2px solid var(--main);outline-offset:1px}
-@media (max-width:330px){#goBy legend{display:none}}
+.seg{border:0;min-width:0;margin:10px 0 0;padding:0;display:flex;align-items:center;gap:0;font-size:13px}
+.seg legend{float:left;padding:0;margin-right:10px;color:var(--mute)}
+.seg label{flex:1;cursor:pointer;position:relative}.seg input{position:absolute;width:1px;height:1px;padding:0;opacity:0;pointer-events:none}
+.seg span{display:block;text-align:center;padding:4px 2px;border:1px solid var(--line);background:var(--card);white-space:nowrap}
+.seg label+label span{border-left:0}.seg label:first-of-type span{border-radius:7px 0 0 7px}.seg label:last-of-type span{border-radius:0 7px 7px 0}
+.seg input:checked+span{background:var(--main);color:var(--on);border-color:var(--main)}.seg input:focus-visible+span{outline:2px solid var(--main);outline-offset:1px}
+@media (max-width:330px){.seg legend{display:none}}
 .reset{display:flex;gap:12px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px;margin-top:6px}.reset .hint{margin:0}
