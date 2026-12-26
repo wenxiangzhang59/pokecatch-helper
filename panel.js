@@ -224,7 +224,7 @@ async function runInGame(func, btn) {
       if (changed) { rebuildBox(); save(); renderBox(); }
       syncBerries(g.buffs);
       if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
-      if (g.team.length) backFromAfk();
+      if (g.team.length) { backFromAfk(); freshAfk(); }
       if (g.shop) {
         for (const [k, x] of Object.entries(g.shop.list)) if (x.n !== null) state.items[k] = x.n;
         if (g.shop.selling) for (const k of [...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)]) { if (!g.shop.list[k] && (k === RARE || CANDY[k] || EVO_ITEMS[k][1])) state.items[k] = 0; } // “出售”里没有就是一个都没有
@@ -1019,8 +1019,12 @@ $("#goAfk").onclick = async () => {
   if (!g.team.length) return warn("#goAfk", el("b", { textContent: "没读到队伍" }), el("p", { textContent: PAGE.adventure.go + "，再点一次。" }));
   if (state.region === "自定义" || !state.title) return warn("#goAfk", el("b", { textContent: "还不知道你在打哪一章" }), el("p", { textContent: "先点右上角“读取当前页”，读到章节后再来算。" }));
   if (!state.follow) applyChapter(g); // 挂机练的一定是游戏里正在打的那一章
+  if (state.team.some(m => !m.lv && !state.box[m.id])) return warn("#goAfk", el("b", { textContent: "有几只没读到等级" }), el("p", { textContent: PAGE.adventure.go + "，再点一次。" }));
+  planAfk();
+};
+// 按现在记着的队伍算一遍
+function planAfk() {
   const foes = currentFoes(), cap = capFor(foes), now = Date.now(), seen = myMons(cap).current;
-  if (seen.some(m => m.unk)) return warn("#goAfk", el("b", { textContent: "有几只没读到等级" }), el("p", { textContent: PAGE.adventure.go + "，再点一次。" }));
   const team = seen.map(m => ({ src: m.src, lv: m.lv, xp: m.xp })), rateOf = t => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes);
   const log = awayPlan(team, ...roadBand(cap), cap, state.region, { rate: state.xpRate, boost: expBerry(now) }), last = log[log.length - 1], full = last.team.every(m => m.lv >= cap);
   const want = state.afkGoal === "full" ? 101 : +state.afkGoal, start = rateOf(team);
@@ -1030,7 +1034,13 @@ $("#goAfk").onclick = async () => {
   state.afk = { from: now, end: ms ? now + ms : 0, need: best.ms, title: state.title, key: chapKey(), boss: foeName(), start, rate: rateOf(then.team), top: rateOf(last.team), kind: !best.ms ? (start >= want || state.afkGoal === "full" && start >= 70 ? "ready" : "stuck") : !hit && state.afkGoal !== "full" ? "stuck" : best.ms > AWAY.maxMs ? "long" : hit ? "hit" : state.afkGoal === "full" && full ? "full" : "stuck",
     cap, team: slim(team), then: slim(then.team), snap: true };
   scheduleAfk(); save(); renderAfk();
-};
+}
+// 队伍换了人，或者“现在就能打/打不过”的结论所用的等级变了：旧结论作废，按新队伍重算
+function freshAfk() {
+  const a = state.afk; if (!a || !state.team.length || a.key !== chapKey()) return;
+  const ids = t => t.map(m => m.id).sort((x, y) => x - y).join(), lvs = t => t.map(m => `${m.id}:${m.lv}`).sort().join();
+  if (ids(a.team) !== ids(state.team) || (!a.end && lvs(a.team) !== lvs(state.team))) planAfk();
+}
 function renderAfk() {
   const a = state.afk, out = $("#afkOut"); $(`#afkGoal [value="${state.afkGoal}"]`).checked = true;
   if (!a) return out.replaceChildren();
@@ -1043,6 +1053,7 @@ function renderAfk() {
       a.kind === "long" ? `要练到你选的程度约需 ${spanOf(a.need)}，但游戏一次最多补算 8 小时，所以到 8 小时先叫你回来收一次。` : a.kind === "stuck" ? `光练级不够：全部练到上限 Lv.${a.cap} 也只有 ${a.top}%。先去“变强”页看看换谁、进化谁，会快得多。${a.need > AWAY.maxMs ? "真要挂的话，游戏一次最多补算 8 小时，到时叫你。" : ""}` : a.kind === "full" ? `六只那时都到上限 Lv.${a.cap}。` : "",
       ups.length ? `升级：${ups.join("，")}。` : ""]];
   out.replaceChildren(el("div", { className: "afk" + (over || a.kind === "ready" ? " now" : "") }, el("b", { textContent: say[0] }), a.end && !over ? el("div", { id: "afkLeft" }) : null, say[1].filter(Boolean).map(t => el("p", { textContent: t })),
+    el("p", { className: "hint", textContent: `按 ${clockOf(a.from)} 读到的队伍算：${a.team.map(m => byId.get(m.id).name + m.lv).join("、")}。换了人要重新算。` }),
     a.kind === "stuck" ? el("button", { textContent: "去变强页", onclick: () => switchTab("grow") }) : null,
     a.end && !over ? el("div", { className: "set" }, el("label", { className: "bell" }, el("input", { type: "checkbox", id: "afkBell", checked: !state.afkMute, disabled: !state.notify, onchange: e => { state.afkMute = !e.target.checked; scheduleAfk(); save(); toast(state.afkMute ? "到时不提醒" : "到时会提醒"); } }), state.notify ? " 到时弹通知" : " 总开关关着，到时不会弹通知"),
       el("button", { textContent: "取消", onclick: () => { state.afk = null; scheduleAfk(); save(); renderAfk(); } })) : null,
@@ -1085,7 +1096,10 @@ function switchTab(id) {
   $("#foeBox").hidden = !WITH_FOES.includes(id);
   if (id === "team" || id === "grow") placeBy();
   if (id === "grow") renderRes();
-  if (id === "berry") { renderBerries(); renderAfk(); }
+  if (id === "berry") { // 有旧结论时顺手看一眼队伍，换过人就重算
+    renderBerries(); renderAfk();
+    if (state.afk && state.tab !== "berry") checkGame().then(() => gameOpen && runInGame(collectGame)).then(() => renderAfk());
+  }
   if (id === "guide") { renderGuide(); checkGame(); }
   if (pend.reads && state.tab === "box" && id !== "box") toast(`盒子页还有 ${pendList().length} 只没确认，确认后才会用来推荐`);
   if (state.tab !== id) { state.tab = id; save(); }
