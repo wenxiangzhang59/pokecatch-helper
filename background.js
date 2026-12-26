@@ -12,7 +12,7 @@ chrome.alarms.onAlarm.addListener(async (a) => {
   const { berries = [], notify = true } = await chrome.storage.local.get(["berries", "notify"]);
   if (!notify) return;
   const b = berries.find((x) => x.id === id);
-  if (!b || !b.end) return;
+  if (!b || !b.end || b.mute) return;
   const left = Math.round((b.end - Date.now()) / 60000);
   chrome.notifications.create("berry-" + id, {
     type: "basic",

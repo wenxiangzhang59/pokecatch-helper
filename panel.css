@@ -97,3 +97,4 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 .seg input:checked+span{background:var(--main);color:var(--on);border-color:var(--main)}.seg input:focus-visible+span{outline:2px solid var(--main);outline-offset:1px}
 @media (max-width:330px){.seg legend{display:none}}
 .reset{display:flex;gap:12px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px;margin-top:6px}.reset .hint{margin:0}
+.bell{white-space:nowrap;font-size:13px;cursor:pointer;padding:6px 0}

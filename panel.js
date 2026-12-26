@@ -638,7 +638,7 @@ $("#q").oninput = renderDex;
 // ---------- 果子 ----------
 function schedule(b) {
   chrome.alarms.clear("berry:" + b.id);
-  if (state.notify && b.end > Date.now()) chrome.alarms.create("berry:" + b.id, { when: Math.max(Date.now() + 1000, b.end - state.ahead * 60000) });
+  if (state.notify && !b.mute && b.end > Date.now()) chrome.alarms.create("berry:" + b.id, { when: Math.max(Date.now() + 1000, b.end - state.ahead * 60000) });
 }
 const MAIN_BERRIES = ["pinap-berry", "lansat-berry"];
 // 用游戏里的倒计时校准提醒
@@ -667,14 +667,24 @@ function renderBerries() {
   const pad = n => String(n).padStart(2, "0"), now = Date.now();
   // 经验和金币一直显示，其他果子只在生效时显示
   const show = state.berries.filter(b => MAIN_BERRIES.includes(b.key) || b.end > now).sort((a, b) => (b.end > now) - (a.end > now));
-  $("#berries").replaceChildren(list(show.map(b => {
-    const left = Math.max(0, (b.end || 0) - now), s = Math.ceil(left / 1000);
-    return el("div", { className: "item plain" },
-      el("span", { className: "main" }, el("b", { textContent: b.name.replace(/（.*）/, "") }), el("small", { textContent: b.qty != null ? `背包剩 ${b.qty} 个` : "" })),
-      el("span", { className: "time" + (left ? "" : " idle"), textContent: left ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : "没在生效" }));
-  })));
+  const clock = b => { const s = Math.ceil(Math.max(0, (b.end || 0) - now) / 1000); return s ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : "没在生效"; };
+  // 每秒只改时间文字；内容变了才重画，免得正要点的开关被换掉
+  const sig = JSON.stringify([state.notify, show.map(b => [b.key, b.qty, !!b.mute, b.end > now])]);
+  if (sig === berrySig) return document.querySelectorAll("#berries .time").forEach((e, k) => { e.textContent = clock(show[k]); });
+  berrySig = sig;
+  $("#berries").replaceChildren(list(show.map(b => { const name = b.name.replace(/（.*）/, ""); return el("div", { className: "item plain" },
+    el("span", { className: "main" }, el("b", { textContent: name }), el("small", { textContent: b.qty != null ? `背包剩 ${b.qty} 个` : "" })),
+    el("span", { className: "time" + (b.end > now ? "" : " idle"), textContent: clock(b) }),
+    state.notify && el("label", { className: "bell" }, el("input", { type: "checkbox", checked: !b.mute, ariaLabel: `${name}到期提醒`, onchange: e => {
+      b.mute = !e.target.checked; schedule(b); save(); berrySig = ""; renderBerries(); toast(`${name}${b.mute ? "不再提醒" : "到期会提醒"}`);
+    } }), " 提醒")); })));
 }
-$("#notify").onchange = e => { state.notify = e.target.checked; $("#aheadWrap").hidden = !state.notify; state.berries.forEach(schedule); save(); toast(state.notify ? "已开启到期通知" : "已关闭到期通知"); };
+let berrySig = "";
+$("#notify").onchange = e => {
+  state.notify = e.target.checked; $("#aheadWrap").hidden = !state.notify;
+  if (state.notify && state.berries.every(b => b.mute)) state.berries.forEach(b => { b.mute = false; }); // 单个都关着时，开总开关就全部打开
+  state.berries.forEach(schedule); save(); renderBerries(); toast(state.notify ? "已开启到期通知" : "已关闭全部到期通知");
+};
 $("#ahead").onchange = e => { state.ahead = Math.min(60, Math.max(0, +e.target.value || 0)); e.target.value = state.ahead; state.berries.forEach(schedule); save(); };
 setInterval(() => { if (!$("#berry").hidden) renderBerries(); }, 1000);
 
