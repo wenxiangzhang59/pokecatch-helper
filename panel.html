@@ -20,7 +20,7 @@
     <button role="tab" data-tab="grow">变强</button>
     <button role="tab" data-tab="trade">交换</button>
     <button role="tab" data-tab="dex">速查</button>
-    <button role="tab" data-tab="berry">果子</button>
+    <button role="tab" data-tab="berry">提醒</button>
   </nav>
 </div>
 <details id="foeBox" class="fold"><summary>对手阵容</summary>
@@ -161,14 +161,35 @@
 </section>
 
 <section id="berry" hidden>
+  <div class="set"><label><input type="checkbox" id="notify"> 弹通知（总开关）</label></div>
+  <h2>挂机提醒</h2>
+  <p class="lead">游戏看不见时算挂机：回来会补算经验，但不会打馆主。离开前点一下，练得差不多了就叫你。</p>
+  <fieldset id="afkGoal" class="seg"><legend>叫我的时机</legend>
+    <label><input type="radio" name="afk" value="90"><span>有把握 90%</span></label>
+    <label><input type="radio" name="afk" value="70"><span>可以试 70%</span></label>
+    <label><input type="radio" name="afk" value="full"><span>练满</span></label>
+  </fieldset>
+  <button id="goAfk" class="primary wide">我要离开了，算算多久</button>
+  <div id="afkOut" aria-live="polite"></div>
+  <details class="fold"><summary>哪些情况算挂机</summary>
+    <ul>
+      <li>切到别的标签、最小化、关掉网页、被别的窗口整个挡住：游戏停下，回来时一次补算，最多 8 小时。</li>
+      <li>停在游戏里别的页面（队伍、商店、图鉴等）：走到馆主面前会停住等你，不打。</li>
+      <li>游戏选项里开了省电黑屏：黑屏以后和上一条一样。想让它自己打馆主，就把黑屏关掉。</li>
+      <li>特效开多开少、1 倍还是 4 倍速，都不影响挂机补算的速度，只影响你看着时的快慢。</li>
+      <li>给章节开了“循环”的话，挂机会在那些章节里转，时间会不一样。</li>
+    </ul>
+  </details>
+  <h2>果子提醒</h2>
   <p class="lead">盯着果子还剩多久。先回到游戏的冒险画面，再点下面的按钮。</p>
-  <button id="readBerry" class="primary wide">读取剩余时间</button>
-  <div class="set"><label><input type="checkbox" id="notify"> 到期通知（总开关）</label>
+  <button id="readBerry" class="wide">读取剩余时间</button>
+  <div class="set">
     <label id="aheadWrap">提前 <input id="ahead" type="number" min="0" max="60"> 分钟</label></div>
   <div id="berries"></div>
   <details class="fold"><summary>说明</summary>
     <p class="hint">吃了新的果子就再读一次。想看还剩几个，先在游戏里打开背包再读。经验果子是凰梨果，金币果子是兰萨果，各 +25%。</p>
-    <p class="hint">自动吃果子会被游戏规则算作弊，所以这里只提醒。</p>
+    <p class="hint">自动吃果子、自动打馆主会被游戏规则算作弊，所以这里只提醒。</p>
+    <p class="hint">挂机时间按游戏的经验公式估算，对手和招式用平均值，误差可能有几成。每次挂机回来读一次队伍，会按实际涨的经验校准。</p>
     <p class="hint">浏览器在运行才会弹通知。没弹的话，检查系统里 Edge 的通知权限。</p>
   </details>
 </section>

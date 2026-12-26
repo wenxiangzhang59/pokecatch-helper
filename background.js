@@ -5,8 +5,21 @@ chrome.action.onClicked.addListener((tab) => {
   chrome.sidePanel.open({ windowId: tab.windowId }).catch(fallback);
 });
 
-// 果子到期提醒：只弹通知，不碰游戏
+// 果子到期、挂机到点：只弹通知，不碰游戏
 chrome.alarms.onAlarm.addListener(async (a) => {
+  if (a.name === "afk") {
+    const { afk, afkMute, notify = true } = await chrome.storage.local.get(["afk", "afkMute", "notify"]);
+    if (!notify || afkMute || !afk) return;
+    chrome.notifications.create("afk", {
+      type: "basic",
+      iconUrl: "icon.png",
+      title: afk.rate >= 70 ? `可以回来打${afk.boss}了` : "挂机到点了，回来看看",
+      message: `估计通关率约 ${afk.rate}%。` + (afk.rate >= 70 ? "让游戏停在冒险画面并且看得见，会自己打馆主。" : "先回来收经验，再到小参谋看看怎么变强。"),
+      priority: 2,
+      requireInteraction: true
+    });
+    return;
+  }
   if (!a.name.startsWith("berry:")) return;
   const id = a.name.slice(6);
   const { berries = [], notify = true } = await chrome.storage.local.get(["berries", "notify"]);
@@ -21,4 +34,12 @@ chrome.alarms.onAlarm.addListener(async (a) => {
     message: "记得回游戏里自己吃一个，再到小参谋点“读取剩余时间”。",
     priority: 2
   });
+});
+// 点通知：切到已经打开的游戏页，没有就打开
+chrome.notifications.onClicked.addListener(async (id) => {
+  chrome.notifications.clear(id);
+  const [tab] = await chrome.tabs.query({ url: chrome.runtime.getManifest().host_permissions });
+  if (!tab) return chrome.tabs.create({ url: "https://pokecatch-online.app/" });
+  await chrome.tabs.update(tab.id, { active: true });
+  chrome.windows.update(tab.windowId, { focused: true });
 });

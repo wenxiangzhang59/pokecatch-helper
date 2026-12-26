@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, shop: null, teamAt: 0 };
+const state = { mons: {}, manual: {}, legacy: null, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, shop: null, teamAt: 0, afk: null, afkGoal: "90", afkMute: false, xpRate: 1 };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -224,6 +224,7 @@ async function runInGame(func, btn) {
       if (changed) { rebuildBox(); save(); renderBox(); }
       syncBerries(g.buffs);
       if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
+      if (g.team.length) backFromAfk();
       if (g.shop) {
         for (const [k, x] of Object.entries(g.shop.list)) if (x.n !== null) state.items[k] = x.n;
         if (g.shop.selling) for (const k of [...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)]) { if (!g.shop.list[k] && (k === RARE || CANDY[k] || EVO_ITEMS[k][1])) state.items[k] = 0; } // “出售”里没有就是一个都没有
@@ -261,7 +262,7 @@ function renderGuide() {
     { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "停在“队伍/电脑”页或冒险画面都行。会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
     { ok: state.done.grow, name: "看看怎么变强", did: "算过了", how: "在游戏里打开背包，或者停在商店页，再点下面。会告诉你换谁、喂谁、买什么最划算。", btn: "算怎么变强", run: () => goStep("grow", "#boost") },
     { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。想换哪只，就在游戏里点开它再读一次，会告诉你给哪只最划算。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
-    { ok: state.done.berry, name: "盯着果子的时间", did: "读过果子了", how: "回到冒险画面，再点下面。快到期会弹通知，吃还是要你自己吃。", btn: "读取果子时间", run: () => goStep("berry", "#readBerry") }
+    { ok: state.done.berry, name: "盯着果子的时间", did: "读过果子了", how: "回到冒险画面，再点下面。快到期会弹通知，吃还是要你自己吃。同一页还能算挂机多久后回来打馆主。", btn: "读取果子时间", run: () => goStep("berry", "#readBerry") }
   ];
   const cur = steps.findIndex(x => !x.ok), n = steps.filter(x => x.ok).length;
   $("#steps").replaceChildren(...steps.map((x, i) => el("li", { className: x.ok ? "ok" : i === cur ? "cur" : "" },
@@ -275,7 +276,7 @@ function renderGuide() {
 $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
   state.berries.forEach(b => { b.end = 0; delete b.qty; schedule(b); });
-  Object.assign(state, { mons: {}, manual: {}, legacy: false, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, shop: null });
+  Object.assign(state, { mons: {}, manual: {}, legacy: false, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, money: null, budget: null, thrift: false, saveRare: false, shop: null, afk: null, xpRate: 1 }); scheduleAfk();
   rebuildBox(); tradeRows = []; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
@@ -976,10 +977,83 @@ let berrySig = "";
 $("#notify").onchange = e => {
   state.notify = e.target.checked; $("#aheadWrap").hidden = !state.notify;
   if (state.notify && state.berries.every(b => b.mute)) state.berries.forEach(b => { b.mute = false; }); // 单个都关着时，开总开关就全部打开
-  state.berries.forEach(schedule); save(); renderBerries(); toast(state.notify ? "已开启到期通知" : "已关闭全部到期通知");
+  state.berries.forEach(schedule); scheduleAfk(); save(); renderBerries(); renderAfk(); toast(state.notify ? "已开启通知" : "已关闭全部通知");
 };
 $("#ahead").onchange = e => { state.ahead = Math.min(60, Math.max(0, +e.target.value || 0)); e.target.value = state.ahead; state.berries.forEach(schedule); save(); };
-setInterval(() => { if (!$("#berry").hidden) renderBerries(); }, 1000);
+setInterval(() => { if (!$("#berry").hidden) { renderBerries(); tickAfk(); } }, 1000);
+
+// ---------- 挂机提醒 ----------
+// 只在你点的时候读一次队伍，算好时间后交给浏览器闹钟；不碰游戏，也不在后台看游戏
+const spanOf = ms => { const m = Math.max(1, Math.round(ms / 60000)), h = Math.floor(m / 60); return (h ? `${h} 小时` : "") + (h && m % 60 ? " " : "") + (m % 60 || !h ? `${m % 60} 分钟` : ""); };
+const clockOf = t => { const d = new Date(t), n = new Date(), day = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(n).setHours(0, 0, 0, 0)) / 864e5); return (day === 1 ? "明天 " : day > 1 ? `${day} 天后 ` : "") + `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+function scheduleAfk() {
+  chrome.alarms.clear("afk"); const a = state.afk;
+  if (a && a.end > Date.now() && state.notify && !state.afkMute) chrome.alarms.create("afk", { when: a.end });
+}
+const roadBand = cap => { const i = state.leader - 1, prev = i >= 0 ? capOf(LEADERS.filter(l => l[0] === state.region)[i]) : 2; return [Math.min(prev, cap - 1), cap - 1]; };
+const expBerry = from => ms => { const b = state.berries.find(x => x.key === "pinap-berry"); return b && b.end > from + ms ? 1.25 : 1; };
+$("#goAfk").onclick = async () => {
+  const g = await readPage("#goAfk", ["team", "adventure"]); if (!g) return;
+  if (g.wrong && !g.team.length) return wrongPage("#goAfk", g, ["adventure"]);
+  if (!g.team.length) return warn("#goAfk", el("b", { textContent: "没读到队伍" }), el("p", { textContent: PAGE.adventure.go + "，再点一次。" }));
+  if (state.region === "自定义" || !state.title) return warn("#goAfk", el("b", { textContent: "还不知道你在打哪一章" }), el("p", { textContent: "先点右上角“读取当前页”，读到章节后再来算。" }));
+  if (!state.follow) applyChapter(g); // 挂机练的一定是游戏里正在打的那一章
+  const foes = currentFoes(), cap = capFor(foes), now = Date.now(), seen = myMons(cap).current;
+  if (seen.some(m => m.unk)) return warn("#goAfk", el("b", { textContent: "有几只没读到等级" }), el("p", { textContent: PAGE.adventure.go + "，再点一次。" }));
+  const team = seen.map(m => ({ src: m.src, lv: m.lv, xp: m.xp })), rateOf = t => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes);
+  const log = awayPlan(team, ...roadBand(cap), cap, state.region, { rate: state.xpRate, boost: expBerry(now) }), last = log[log.length - 1], full = last.team.every(m => m.lv >= cap);
+  const want = state.afkGoal === "full" ? 101 : +state.afkGoal, start = rateOf(team);
+  let hit = null; for (const x of log) if ((x.rate = rateOf(x.team)) >= want) { hit = x; break; }
+  const best = hit || last, ms = Math.min(best.ms, AWAY.maxMs), then = log.filter(x => x.ms <= ms).pop();
+  const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp }));
+  state.afk = { from: now, end: ms ? now + ms : 0, need: best.ms, title: state.title, key: chapKey(), boss: foeName(), start, rate: rateOf(then.team), top: rateOf(last.team), kind: !best.ms ? (start >= want || state.afkGoal === "full" && start >= 70 ? "ready" : "stuck") : !hit && state.afkGoal !== "full" ? "stuck" : best.ms > AWAY.maxMs ? "long" : hit ? "hit" : state.afkGoal === "full" && full ? "full" : "stuck",
+    cap, team: slim(team), then: slim(then.team), snap: true };
+  scheduleAfk(); save(); renderAfk();
+};
+function renderAfk() {
+  const a = state.afk, out = $("#afkOut"); $(`#afkGoal [value="${state.afkGoal}"]`).checked = true;
+  if (!a) return out.replaceChildren();
+  const lead = `${a.boss}：现在 ${a.start}%`, ups = a.team.map((m, i) => a.then[i].lv > m.lv ? `${byId.get(m.id).name} ${m.lv}→${a.then[i].lv}` : null).filter(Boolean), over = a.end && a.end <= Date.now();
+  const stay = "让游戏停在冒险画面，并且一直看得见（可以缩小放旁边，别切标签、别最小化、别被别的窗口整个挡住），走到馆主面前会自己打。";
+  const say = a.kind === "ready" ? ["现在就能打，不用挂机", [`${lead}。${stay}`]]
+    : !a.end ? ["光练级打不过", [`${lead}，六只都已经到上限 Lv.${a.cap} 了。去“变强”页看看换谁、进化谁。`]]
+    : over ? ["到时间了，回去看看", [`${a.boss}：估计已经练到 ${a.rate}%。${a.rate >= 70 ? stay : ""}`, "先在游戏里等它补算完经验，再点上面的按钮重新算，就知道练得够不够。"]]
+    : [`大约 ${spanOf(a.end - a.from)}后回来（${clockOf(a.end)}）`, [`${lead}，到时约 ${a.rate}%。`,
+      a.kind === "long" ? `要练到你选的程度约需 ${spanOf(a.need)}，但游戏一次最多补算 8 小时，所以到 8 小时先叫你回来收一次。` : a.kind === "stuck" ? `光练级不够：全部练到上限 Lv.${a.cap} 也只有 ${a.top}%。先去“变强”页看看换谁、进化谁，会快得多。${a.need > AWAY.maxMs ? "真要挂的话，游戏一次最多补算 8 小时，到时叫你。" : ""}` : a.kind === "full" ? `六只那时都到上限 Lv.${a.cap}。` : "",
+      ups.length ? `升级：${ups.join("，")}。` : ""]];
+  out.replaceChildren(el("div", { className: "afk" + (over || a.kind === "ready" ? " now" : "") }, el("b", { textContent: say[0] }), a.end && !over ? el("div", { id: "afkLeft" }) : null, say[1].filter(Boolean).map(t => el("p", { textContent: t })),
+    a.kind === "stuck" ? el("button", { textContent: "去变强页", onclick: () => switchTab("grow") }) : null,
+    a.end && !over ? el("div", { className: "set" }, el("label", { className: "bell" }, el("input", { type: "checkbox", id: "afkBell", checked: !state.afkMute, disabled: !state.notify, onchange: e => { state.afkMute = !e.target.checked; scheduleAfk(); save(); toast(state.afkMute ? "到时不提醒" : "到时会提醒"); } }), state.notify ? " 到时弹通知" : " 总开关关着，到时不会弹通知"),
+      el("button", { textContent: "取消", onclick: () => { state.afk = null; scheduleAfk(); save(); renderAfk(); } })) : null,
+    !!a.end && el("p", { className: "hint", textContent: state.xpRate === 1 ? "这是估算，可能差几成。挂机回来后读一次队伍，下次会更准。" : "这是估算，已经按你上次实际涨的经验校准过。" })));
+  tickAfk();
+}
+// 每秒只改倒计时；到点了才重画
+function tickAfk() {
+  const a = state.afk, n = $("#afkLeft"); if (!a || !n) return;
+  if (a.end <= Date.now()) return renderAfk();
+  n.textContent = `还有 ${spanOf(a.end - Date.now())}`;
+}
+$("#afkGoal").onchange = e => { state.afkGoal = e.target.value; save(); if (state.afk) $("#goAfk").click(); };
+// 挂机回来读到队伍：换了章节就取消；还是这一章就拿实际涨的经验校准速度
+function backFromAfk() {
+  const a = state.afk; if (!a) return;
+  if (state.follow && a.key !== chapKey()) { state.afk = null; scheduleAfk(); renderAfk(); return; }
+  const ms = Math.min(Date.now() - a.from, AWAY.maxMs); if (!a.snap || ms < 20 * 60000 || a.key !== chapKey()) return;
+  // 比较还没到上限的那几只一共涨了多少，反推速度倍数
+  const pairs = a.team.map(m => [m, state.team.find(x => x.id === m.id)]).filter(([m, t]) => t && t.lv && t.lv < a.cap && t.lv >= m.lv);
+  if (pairs.length < 2) return;
+  const start = a.team.map(s => ({ src: byId.get(s.id), lv: s.lv, xp: s.xp })), boost = expBerry(a.from), total = f => pairs.reduce((x, [m, t]) => x + f(m, t), 0), real = total((m, t) => xpGained(m, t));
+  const guess = r => { // 模拟到同样的时间，最后不满一级的零头也算上
+    let t = start.map(m => ({ ...m })), got = 0; const log = awayPlan(t, ...roadBand(a.cap), a.cap, state.region, { rate: r, boost, limit: ms });
+    log.forEach((x, k) => { const to = k + 1 < log.length ? log[k + 1].ms : ms, v = xpPerHour(x.team.map(m => ({ p: m.src, lv: m.lv })), ...roadBand(a.cap), state.region) * r / 3600000; for (let q = x.ms; q < to; q += 60000) got += v * Math.min(60000, to - q) * boost(q); });
+    return got * pairs.length;
+  };
+  if (real < guess(0.2)) return; // 还没补算完
+  a.snap = false; if (real > guess(3)) return; // 差太多，多半是喂了糖果，不算
+  let lo = 0.2, hi = 3; for (let k = 0; k < 14; k++) { const r = Math.sqrt(lo * hi); if (guess(r) < real) lo = r; else hi = r; }
+  const r = Math.sqrt(lo * hi); state.xpRate = state.xpRate === 1 ? r : Math.sqrt(state.xpRate * r);
+}
 
 // ---------- 启动 ----------
 const WITH_FOES = ["team", "grow", "trade", "dex"]; // 这几页的结果和对手有关
@@ -990,7 +1064,7 @@ function switchTab(id) {
   $("#foeBox").hidden = !WITH_FOES.includes(id);
   if (id === "team" || id === "grow") placeBy();
   if (id === "grow") renderRes();
-  if (id === "berry") renderBerries();
+  if (id === "berry") { renderBerries(); renderAfk(); }
   if (id === "guide") { renderGuide(); checkGame(); }
   if (pend.reads && state.tab === "box" && id !== "box") toast(`盒子页还有 ${pendList().length} 只没确认，确认后才会用来推荐`);
   if (state.tab !== id) { state.tab = id; save(); }

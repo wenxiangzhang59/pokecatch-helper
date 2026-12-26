@@ -531,6 +531,40 @@ function oneEach(mons, cap, inTeam) {
   }
   return [...best.values()];
 }
+// ---------- 挂机要多久 ----------
+// 这个等级路上常见的对手：非传说、这个等级该有的形态，隔几只取一只
+const roadMemo = new Map();
+function roadFoes(lv) {
+  if (!roadMemo.has(lv)) roadMemo.set(lv, DEX.filter(p => !p.legend && p.minLv <= lv && !p.next.some(q => !q.item && q.minLv <= lv - 6)).filter((_, i) => i % 9 === 0));
+  return roadMemo.get(lv);
+}
+// 挂机时队里每只每小时大约得多少经验（单位和 xpNeed 相同）。lo–hi：这一章路上的等级
+// 全部章节平均下来：一圈约 8.5 场野生、7.8 场训练家（约 14 只），再加 4 步回血和捡东西
+function xpPerHour(team, lo, hi, region) {
+  const lv = Math.max(2, Math.round((lo + hi) / 2)), foes = roadFoes(lv); let hits = 0, worth = 0;
+  for (const p of foes) {
+    const best = team.reduce((a, m) => { const v = edge(m.p, m.lv, { p, lv }); return !a || v > a.v ? { v, m } : a; }, null).m;
+    hits += Math.ceil(stat(p, lv, 0) / damage(best.p, best.lv, p, lv));
+    worth += Math.sqrt(Math.max(40, Math.min(230, 58 + (p.bst - 300) * 0.75)) / 60);
+  }
+  hits /= foes.length; worth /= foes.length;
+  const kos = 8.5 + 14, steps = kos * (2 * hits - 0.5 + 1) + 16.3 + 4 + 8.5 * 0.15 * 4;
+  const perKo = (0.8 * Math.pow(lv, 2.4) + 10) / 15 * worth * (8.5 + 14 * 1.5) / kos * (1 + 0.1 / team.length) * (lv < 10 ? 1 + 2 * Math.min(1, (10 - lv) / 8) : 1);
+  return perKo * kos / steps * 3600000 / AWAY.stepMs / (REGION_XP[region] || 1);
+}
+// 一路挂下去，每次有谁升级就记一笔：[{ms, team}]。team：[{src, lv, xp 百分比}]；boost(ms)：那时的经验果子倍数
+function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit = 72 * 3600000 } = {}) {
+  let t = team.map(m => ({ ...m, got: m.lv >= cap ? 0 : (m.xp || 0) / 100 * xpNeed(m.lv) })), speed = 0; const log = [{ ms: 0, team }], tick = 60000;
+  for (let ms = tick; ms <= limit && t.some(m => m.lv < cap); ms += tick) {
+    if (!speed) speed = xpPerHour(t.map(m => ({ p: m.src, lv: m.lv })), lo, hi, region) * rate * tick / 3600000;
+    let up = false;
+    t = t.map(m => { if (m.lv >= cap) return m; let { lv, got } = m; got += speed * boost(ms); while (lv < cap && got >= xpNeed(lv)) { got -= xpNeed(lv); lv++; up = true; } return { ...m, lv, got: lv >= cap ? 0 : got }; });
+    if (up) { speed = 0; log.push({ ms, team: t.map(m => ({ ...m, xp: m.lv >= cap ? 0 : m.got / xpNeed(m.lv) * 100 })) }); }
+  }
+  return log;
+}
+// 从 a 到 b 一共涨了多少经验
+const xpGained = (a, b) => { let s = b.xp / 100 * xpNeed(b.lv) - a.xp / 100 * xpNeed(a.lv); for (let l = a.lv; l < b.lv; l++) s += xpNeed(l); return s; };
 // 游戏里的倒计时文字 → 毫秒
 function parseLeft(t) {
   const c = t.match(/(\d+(?::\d+)+)/);
