@@ -118,3 +118,5 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 .dexgrid button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:7px 3px;font-size:13px;line-height:1.3}
 .dexgrid small{font-size:12px;color:var(--mute);font-weight:400}#dexGrid h2{margin:14px 0 4px}
 #dexBack{margin-top:8px;padding:4px 11px;font-size:13px}
+.times{display:grid;gap:8px;margin-bottom:8px}.time{display:grid;grid-template-columns:92px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.time .what{font-weight:700;overflow-wrap:anywhere}.time b{font-size:18px}.time .left{margin-left:8px;color:var(--mute)}.time p{margin:2px 0 0;font-size:13px;font-weight:400}.time .left{font-weight:400}.time.none b{font-size:15px}.time.due b{color:var(--main)}.time button{margin-top:6px;padding:4px 11px;font-size:13px;font-weight:400}
