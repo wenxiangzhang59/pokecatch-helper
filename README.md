@@ -49,6 +49,11 @@
 - 道馆阵容：[pokecatchonline.com](https://pokecatchonline.com/gym-leaders/)，卡洛斯地区整理自游戏前端
 - 交易费用：[pokecatch-online-guide](https://eeeeeeeedison.github.io/pokecatch-online-guide/)
 
+## 作者
+
+- [wenxiangzhang59](https://github.com/wenxiangzhang59)：提需求、定方向、在游戏里实测
+- [Claude](https://claude.ai)（Anthropic 的 AI）：写代码、测试和文档
+
 ## 更新记录
 
 | 版本 | 日期 | 适配游戏 | 内容 |
