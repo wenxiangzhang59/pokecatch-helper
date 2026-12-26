@@ -110,3 +110,4 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 .cmp{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px}.cmp th,.cmp td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}.cmp th:first-child{text-align:left;font-weight:400}.cmp td{font-weight:700}
 #res .seg{margin-top:8px}
 .afk{margin:10px 0;padding:11px 12px;background:var(--card);border:1px solid var(--line);border-radius:10px}.afk>b{font-size:15px}.afk p{margin:5px 0 0}.afk.now{border-color:light-dark(#2f7d46,#58b377)}#afkLeft{color:var(--mute);font-size:13px}.afk .set{margin:9px 0 0}#goAfk{margin-top:10px}
+#got{list-style:none;margin:9px 0 10px;padding:0;font-size:13px}#got li{display:flex;gap:8px;padding:3px 0}#got .mark{flex:none;width:16px;text-align:center;color:var(--mute)}#got .ok .mark{color:light-dark(#2f7d46,#58b377);font-weight:700}#got small{color:var(--mute)}#got p{margin:0;color:var(--mute)}

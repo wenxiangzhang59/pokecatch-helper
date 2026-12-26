@@ -260,7 +260,7 @@ function renderGuide() {
     { ok: !!state.title && state.follow, name: "告诉小参谋你打到哪了", did: `正在打：${state.title}`, how: "让游戏停在冒险画面（能看到队伍在走路的那一页），然后点下面。以后打到新章节，点右上角的“读取当前页”就会更新。", btn: "读取当前章节", run: async () => { await readHere(false); renderGuide(); } },
     { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 种`, how: "在游戏里点“队伍/电脑”，再点下面。列表长就滚一屏、读一次，会一直累计，全部读完再点“确认”。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
     { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "停在“队伍/电脑”页或冒险画面都行。会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
-    { ok: state.done.grow, name: "看看怎么变强", did: "算过了", how: "在游戏里打开背包，或者停在商店页，再点下面。会告诉你换谁、喂谁、买什么最划算。", btn: "算怎么变强", run: () => goStep("grow", "#boost") },
+    { ok: state.done.grow, name: "看看怎么变强", did: "算过了", how: "先读一次背包和商店，再点“算怎么变强”。会告诉你换谁、喂谁、买什么最划算。", btn: "去变强页", run: () => goStep("grow") },
     { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。想换哪只，就在游戏里点开它再读一次，会告诉你给哪只最划算。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
     { ok: state.done.berry, name: "盯着果子的时间", did: "读过果子了", how: "回到冒险画面，再点下面。快到期会弹通知，吃还是要你自己吃。同一页还能算挂机多久后回来打馆主。", btn: "读取果子时间", run: () => goStep("berry", "#readBerry") }
   ];
@@ -436,18 +436,17 @@ function applyChapter(g) {
   return true;
 }
 // 右上角“读取当前页”：先更新章节，再按游戏停在哪一页跳到对应的功能并直接读
-const HERE = { team: ["box", "#readBox"], trade: ["trade", "#readTrade"], shop: ["grow", "#boost"] };
+const HERE = { team: ["box", "#readBox"], trade: ["trade", "#readTrade"], shop: ["grow", "#readShop"] };
 async function readHere(jump = true) {
   const g = await readPage("#readChapter", []); if (!g) return; // 章节在每一页都读得到
   const got = applyChapter(g);
   if (!jump) return toast(got ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险画面");
   const id = g.page.id, chap = got ? "章节已更新" : "";
-  if (g.bag) { switchTab("grow"); $("#boost").click(); return toast(["读到了背包，正在算怎么变强", chap].filter(Boolean).join("，")); }
+  if (g.bag || g.shop) { switchTab("grow"); staleGrow(); return toast([gotText(g), chap].filter(Boolean).join("。")); }
   if (id === "adventure" || (!id && g.buffs.seen)) {
     switchTab("berry"); if (g.buffs.seen) finish("berry");
     return toast([chap, g.buffs.on.length ? `读到 ${g.buffs.on.length} 种果子的时间` : "现在没有果子在生效"].filter(Boolean).join("，"));
   }
-  if (g.shop) toast(g.shop.selling ? "读到了你有的道具。想知道能买什么，切到商店的“购买”再读一次" : "读到了商店，正在算怎么变强");
   if (HERE[id]) { switchTab(HERE[id][0]); return $(HERE[id][1]).click(); }
   if (!id) return toast(got ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险画面");
   warn("#readChapter", el("b", { textContent: `“${g.where}”页的功能暂未开放` }), el("p", { textContent: `${chap ? chap + "。" : ""}现在能读的有：队伍/电脑、交换、冒险画面、打开的背包、商店。` }));
@@ -596,25 +595,47 @@ const shopNow = () => state.shop && { open: state.shop.open, exact: state.shop.f
 // 糖果开卖看徽章；这一章读过商店，就以商店写的为准
 const candyBadges = () => { const s = shopNow(), ks = Object.keys(CANDY).filter(k => s?.open[k]); return s?.exact && ks.length ? Math.max(...ks.map(k => CANDY[k].badges)) : badgesNow(); };
 function renderRes() {
-  const box = (k, label, val, on, ph = "0") => el("label", {}, el("span", { textContent: label }), el("input", { type: "number", min: 0, value: val ?? "", placeholder: ph, ariaLabel: label, onchange: e => { on(e.target.value === "" ? null : Math.max(0, Math.round(+e.target.value || 0))); save(); $("#boost").click(); } }));
+  const box = (k, label, val, on, ph = "0") => el("label", {}, el("span", { textContent: label }), el("input", { type: "number", min: 0, value: val ?? "", placeholder: ph, ariaLabel: label, onchange: e => { on(e.target.value === "" ? null : Math.max(0, Math.round(+e.target.value || 0))); save(); renderRes(); staleGrow(); } }));
   const evo = Object.keys(state.items).filter(k => EVO_ITEMS[k] && state.items[k] > 0);
   const candy = Object.keys(CANDY).reduce((a, k) => a + (state.items[k] || 0), 0), cash = state.budget ?? state.money;
   $("#resSum").replaceChildren(el("b", { textContent: "能用的资源" }), el("small", { textContent: `${cash === null ? "金币没读到" : `金币 ${yen(cash)}`}，经验糖果 ${candy} 颗，神奇糖果 ${state.items[RARE] || 0} 颗${state.saveRare ? "（留着）" : ""}` }));
+  renderGot();
   $("#res").replaceChildren(
     el("div", { className: "resgrid" }, [...Object.keys(CANDY), RARE].map(k => box(k, nameOf(k) + (k === RARE ? "（商店没有）" : candyBadges() >= CANDY[k].badges ? `（${yen(CANDY[k].price)}）` : `（${CANDY[k].badges} 枚徽章后开卖）`), state.items[k] || null, n => { state.items[k] = n || 0; })),
       box("money", "金币预算", state.budget, n => { state.budget = n; }, state.money === null ? "没读到" : `全部 ${yen(state.money)}`)),
-    el("fieldset", { className: "seg" }, el("legend", { textContent: "花法" }), [[false, "全部用上"], [true, "够过关就停"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "thrift", checked: !!state.thrift === v, onchange: () => { state.thrift = v; save(); $("#boost").click(); } }), el("span", { textContent: t })))),
-    el("fieldset", { className: "seg" }, el("legend", { textContent: "神奇糖果" }), [[false, "不够时才用"], [true, "留着不用"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "rare", checked: !!state.saveRare === v, onchange: () => { state.saveRare = v; save(); $("#boost").click(); } }), el("span", { textContent: t })))),
+    el("fieldset", { className: "seg" }, el("legend", { textContent: "花法" }), [[false, "全部用上"], [true, "够过关就停"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "thrift", checked: !!state.thrift === v, onchange: () => { state.thrift = v; save(); regrow(); } }), el("span", { textContent: t })))),
+    el("fieldset", { className: "seg" }, el("legend", { textContent: "神奇糖果" }), [[false, "不够时才用"], [true, "留着不用"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "rare", checked: !!state.saveRare === v, onchange: () => { state.saveRare = v; save(); regrow(); } }), el("span", { textContent: t })))),
     evo.length ? el("p", { className: "hint", textContent: `进化道具：${evo.map(k => `${nameOf(k)}×${state.items[k]}`).join("、")}` }) : "",
     el("p", { className: "hint", textContent: `数量也可以自己填。金币预算不填就是全部都能花。${shopNow()?.exact ? "商店能买什么，以刚才读到的商店为准。" : `商店能买什么按你现在的章节算（${state.region === "自定义" ? "按 3 枚" : `${state.region}已有 ${badgesNow()} 枚`}徽章）；停在游戏的商店页读一次更准。`}` }));
 }
-async function readBag() {
-  const g = await readPage("#readBag", ["adventure", "shop"]); if (!g) return;
-  if (g.shop) { toast(g.shop.selling ? "读到了你有的道具。想知道能买什么，切到商店的“购买”再读一次" : "读到了商店：哪些开放、你有几个"); return $("#boost").click(); }
-  if (!g.bag) { renderRes(); return warn("#readBag", el("b", { textContent: g.money === null ? "没读到背包" : "只读到了金币，背包没打开" }), el("p", { textContent: "回到冒险画面，在“消耗品”那一栏点“背包”，窗口开着的时候再点一次（没有“背包”按钮，说明里面是空的）。也可以停在商店页读。" })); }
-  toast(`读到了背包${g.money === null ? "" : `和 ${yen(g.money)} 金币`}`); $("#boost").click();
+// 读到了什么：背包、商店各一行，没读的写怎么读
+function renderGot() {
+  const at = t => { const d = new Date(t); return d.toDateString() === new Date().toDateString() ? `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")} 读的` : "以前读的"; };
+  const has = k => `${nameOf(k)}×${state.items[k]}`, bag = [...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)].filter(k => state.items[k] > 0);
+  const sh = state.shop, open = sh ? Object.keys(sh.open).filter(k => sh.open[k]) : [], shut = sh ? Object.keys(sh.open).length - open.length : 0, few = a => a.slice(0, 4).join("、") + (a.length > 4 ? ` 等 ${a.length} 样` : "");
+  const row = (ok, name, when, text) => el("li", { className: ok ? "ok" : "" }, el("span", { className: "mark", textContent: ok ? "✓" : "–" }), el("div", {}, el("b", { textContent: name }), when ? el("small", { textContent: ` ${when}` }) : null, el("p", { textContent: text })));
+  $("#got").replaceChildren(
+    row(state.itemsAt, "背包", state.itemsAt && at(state.itemsAt), state.itemsAt ? bag.length ? few(bag.map(has)) : "没有糖果和进化道具" : "没读。在冒险画面点开“背包”窗口，再点上面的“读背包”"),
+    row(sh && shopNow().exact, "商店", sh && at(sh.at), !sh ? "没读。游戏停在商店的“购买”页，再点上面的“读商店”。不读就按章节推算" : (open.length ? `能买 ${few(open.map(nameOf))}` : "现在什么都买不了") + (shut ? `；${shut} 样还没开放` : "") + (shopNow().exact ? "" : "。这是别的章节读的，建议再读一次")),
+    row(state.money !== null, "金币", "", state.money === null ? "没读到。读背包或商店时会一起读" : yen(state.money)));
 }
-$("#readBag").onclick = readBag;
+const gotText = g => (g.shop ? g.shop.selling ? "读到了你有几个道具。要看能买什么，切到“购买”再读" : "读到了商店" : "读到了背包") + (g.money === null ? "" : `和 ${yen(g.money)} 金币`);
+// 资源变了：旧结果留着看，但说清楚已经过时，等你自己点重算
+function staleGrow() {
+  renderRes(); if (!$("#growOut h2") || $("#growOut .stale")) return;
+  $("#growOut").prepend(el("div", { className: "note stale" }, el("p", { textContent: "资源有变化，下面是之前算的。读完了就点“算怎么变强”重新算。" })));
+}
+// 换选项：已经有结果就直接重算，没有就等你点
+const regrow = () => $("#growOut h2") ? $("#boost").click() : renderRes();
+async function readRes(btn, shop) {
+  const g = await readPage(btn, ["adventure", "shop"]); if (!g) return;
+  if (g.bag || g.shop) { staleGrow(); return toast(gotText(g)); }
+  staleGrow();
+  if (shop) return warn(btn, el("b", { textContent: `游戏现在停在“${g.where}”页，读不到商店` }), el("p", { textContent: `${PAGE.shop.go}，停在“购买”那一栏，再点一次。` }));
+  warn(btn, el("b", { textContent: g.money === null ? "没读到背包" : "只读到了金币，背包没打开" }), el("p", { textContent: "回到冒险画面，在“消耗品”那一栏点“背包”，窗口开着的时候再点一次。没有“背包”按钮，说明里面是空的。" }));
+}
+$("#readBag").onclick = () => readRes("#readBag", false);
+$("#readShop").onclick = () => readRes("#readShop", true);
 $("#boost").onclick = async () => {
   if (!currentFoes().length) return toast("先选要打的对手");
   if (!Object.keys(state.box).length) return $("#growOut").replaceChildren(needBox("要先知道你有哪些宝可梦，才能算怎么变强。"));
@@ -683,7 +704,7 @@ function boostNow() {
   if (full && fed.length) tips.push(`六只都练到了这一章的上限 Lv.${cap}，再喂会浪费。`);
   else if (!fed.length && r.start.every(m => m.lv >= cap)) tips.push(`六只都已经到这一章的上限 Lv.${cap}，现在喂糖果会浪费，所以没让你买。打完这一章、上限提高后再来算一次。`);
   if (r.spent) tips.push(`花 ${yen(r.spent)} 金币，剩 ${yen(money - r.spent)}。` + (!state.thrift && enough && enough.spent < r.spent ? `只求过这一章的话，${enough.spent ? `花 ${yen(enough.spent)} 就够` : "不花金币也够"}。` : ""));
-  else if (!money) tips.push(state.money === null ? "还没读到金币，所以没算购买。点上面的“读取背包或商店”，或者自己填预算。" : "金币预算是 0，所以没算购买。");
+  else if (!money) tips.push(state.money === null ? "还没读到金币，所以没算购买。点上面的“读背包”或“读商店”，或者自己填预算。" : "金币预算是 0，所以没算购买。");
   else if (state.thrift) tips.push(r.rate >= 97 ? "不需要买糖果，不花金币就够过关了。" : "再买糖果也帮不上多少，金币先留着。");
   else if (full) { if (fed.length) tips.push("不需要买糖果，手上的就够把六只喂到上限。"); }
   else tips.push("金币不够再升一级，先留着。");
@@ -721,7 +742,7 @@ function boostNow() {
   ].filter(Boolean));
 }
 document.querySelectorAll("#goBy input").forEach(x => x.onchange = () => { state.goBy = x.value; save(); placeBy();
-  if (!$("#grow").hidden) { if (teamMode === "go") { setTeamView(""); $("#teamOut").replaceChildren(); } $("#boost").click(); } else { $("#growOut").replaceChildren(); $("#go").click(); }
+  if (!$("#grow").hidden) { if (teamMode === "go") { setTeamView(""); $("#teamOut").replaceChildren(); } regrow(); } else { $("#growOut").replaceChildren(); $("#go").click(); }
 });
 
 // 某只（按等级上限内能进化到的形态）打当前对手有多强

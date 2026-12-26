@@ -100,11 +100,13 @@
 </section>
 
 <section id="grow" hidden>
-  <p class="lead">手上的糖果、道具和金币怎么花最划算。读背包或商店时，要让游戏停在那一页。</p>
+  <p class="lead">手上的糖果、道具和金币怎么花最划算。先读背包和商店（先读哪个都行），再点“算怎么变强”。</p>
   <div class="two">
-    <button id="readBag">读取背包或商店</button>
-    <button id="boost" class="primary">算怎么变强</button>
+    <button id="readBag">读背包</button>
+    <button id="readShop">读商店</button>
   </div>
+  <ul id="got" aria-live="polite"></ul>
+  <button id="boost" class="primary wide">算怎么变强</button>
   <div id="growBy"></div>
   <details id="resBox"><summary id="resSum"></summary><div id="res"></div></details>
   <div id="growOut" aria-live="polite"></div>
