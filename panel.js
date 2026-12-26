@@ -24,7 +24,10 @@ function keepThumbs(list) {
 }
 let toastTimer;
 function toast(s) { const t = $("#toast"); t.textContent = s; t.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 3200); }
-const save = () => chrome.storage.local.set(state);
+// 同时开着几个侧边栏时互相同步盒子，免得旧的把新的盖掉
+const others = new BroadcastChannel("pokecatch-box"), shared = () => ({ mons: state.mons, manual: state.manual, legacy: state.legacy, team: state.team });
+const save = () => { others.postMessage(shared()); return chrome.storage.local.set(state); };
+others.onmessage = e => { Object.assign(state, e.data); rebuildBox(); renderBox(); };
 // 每一只都按游戏里的编号记在 mons 里；box（种类→最高等级）和 locked 由它推出来
 function rebuildBox() {
   state.box = {}; state.locked = {};
@@ -119,9 +122,9 @@ function collectGame() {
   const txt = e => (e?.textContent || "").replace(/\s+/g, " ").trim();
   const all = q => [...document.querySelectorAll(q)].filter(vis);
   const chap = document.querySelector("#chapter-btn");
-  const mons = all(".pc-cell:not(.ghost), .slot.filled").filter(e => !e.closest("#evt-lend") && !e.classList.contains("lent")).map(e => ({
+  const mons = all(".pc-cell:not(.ghost), .slot.filled").filter(e => !e.closest("#pen-grid, [id^=evt-], [id^=screen-e]") && !e.classList.contains("lent")).map(e => ({
     uid: e.dataset.uid || "", id: idOf(e), src: srcOf(e), shiny: !!e.querySelector(".shiny-ico"), t: (e.title || "") + " " + txt(e.querySelector(".lvl, .lv")),
-    lock: e.classList.contains("ug-out") ? "out" : e.matches(".away, .evt-lock") ? "region" : ""
+    lock: e.dataset.out === "team" ? "" : e.classList.contains("ug-out") ? "out" : e.matches(".away, .evt-lock") ? "region" : ""
   }));
   // 当前队伍：优先读正式队伍栏；滚动后出现的迷你栏是同一支队伍，不能重复算
   const teamEls = ["#team-slots .slot.filled", "#team-mini .slot.filled", ".tr-row[data-team-uid]", ".slot.filled[data-team-uid]"].map(q => [...document.querySelectorAll(q)].filter(vis)).find(x => x.length) || [];
@@ -168,11 +171,11 @@ async function runInGame(func) {
         save();
       }
       // 已经记过的，顺手更新等级、进化和锁定状态
-      let changed = false;
+      let changed = false; g.nowLocked = 0;
       for (const m of g.mons) {
         const old = state.mons[m.uid], id = m.id && baseId(m.id); if (!old || !id) continue;
         const lv = lvOf(m.t) || old.lv, lock = old.force && m.lock === "out" ? "" : m.lock;
-        if (old.id !== id || old.lv !== lv || old.lock !== lock || !!old.shiny !== m.shiny) { Object.assign(old, { id, lv, lock, shiny: m.shiny }); changed = true; }
+        if (old.id !== id || old.lv !== lv || old.lock !== lock || !!old.shiny !== m.shiny) { if (lock && !old.lock) g.nowLocked++; Object.assign(old, { id, lv, lock, shiny: m.shiny }); changed = true; }
       }
       if (changed) { rebuildBox(); save(); renderBox(); }
       syncBerries(g.buffs);
@@ -234,7 +237,8 @@ $("#reset").onclick = async () => {
 function renderBox() {
   const ids = Object.keys(state.box).map(Number).sort((a, b) => a - b);
   const count = Object.values(state.mons).filter(m => !m.lock).length;
-  $("#boxCount").textContent = `${ids.length} 种` + (count ? `，${count} 只` : "");
+  const total = Object.keys(state.mons).length;
+  $("#boxCount").textContent = total ? `共记了 ${total} 只，能上场 ${count} 只（${ids.length} 种）` : `${ids.length} 种`;
   const best = ids.map(id => byId.get(id)).sort((a, b) => longOf(b) - longOf(a)).filter((p, i, a) => a.findIndex(q => q.family === p.family) === i).slice(0, 8);
   $("#longBox").hidden = !ids.length;
   $("#longList").replaceChildren(list(best.map(p => item(p, p.name, state.box[p.id] ? `Lv.${state.box[p.id]}` : null, points(null, p), longNode(p), el("button", { textContent: "这是谁", onclick: () => showDex(p) })))));
@@ -254,6 +258,7 @@ $("#readBox").onclick = async () => {
   const read = new Map(); // 编号 → 这一只。同一只出现两遍也只算一次
   if (g.mons.length) for (const m of g.mons) {
     const id = m.id && baseId(m.id); if (!id) continue;
+    if (m.lock && read.has(m.uid) && !read.get(m.uid).lock) continue; // 同一只在队伍栏里能用，就按能用算
     read.set(m.uid || `${id}|${m.t}`, { id, lv: lvOf(m.t), lock: m.lock, shiny: m.shiny });
   } else (await readText())?.forEach((lv, id) => read.set(`t${id}`, { id, lv, lock: "", text: true }));
   if (!read.size) return g.mons.length && toast("没认出宝可梦");
@@ -264,6 +269,8 @@ $("#readBox").onclick = async () => {
       x && el("button", { textContent: "×", ariaLabel: `不要${byId.get(m.id).name}`, onclick: () => { read.delete(u); draw(); } }));
     box.replaceChildren(...[
       el("p", { textContent: `这一屏能上场的有 ${ok.length} 只` + (ok.length === fresh.length ? "。" : fresh.length ? `，其中 ${fresh.length} 只是新的：` : "，之前都记过了，等级已更新。") }),
+      before.size ? el("p", { className: "hint", textContent: `之前共记了 ${before.size} 只，都还在。这里只数这一屏，滚动后数字会变。` }) : null,
+      g.nowLocked ? el("p", { textContent: `有 ${g.nowLocked} 只记过的现在被地区锁定或外派了，先不算能上场。记录还在，解锁后再读一次就回来。` }) : null,
       fresh.length ? el("div", { className: "chips" }, fresh.map(x => chip(x, true))) : null,
       reg.length + out.length ? el("details", { className: "fold" }, el("summary", { textContent: `跳过 ${reg.length + out.length} 只（${[reg.length && `地区锁定 ${reg.length}`, out.length && `外派中 ${out.length}`].filter(Boolean).join("，")}）` }),
         el("div", { className: "chips" }, [...reg, ...out].map(x => chip(x))),
@@ -278,9 +285,9 @@ function confirmRead(read, fresh) {
   if (state.legacy) { state.manual = {}; state.legacy = false; }
   read.forEach((m, u) => { if (m.text) state.manual[m.id] = m.lv || state.manual[m.id] || null; else state.mons[u] = { id: m.id, lv: m.lv, lock: m.lock, shiny: !!m.shiny, ...(m.force && { force: true }) }; });
   rebuildBox(); save(); renderBox();
-  const total = Object.values(state.mons).filter(m => !m.lock).length;
+  const total = Object.keys(state.mons).length, usable = Object.values(state.mons).filter(m => !m.lock).length;
   $("#boxPreview").replaceChildren(...(state.done.rate ? [] : [el("button", { className: "wide", textContent: "还有没读到的就继续读；读完了点这里，给队伍打分", onclick: () => goStep("team", "#rate") })]));
-  toast(`新增 ${fresh} 只` + (total ? `，盒子里现在能上场的共 ${total} 只` : ""));
+  toast(`新增 ${fresh} 只` + (total ? `，共记了 ${total} 只，能上场 ${usable} 只` : ""));
 }
 $("#addBox").onsubmit = e => {
   e.preventDefault();
