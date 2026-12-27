@@ -13,8 +13,8 @@ chrome.alarms.onAlarm.addListener(async (a) => {
     chrome.notifications.create("afk", {
       type: "basic",
       iconUrl: "icon.png",
-      title: afk.rate >= 70 ? `可以回来打${afk.boss}了` : "挂机到点了，回来看看",
-      message: `估计通关率约 ${afk.rate}%。` + (afk.rate >= 70 ? "让游戏停在冒险画面并且看得见，会自己打馆主。" : "先回来收经验，再到小参谋看看怎么变强。"),
+      title: afk.kind === "league" ? `${afk.boss}应该打完了，回来看看` : afk.rate >= 70 ? `可以回来打${afk.boss}了` : "挂机到点了，回来看看",
+      message: afk.kind === "league" ? "这是按开着挂估的。没打完的话，到小参谋重新算一次。" : `估计通关率约 ${afk.rate}%。` + (afk.rate >= 70 ? "让游戏停在冒险画面并且看得见，会自己打馆主。" : "先回来收经验，再到小参谋看看怎么变强。"),
       priority: 2,
       requireInteraction: true
     });

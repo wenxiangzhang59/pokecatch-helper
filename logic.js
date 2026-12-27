@@ -63,7 +63,7 @@ function segsOf(l, boss) {
     const crowd = (lv, hit, wild = false, ks = null) => { const at = pool.length; for (const p of ks ? ks.map(id => byId.get(id)) : roadFoes(lv, { wild, maxId })) pool.push({ p, lv, hp: 1, hit }); return [at, pool.length]; };
     const add = (n, from, a, b) => { for (let k = 0; k < n; k++) slots.push({ from, a, b }); count += n * (a + b) / 2; };
     for (const c of code.split(",").filter(Boolean)) {
-      if (c === "L") { [[2, 6], [2, 5], [3, 4], [3, 3]].forEach(([n, below]) => add(1, crowd(ace - below, 0.9), n, n)); men += 4; }
+      if (c === "L") { LEAGUE_MEN[l[0]][leagueOf(l).indexOf(l)].split("/").forEach((t, k) => t.split(".").forEach(id => { const at = pool.length; pool.push({ p: byId.get(+id), lv: ace - 6 + k, hp: 1, hit: 0.9 }); slots.push({ from: [at, at + 1], a: 1, b: 1 }); count++; })); men += 4; }
       else if (c[0] === "r") { const [w, t, lo, hi] = c.slice(1).split(".").map(Number), mid = Math.round((lo + hi) / 2); if (w) add(w, crowd(mid, 0.85, true), 1, 1); if (t) add(t, crowd(Math.min(ace, mid + 1), 0.9, false, kinds), 1, 1 + most); wild += w; men += t; }
       else { const [team, pw = 1] = c.slice(1).split("*"); for (const m of team.split("_")) { const [id, lv] = m.split(".").map(Number), at = pool.length; pool.push({ p: byId.get(id), lv, hp: +pw, hit: 0.9 * pw }); slots.push({ from: [at, at + 1], a: 1, b: 1 }); count++; } men++; }
     }
@@ -86,10 +86,12 @@ function roadRun(seg, k) {
   for (const { from, a, b } of seg.slots) for (let n = a + (b > a ? Math.floor(r() * (b - a + 1)) : 0); n > 0; n--) out.push(from[0] + Math.floor(r() * (from[1] - from[0])));
   return seg.seq[k] = out;
 }
-// 打这一场时最多能练到几级（联盟的上限比对手高 3 级）
+// 联盟：四天王和冠军各是一章，要连着打；输了从第一个重来
+const isLeague = l => (ROAD[l[0]] || [])[l[3] - 1] === "L", leagueOf = l => isLeague(l) ? LEADERS.filter(x => x[0] === l[0] && isLeague(x)) : null;
+// 打这一场时最多能练到几级（四天王比对手高 3 级，但不超过 95；冠军那里 100）
 // 正在打的这一场，以游戏里读到的上限为准（capFix 由面板填）
 const capFix = { l: null, lv: 0 };
-const capOf = l => l === capFix.l ? capFix.lv : Math.min(100, Math.max(...l[2].map(x => x[1])) + (/^(四天王|冠军 |联盟)/.test(l[1]) ? 3 : 0));
+const capOf = l => { if (l === capFix.l) return capFix.lv; const ace = Math.max(...l[2].map(x => x[1])), all = leagueOf(l); return !all ? ace : all.indexOf(l) > 3 ? 100 : Math.min(95, ace + 3); };
 // 单挑：能撑几下 ÷ 几下能打倒，取对数。boss=true 时算上馆主加成
 function edge(a, la, f, boss) {
   const kill = stat(f.p, f.lv, 0) * (boss && f.hp || 1) / damage(a, la, f.p, f.lv), die = stat(a, la, 0) / (damage(f.p, f.lv, a, la) * (boss && f.hit || 1));
@@ -141,7 +143,7 @@ function rng(seed) { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; le
 const SIM = { full: 2000, mid: 300, scan: 80 };
 const setSim = slow => Object.assign(SIM, slow ? { mid: 1200, scan: 300 } : { mid: 300, scan: 80 });
 // 一段路从满血打到底的成功率：游戏每次自动派最合适的上场，剩多少血就带多少血打下一只
-function segRate(team, seg, n) {
+function segRate(team, seg, n, lost = null) { // lost：顺便记输的那几次各打倒了几只
   const all = seg.pool, P = all.length, T = team.length;
   const D = team.map(a => all.map(b => damage(a.p, a.lv, b.p, b.lv))), B = team.map(a => all.map(b => damage(b.p, b.lv, a.p, a.lv) * (b.hit || 1)));
   const F = team.map(a => all.map(b => stat(a.p, a.lv, 5) - stat(b.p, b.lv, 5))), H = team.map(a => stat(a.p, a.lv, 0)), G = all.map(b => stat(b.p, b.lv, 0) * (b.hp || 1));
@@ -149,7 +151,7 @@ function segRate(team, seg, n) {
   const pick = Array.from({ length: P }, (_, j) => team.map((a, i) => ({ i, id: a.p.id, v: H[i] / B[i][j] / (G[j] / D[i][j]) })).sort((x, y) => y.v - x.v || x.id - y.id).map(x => x.i));
   let wins = 0;
   for (let k = 0; k < n; k++) {
-    const r = rng(k * 7919 + 17), roll = () => (0.92 + 0.16 * r()) * (r() < 1 / 24 ? 1.5 : 1), h = H.slice(), run = roadRun(seg, k); let ok = true, alive = T;
+    const r = rng(k * 7919 + 17), roll = () => (0.92 + 0.16 * r()) * (r() < 1 / 24 ? 1.5 : 1), h = H.slice(), run = roadRun(seg, k); let ok = true, alive = T, got = 0;
     for (let q = 0; q < run.length; q++) {
       const j = run[q]; let g = G[j]; if (!alive) { ok = false; break; }
       for (let x = 0; x < T && g > 0; x++) {
@@ -161,8 +163,9 @@ function segRate(team, seg, n) {
         if (h[i] <= 0) alive--;
       }
       if (g > 0) { ok = false; break; }
+      got++;
     }
-    if (ok) wins++;
+    if (ok) wins++; else if (lost) { lost.n++; lost.kos += got; }
   }
   return wins / n;
 }
@@ -601,6 +604,51 @@ function roadFoes(lv, { type = null, wild = false, maxId = 721 } = {}) {
 // 挂机时队里每只每小时大约得多少经验 xp（单位和 xpNeed 相同）、打倒几只 kos。lo–hi：这一章路上的等级
 // 全部章节平均下来：一圈约 8.5 场野生、7.8 场训练家（约 14 只），再加 4 步回血和捡东西
 const xpPerHour = (...a) => roadPace(...a).xp;
+// 联盟里打一遍这一章：四个训练家和本人各给多少经验、要走几步
+function leaguePass(team, l) {
+  const out = { men: { xp: 0, kos: 0, steps: 5 }, boss: { xp: 0, kos: 0, steps: 1 } }, seg = foesOf(l).segs[0], cut = seg.pool.length - seg.boss, scale = 1.5 * (1 + 0.1 / team.length) / 15 / (REGION_XP[l[0]] || 1);
+  seg.pool.forEach((f, k) => {
+    const best = team.reduce((a, m) => { const v = edge(m.p, m.lv, f); return !a || v > a.v ? { v, m } : a; }, null).m, o = k < cut ? out.men : out.boss;
+    o.steps += 2 * Math.ceil(stat(f.p, f.lv, 0) * (f.hp || 1) / damage(best.p, best.lv, f.p, f.lv)) + 0.5; o.kos++;
+    o.xp += (0.8 * Math.pow(f.lv, 2.4) + 10) * scale * Math.sqrt(Math.max(40, Math.min(230, 58 + (f.p.bst - 300) * 0.75)) / 60) * (k < cut ? LEAGUE_XP[l[0]] || 1 : 1);
+  });
+  return out;
+}
+// 开着游戏挂联盟，从第 from 个打到冠军要多久。赢了接着打下一个、上限跟着放开；输了退回第一个。随机打很多遍取中间那次
+// top：打到过第几个（决定等级上限）；swap：伙伴练到上限后换成谁
+function leagueRun(team, list, from, top, { rate = 1, boost = () => 1, buddy = null, swap = null, runs = 24, limit = 48 * 3600000 } = {}) {
+  const region = list[0][0], ends = [], swaps = [], pass = leagueRun.memo ||= new Map(); if (pass.size > 5e4) pass.clear();
+  for (let q = 0; q < runs; q++) {
+    const rnd = rng(q * 104729 + 71); let t = team.map(m => ({ ...m, got: (m.xp || 0) / 100 * xpNeed(m.lv) })), at = from, open = Math.max(top, from), ms = 0, who = buddy, swapped = false, sig = "", now, win;
+    while (at < list.length && ms < limit) {
+      const cap = capOf(list[open]), key = at + region + t.map(m => m.src.id + "." + m.lv).join();
+      if (key !== sig) { sig = key; const fit = t.map(m => ({ p: m.src, lv: m.lv })); win = winRate(fit, foesOf(list[at]), SIM.scan) / 100; now = pass.get(key);
+        if (!now) { const lost = { n: 0, kos: 0 }, x = leaguePass(fit, list[at]); segRate(fit, foesOf(list[at]).segs[0], 60, lost); const k = lost.n ? lost.kos / lost.n : x.men.kos, a = Math.min(1, k / x.men.kos), b = Math.max(0, k - x.men.kos) / x.boss.kos;
+          pass.set(key, now = { win: { xp: x.men.xp + x.boss.xp, kos: x.men.kos + x.boss.kos, steps: x.men.steps + x.boss.steps }, lose: { xp: a * x.men.xp + b * x.boss.xp, kos: k, steps: 6 + a * x.men.steps + b * x.boss.steps } }); } }
+      if (swap && !swapped && (t.find(m => m.src.id === who)?.lv ?? 0) >= cap) { who = swap; swapped = true; swaps.push(ms); }
+      const ok = rnd() < win, one = ok ? now.win : now.lose, xp = one.xp * rate * boost(ms), kos = one.kos; ms += one.steps * AWAY.stepMs;
+      t = t.map(m => {
+        if (m.lv >= cap) return m; let { lv, got } = m; const mine = m.src.id === who;
+        got += xp * (mine ? BUDDY_XP : 1) + (mine ? kos * rate / buddyGoal(m.src.id, lv) * 3 * (0.8 * Math.pow(lv, 2.4) + 10) / (REGION_XP[region] || 1) : 0);
+        while (lv < cap && got >= xpNeed(lv)) { got -= xpNeed(lv); lv++; } return { ...m, lv, got: lv >= cap ? 0 : got };
+      });
+      if (ok) { at++; open = Math.max(open, Math.min(at, list.length - 1)); } else at = 0;
+    }
+    ends.push(at >= list.length ? ms : Infinity);
+  }
+  const mid = (a, f) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * f))];
+  return { ms: mid(ends, 0.5), lo: mid(ends, 0.2), hi: mid(ends, 0.8), swapAt: swaps.length > runs / 2 ? mid(swaps, 0.5) : null };
+}
+// 联盟里该设谁当伙伴、要不要中途换。“变强”和“挂机提醒”都用它
+function leaguePlan(team, list, from, top, opt, { buddy = null, relay = true } = {}) {
+  const run = o => leagueRun(team, list, from, top, { ...opt, ...o }), cap = capOf(list[Math.max(from, top)]), better = (a, b) => a - b >= Math.max(5 * 60000, a * 0.08);
+  const cand = team.filter(m => m.lv < 100), ids = [...new Set(cand.map(m => m.src.id))], mine = ids.includes(buddy) ? buddy : null, now = { ...run({ buddy: mine }), buddy: mine };
+  const others = ids.filter(id => id !== mine).map(id => ({ ...run({ buddy: id }), buddy: id })).sort((a, b) => a.ms - b.ms || a.buddy - b.buddy), best = others[0];
+  const relayOf = x => { if (!relay || !x.buddy || x.ms === Infinity) return null; const s = ids.filter(id => id !== x.buddy).map(id => ({ ...run({ buddy: x.buddy, swap: id }), to: id })).sort((a, b) => a.ms - b.ms || a.to - b.to)[0]; return s && s.swapAt !== null && s.swapAt < s.ms - 5 * 60000 && better(x.ms, s.ms) ? s : null; };
+  let swap = relayOf(now); if (swap && swap.swapAt < 5 * 60000) swap = null; // 马上就换，不如直接说现在换
+  const base = swap ? swap.ms : now.ms, move = best && best.ms < Infinity && (!mine || base === Infinity || better(base, best.ms)) ? { ...best, m: team.find(m => m.src.id === best.buddy), saves: base < Infinity && better(base, best.ms), base } : null;
+  return { now, swap, move, cap };
+}
 function roadPace(team, lo, hi, region) {
   const lv = Math.max(2, Math.round((lo + hi) / 2)), foes = roadFoes(lv); let hits = 0, worth = 0;
   for (const p of foes) {
