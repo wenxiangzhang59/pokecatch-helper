@@ -5,52 +5,64 @@ chrome.action.onClicked.addListener((tab) => {
   chrome.sidePanel.open({ windowId: tab.windowId }).catch(fallback);
 });
 
-// 果子到期、挂机到点：只弹通知，不碰游戏
-chrome.alarms.onAlarm.addListener(async (a) => {
-  if (a.name === "afk") {
-    const { afk, afkMute, afkOff, notify = true } = await chrome.storage.local.get(["afk", "afkMute", "afkOff", "notify"]);
-    if (!notify || afkOff || afkMute || !afk) return;
-    chrome.notifications.create("afk", {
-      type: "basic",
-      iconUrl: "icon.png",
-      title: afk.rate >= 70 ? `可以回来打${afk.boss}了` : "挂机到点了，回来看看",
-      message: `估计通关率约 ${afk.rate}%。`.repeat(afk.rate ? 1 : 0) + (afk.rate >= 70 ? "让游戏停在冒险画面并且看得见，会自己打。" : "先回来收经验，再到小参谋重新算一次。") + (afk.kind === "league" ? "一直开着挂的话不用管。" : ""),
-      priority: 2,
-      requireInteraction: true
-    });
-    return;
+// ---------- 到点提醒：只弹通知，不碰游戏 ----------
+// 什么时候该叫，全由这里照存下来的数据排；页面只管存数据。每件事只叫一次，叫过的记在 told 里
+const KEYS = ["notify", "afk", "afkMute", "afkOff", "buddyMute", "berries", "berryOff", "ahead"];
+function plans({ notify = true, afk, afkMute, afkOff, buddyMute, berries, berryOff, ahead = 5 }) {
+  const out = [], H = 3600000;
+  if (afk?.end) out.push({ name: "afk", key: `afk|${afk.end}`, at: afk.end, late: 12 * H, on: notify && !afkOff && !afkMute,
+    title: afk.rate >= 70 ? `可以回来打${afk.boss}了` : "挂机到点了，回来看看",
+    message: (afk.rate ? `估计通关率约 ${afk.rate}%。` : "") + (afk.rate >= 70 ? "让游戏停在冒险画面并且看得见，会自己打。" : "先回来收经验，再到小参谋重新算一次。") + (afk.kind === "league" ? "一直开着挂的话不用管。" : "") });
+  (afk?.swaps || []).forEach((s, k) => out.push({ name: "buddy:" + k, key: `buddy|${s.at}|${s.to}`, at: s.at, late: 12 * H, on: notify && !afkOff && !buddyMute, // 伙伴练满了，该换下一只
+    title: `该换伙伴了：换成${s.toName}`,
+    message: `${s.fromName}应该练满了。在游戏里点开${s.toName}的详情，点爱心球图标。换好后回小参谋点“换好了，重新算”${s.save ? `，能提前约 ${s.save} 分钟通关` : ""}。` }));
+  for (const b of berries || []) if (b.end) {
+    const left = Math.round((b.end - Date.now()) / 60000);
+    out.push({ name: "berry:" + b.id, key: `berry|${b.id}|${b.end}`, at: b.end - ahead * 60000, late: ahead * 60000 + 2 * H, on: notify && !berryOff && !b.mute,
+      title: left > 0 ? `${b.name}还剩约 ${left} 分钟` : `${b.name}到时间了`, message: "记得回游戏里自己吃一个，再到小参谋点“读取游戏”。" });
   }
-  if (a.name.startsWith("buddy:")) { // 伙伴练满了，该换下一只
-    const { afk, buddyMute, afkOff, notify = true } = await chrome.storage.local.get(["afk", "buddyMute", "afkOff", "notify"]), s = afk?.swaps?.[+a.name.slice(6)];
-    if (!notify || afkOff || buddyMute || !s) return;
-    chrome.notifications.create("buddy", {
-      type: "basic",
-      iconUrl: "icon.png",
-      title: `该换伙伴了：换成${s.toName}`,
-      message: `${s.fromName}应该练满了。在游戏里点开${s.toName}的详情，点爱心球图标。换好后回小参谋点“换好了，重新算”${s.save ? `，能提前约 ${s.save} 分钟通关` : ""}。`,
-      priority: 2,
-      requireInteraction: true
-    });
-    return;
+  return out;
+}
+// 每次用新编号：编号一样的话，上一条还留在通知中心时，Windows 会悄悄换掉它而不弹出来
+async function ring(kind, title, message) {
+  const all = await chrome.notifications.getAll(); await Promise.all(Object.keys(all).filter(id => id.split("-")[0] === kind).map(id => chrome.notifications.clear(id)));
+  await chrome.notifications.create(`${kind}-${Date.now()}`, { type: "basic", iconUrl: "icon.png", title, message, priority: 2, requireInteraction: true });
+  chrome.action.setBadgeBackgroundColor({ color: "#c0392b" }); chrome.action.setBadgeText({ text: "!" });
+  const { mute = false } = await chrome.storage.local.get("mute"); if (!mute) await beep().catch(e => console.warn(e));
+}
+// 响一声：打全屏游戏时 Windows 会自动开勿扰，弹窗出不来，声音还听得见
+async function beep() {
+  if (!chrome.offscreen) return;
+  if (!(await chrome.offscreen.hasDocument())) await chrome.offscreen.createDocument({ url: "sound.html", reasons: ["AUDIO_PLAYBACK"], justification: "到点响一声" });
+  await chrome.runtime.sendMessage({ to: "sound" });
+}
+let line = Promise.resolve();
+const sync = () => line = line.then(async () => {
+  const s = await chrome.storage.local.get([...KEYS, "told"]), told = s.told || {}, now = Date.now(), want = new Map(), due = []; let dirty = false;
+  for (const p of plans(s)) {
+    if (told[p.key]) continue;
+    if (p.at > now) { if (p.on) want.set(p.name, p.at); continue; }
+    told[p.key] = now; dirty = true; if (p.on && now - p.at < p.late) due.push(p); // 关着的、过了太久的，不再补叫
   }
-  if (!a.name.startsWith("berry:")) return;
-  const id = a.name.slice(6);
-  const { berries = [], berryOff, notify = true } = await chrome.storage.local.get(["berries", "berryOff", "notify"]);
-  if (!notify || berryOff) return;
-  const b = berries.find((x) => x.id === id);
-  if (!b || !b.end || b.mute) return;
-  const left = Math.round((b.end - Date.now()) / 60000);
-  chrome.notifications.create("berry-" + id, {
-    type: "basic",
-    iconUrl: "icon.png",
-    title: left > 0 ? `${b.name}还剩约 ${left} 分钟` : `${b.name}到时间了`,
-    message: "记得回游戏里自己吃一个，再到小参谋点“读取剩余时间”。",
-    priority: 2
-  });
+  for (const [k, t] of Object.entries(told)) if (now - t > 3 * 86400000) { delete told[k]; dirty = true; }
+  if (dirty) await chrome.storage.local.set({ told, ...(due.length ? { lastBell: { at: now, title: due[due.length - 1].title } } : {}) });
+  for (const a of await chrome.alarms.getAll()) if (a.name === "tick" ? !want.size : !want.has(a.name)) await chrome.alarms.clear(a.name);
+  for (const [name, when] of want) { const a = await chrome.alarms.get(name); if (!a || Math.abs(a.scheduledTime - when) > 500) await chrome.alarms.create(name, { when }); }
+  if (want.size && !(await chrome.alarms.get("tick"))) await chrome.alarms.create("tick", { periodInMinutes: 5 }); // 有事等着时每 5 分钟核对一次，闹钟万一丢了也能补上
+  for (const p of due) await ring(p.name.split(":")[0], p.title, p.message);
+}).catch(e => console.warn(e));
+chrome.alarms.onAlarm.addListener(sync);
+chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && KEYS.some(k => k in c)) sync(); });
+chrome.runtime.onInstalled.addListener(sync); // 重新加载插件会丢掉闹钟，照存的数据补上
+chrome.runtime.onStartup.addListener(sync);
+chrome.runtime.onMessage.addListener((m, _, done) => {
+  if (m?.to !== "back") return;
+  if (m.do === "try") { ring("try", "这是试弹的提醒", "能看到这个弹窗，到点就能叫到你。").then(() => done(true), e => done(String(e))); return true; }
+  if (m.do === "seen") chrome.action.setBadgeText({ text: "" });
 });
 // 点通知：切到已经打开的游戏页，没有就打开
 chrome.notifications.onClicked.addListener(async (id) => {
-  chrome.notifications.clear(id);
+  chrome.notifications.clear(id); chrome.action.setBadgeText({ text: "" });
   const [tab] = await chrome.tabs.query({ url: chrome.runtime.getManifest().host_permissions });
   if (!tab) return chrome.tabs.create({ url: "https://pokecatch-online.app/" });
   await chrome.tabs.update(tab.id, { active: true });

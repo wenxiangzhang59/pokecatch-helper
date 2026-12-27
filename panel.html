@@ -96,6 +96,15 @@
 
 <section id="grow" hidden>
   <p class="lead">手上的糖果、道具和金币怎么花最划算。每次算之前会自动读最新的。</p>
+  <fieldset class="seg" id="growSwap"><legend>换宝可梦</legend>
+    <label><input type="radio" name="gswap" value="1"><span>可以换</span></label>
+    <label><input type="radio" name="gswap" value="0"><span>不换，就用这六只</span></label>
+  </fieldset>
+  <fieldset class="seg" id="growCandy"><legend>糖果</legend>
+    <label><input type="radio" name="gcandy" value="all"><span>都能用</span></label>
+    <label><input type="radio" name="gcandy" value="norare"><span>不用神奇糖果</span></label>
+    <label><input type="radio" name="gcandy" value="none"><span>都不用</span></label>
+  </fieldset>
   <button id="boost" class="primary wide">算怎么变强</button>
   <div id="growBy"></div>
   <details id="resBox"><summary id="resSum"></summary><div id="res"></div></details>
@@ -162,7 +171,11 @@
 </section>
 
 <section id="berry" hidden>
-  <div class="set"><label><input type="checkbox" id="notify"> 全部通知</label></div>
+  <div class="set"><label><input type="checkbox" id="notify"> 全部通知</label><label class="bell"><input type="checkbox" id="loud"> 响一声</label><button id="tryBell">试弹一个</button></div>
+  <p class="hint" id="lastBell"></p>
+  <div class="note" id="tryNote" hidden><p id="tryBad" hidden><b>浏览器没让弹。</b>去 Windows 设置 → 系统 → 通知，把 Microsoft Edge 打开。</p>
+    <p>看到弹窗了就没问题。只听到声音、没看到弹窗，多半是 Windows 开了“请勿打扰”，通知被直接收进了通知中心。</p>
+    <p>玩全屏游戏时 Windows 会自动开勿扰。想照样弹：设置 → 系统 → 通知 → “自动打开请勿打扰”，把“玩游戏时”和“全屏使用应用时”取消。不想改的话，留着“响一声”就行。</p></div>
   <div class="headset"><h2>挂机提醒</h2><label class="bell"><input type="checkbox" id="afkAll" aria-label="挂机提醒总开关"> 开启</label></div>
   <p class="lead">游戏看不见时算挂机：回来会补算经验，但不会打馆主。离开前点一下，练得差不多了就叫你。</p>
   <fieldset id="afkGoal" class="seg"><legend>叫我的时机</legend>
@@ -193,7 +206,7 @@
     <p class="hint">经验果子是凰梨果，金币果子是兰萨果，各 +25%。</p>
     <p class="hint">自动吃果子、自动打馆主会被游戏规则算作弊，所以这里只提醒。</p>
     <p class="hint">挂机时间按游戏的经验公式估算，路上的对手用常见的，误差可能有几成。每次挂机回来再算一次，会按实际涨的经验校准。</p>
-    <p class="hint">浏览器在运行才会弹通知。没弹的话，检查系统里 Edge 的通知权限。</p>
+    <p class="hint">浏览器在运行才会弹通知。每件事只叫一次；电脑睡着时错过的，醒来会补叫。没弹的话，点最上面的“试弹一个”看看。</p>
   </details>
 </section>
 

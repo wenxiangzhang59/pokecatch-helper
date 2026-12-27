@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, found: [], far: null, mood: null, autoOff: false, dex: [], money: null, budget: null, thrift: false, saveRare: false, slow: false, teamAt: 0, afk: null, afkGoal: "90", afkMute: false, afkOff: false, berryOff: false, xpRate: 1, buddy: null, buddyMute: false, dexView: "here", wildSeen: null, leagueTop: null };
+const state = { mons: {}, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, found: [], far: null, mood: null, autoOff: false, dex: [], money: null, budget: null, thrift: false, candy: null, keepSix: false, slow: false, teamAt: 0, afk: null, afkGoal: "90", afkMute: false, afkOff: false, berryOff: false, xpRate: 1, buddy: null, buddyMute: false, dexView: "here", wildSeen: null, leagueTop: null };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -27,10 +27,10 @@ function keepThumbs(list) {
 }
 let toastTimer;
 function toast(s) { const t = $("#toast"); t.textContent = s; t.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 3200); }
-// 同时开着几个侧边栏时互相同步盒子，免得旧的把新的盖掉
-const others = new BroadcastChannel("pokecatch-box"), shared = () => ({ mons: state.mons, team: state.team });
+// 同时开着几个侧边栏时互相同步盒子和提醒，免得旧的把新的盖掉
+const others = new BroadcastChannel("pokecatch-box"), SHARED = ["mons", "team", "afk", "afkGoal", "afkMute", "afkOff", "buddyMute", "buddy", "berries", "berryOff", "ahead", "notify", "xpRate"], shared = () => Object.fromEntries(SHARED.map(k => [k, state[k]]));
 const save = () => { others.postMessage(shared()); return chrome.storage.local.set(state); };
-others.onmessage = e => { Object.assign(state, e.data); rebuildBox(); renderBox(); };
+others.onmessage = e => { Object.assign(state, e.data); rebuildBox(); renderBox(); if (state.berries && !$("#berry").hidden) { berrySig = ""; drawBells(); $("#ahead").value = state.ahead; renderBerries(); renderAfk(); } };
 // 每一只都按游戏里的编号记在 mons 里；box（种类→最高等级）和 locked 由它推出来
 function rebuildBox() {
   state.box = {}; state.locked = {};
@@ -276,8 +276,8 @@ function renderGuide() {
 
 $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
-  state.berries.forEach(b => { b.end = 0; delete b.qty; schedule(b); });
-  Object.assign(state, { mons: {}, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, saveRare: false, afk: null, xpRate: 1, buddy: null }); scheduleAfk();
+  state.berries.forEach(b => { b.end = 0; delete b.qty; });
+  Object.assign(state, { mons: {}, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, candy: "all", keepSix: false, afk: null, xpRate: 1, buddy: null }); drawGrowOpts(); scheduleAfk();
   rebuildBox(); tradeRows = []; pairs.clear(); asked.clear(); wantMe = null; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
@@ -559,9 +559,12 @@ function renderRes() {
     state.itemsAt ? line("背包", has.length ? has.map(k => `${nameOf(k)}×${state.items[k]}`).join("、") : "没有糖果和进化道具") : "",
     state.itemsAt ? line("商店能买", `${sold.map(k => `${nameOf(k)}（${yen(CANDY[k].price)}）`).join("、")}${evo.length ? `；找到过所以开卖的进化道具：${evo.map(nameOf).join("、")}` : ""}`) : "",
     el("div", { className: "resgrid" }, el("label", {}, el("span", { textContent: "最多花多少金币" }), el("input", { type: "number", min: 0, value: state.budget ?? "", placeholder: state.money === null ? "全部" : `全部 ${yen(state.money)}`, ariaLabel: "金币预算", onchange: e => { state.budget = e.target.value === "" ? null : Math.max(0, Math.round(+e.target.value || 0)); save(); renderRes(); staleGrow(); } }))),
-    el("fieldset", { className: "seg" }, el("legend", { textContent: "花法" }), [[false, "全部用上"], [true, "够过关就停"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "thrift", checked: !!state.thrift === v, onchange: () => { state.thrift = v; save(); regrow(); } }), el("span", { textContent: t })))),
-    el("fieldset", { className: "seg" }, el("legend", { textContent: "神奇糖果" }), [[false, "不够时才用"], [true, "留着不用"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "rare", checked: !!state.saveRare === v, onchange: () => { state.saveRare = v; save(); regrow(); } }), el("span", { textContent: t })))));
+    el("fieldset", { className: "seg" }, el("legend", { textContent: "花法" }), [[false, "全部用上"], [true, "够过关就停"]].map(([v, t]) => el("label", {}, el("input", { type: "radio", name: "thrift", checked: !!state.thrift === v, onchange: () => { state.thrift = v; save(); regrow(); } }), el("span", { textContent: t })))));
 }
+// 换不换、用不用糖果：放在最上面，改了马上重算
+const drawGrowOpts = () => { $(`#growSwap [value="${state.keepSix ? 0 : 1}"]`).checked = true; $(`#growCandy [value="${state.candy}"]`).checked = true; };
+$("#growSwap").onchange = e => { state.keepSix = e.target.value === "0"; save(); regrow(); };
+$("#growCandy").onchange = e => { state.candy = e.target.value; save(); regrow(); };
 // 资源变了：旧结果留着看，但说清楚已经过时，等你自己点重算
 function staleGrow() {
   renderRes(); if (!$("#growOut h2") || $("#growOut .stale")) return;
@@ -603,15 +606,16 @@ function boostNow() {
   const lg = leagueAt(), cap = capFor(currentFoes()), foes = lg ? leagueAim(lg) : currentFoes(), out = $("#growOut"), by = goByNow(), opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
   const { own, current: cur, mine } = myMons(cap), known1 = mine.filter(m => !m.unk), back = t => t.map(m => own.get(m.src.id));
   const pool = up => known1.map(m => { const lv = Math.max(m.lv, Math.min(cap, m.lv + up)); return { p: stageAt(m.src, lv), src: m.src, lv }; }), all99 = mine.map(m => fullOf(m, cap));
-  const aimTeam = by === "region" ? conquerTeam(all99, leadersLeft(), localOf, longOf, opt) : by === "long" ? longTeam(all99, longOf, opt) : by === "mix" ? balancedTeam(all99, foes, longOf, opt).team : [];
+  const candy = state.candy || "all", keep6 = state.keepSix && cur.length > 0; // 不换：只在现在这几只里想办法
+  const aimTeam = keep6 ? [] : by === "region" ? conquerTeam(all99, leadersLeft(), localOf, longOf, opt) : by === "long" ? longTeam(all99, longOf, opt) : by === "mix" ? balancedTeam(all99, foes, longOf, opt).team : [];
   const teams = [...(aimTeam.length ? [aimTeam] : []),
-    ...[0, 2, 5, 10, 99].map(k => recommend(pool(k), foes, opt)?.team || [])];
+    ...(keep6 ? [] : [0, 2, 5, 10, 99].map(k => recommend(pool(k), foes, opt)?.team || []))];
   // 目标阵容：和“队伍”页“从盒子推荐”是同一套（都假设练满）。等级不够时先只换几只，剩下的以后再换
-  const target = back(aimTeam), prize = by === "region" ? localOf : longOf, some = cur.length ? [target, ...(by === "mix" ? [back(longTeam(all99, longOf, opt))] : [])].flatMap(t => partSwaps(cur, t.filter(m => !m.unk || cur.includes(m)), prize, opt.oneLegend)) : [];
+  const target = back(aimTeam), prize = by === "region" ? localOf : longOf, some = cur.length && !keep6 ? [target, ...(by === "mix" ? [back(longTeam(all99, longOf, opt))] : [])].flatMap(t => partSwaps(cur, t.filter(m => !m.unk || cur.includes(m)), prize, opt.oneLegend)) : [];
   // 看重的目标，都折成 0–100
   const tourOf = ms => { const t = tour(ms.map(m => m.p || m.src), leadersLeft()).map(x => x.rate); return { avg: Math.round(t.reduce((a, b) => a + b, 0) / t.length), min: Math.min(...t) }; }, longAvg = ms => ms.reduce((a, m) => a + longOf(m.src), 0) / ms.length;
   const aim = { current: cur, ...(by === "region" ? { now: 0.5, goal: ps => { const t = tourOf(ps); return 0.7 * t.avg + 0.3 * t.min; } } : by === "long" ? { now: 0.3, goal: longAvg } : by === "mix" ? { now: 1, goal: ps => 0.5 * longAvg(ps) } : {}) };
-  const money = state.budget ?? state.money ?? 0, res = { items: state.saveRare ? { ...state.items, [RARE]: 0 } : state.items, money, badges: badgesNow(), regions: REGIONS.slice(0, genNow()), shop: shopNow(), max: !state.thrift, ahead: state.region === "自定义" ? [] : leadersLeft().slice(1, 4).flatMap(foesOf) };
+  const money = state.budget ?? state.money ?? 0, res = { items: candy === "all" ? state.items : { ...state.items, [RARE]: 0, ...(candy === "none" ? Object.fromEntries(Object.keys(CANDY).map(k => [k, 0])) : {}) }, money, badges: candy === "none" ? -1 : badgesNow(), regions: REGIONS.slice(0, genNow()), shop: shopNow(), max: !state.thrift, ahead: state.region === "自定义" ? [] : leadersLeft().slice(1, 4).flatMap(foesOf) };
   let r = boostPlan([...teams.map(back).filter(t => t.every(m => !m.unk)), ...some], foes, cap, res, aim), enough = null;
   const same = () => ({ ...aim, current: r.same ? cur : [] });
   if (!state.thrift) { const x = boostPlan([r.start], foes, cap, { ...res, max: false }, same()); if (x.rate >= Math.min(97, r.rate - 2)) enough = x; } // 只为过这一章要花多少
@@ -630,7 +634,13 @@ function boostNow() {
   if (fed.length) step("这样喂", list(fed.map(m => { const s0 = old(m), p0 = stageAt(m.src, s0.lv);
     return row(m.p, `${p0.name} Lv.${s0.lv} → ${m.p !== p0 ? m.p.name + " " : ""}Lv.${m.lv}`, `${pct(s0)}${m.use[RARE] && m.mid > s0.lv ? `先喂 ${names({ ...m.use, [RARE]: 0 })} 到 Lv.${m.mid}，再用神奇糖果×${m.use[RARE]}` : names(m.use)}${m.p !== p0 && !m.evo.length ? `，途中会进化${evoNeeds(p0, m.p) ? "。" + evoNeeds(p0, m.p) : ""}` : ""}`); })));
   const pin = state.berries.find(b => b.key === "pinap-berry");
-  const maxed = left.length ? winRate(r.team.map(m => atFull(m.p, m.lv, cap)), foes) : r.rate;
+  const maxed = left.length ? winRate(r.team.map(m => atFull(m.p, m.lv, cap)), foes) : r.rate, maxNow = cur.length ? winRate(cur.map(m => fullOf(m, cap)), foes) : null;
+  // 不换的时候也说一句换了会怎样：都按练满比
+  let swapSay = null;
+  if (keep6 && Object.keys(state.box).length) {
+    const best = recommend(all99, foes, opt), rate = best ? winRate(best.team, foes) : 0, ins = best ? best.team.filter(m => !cur.some(c => c.src === m.src)) : [], win = rate - Math.max(maxed, maxNow ?? 0);
+    swapSay = el("p", { id: "swapSay", className: "note" }, ins.length && win >= 3 ? [`要是愿意换，练满后约能到 `, el("b", { textContent: `${rate}%` }), `：换上${ins.map(m => m.src.name).join("、")}。想看怎么换，上面选“可以换”。`] : "这一章换人也不会更好，用现在的六只就行。");
+  }
   if (left.length) step(r.rate >= 95 ? "打怪练级（可以不练）" : "剩下的靠打怪练", el("p", { textContent: r.rate >= 95 ? `上面的 ${r.rate}% 没算这一步，不练也能过这一章。想练满的话：` : `上面的 ${r.rate}% 没算这一步。全部练到上限 Lv.${cap}，大约能到 ${Math.max(maxed, r.rate)}%。` }), el("p", { textContent: `${left.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
   // 目标里还没换上的：写清楚替谁、差几级、要多少金币
   const later = target.filter(m => !r.team.some(x => x.src === m.src)); // 下面设伙伴也要用
@@ -673,18 +683,19 @@ function boostNow() {
       keep ? null : el("button", { id: "setBuddy", textContent: "设好了", onclick: () => { state.buddy = id; save(); drawBuddy(); $("#boost").click(); } }),
       el("p", { className: "hint", textContent: `${state.buddy ? `按现在的伙伴是${byId.get(state.buddy).name}算。` : "还不知道你现在的伙伴是谁。"}和“提醒”页用同一套算法${fed.length || up.length || evoNow.length ? "，这里是照上面的步骤做完以后的" : ""}。` }));
   }
-  const kept = Object.keys(CANDY).filter(k => r.items[k] > 0).map(k => `${nameOf(k)}×${r.items[k]}`);
+  const kept = Object.keys(CANDY).filter(k => candy !== "none" && r.items[k] > 0).map(k => `${nameOf(k)}×${r.items[k]}`);
   const full = r.team.every(m => m.lv >= cap);
   if (full && fed.length) tips.push(`六只都练到了这一章的上限 Lv.${cap}，再喂会浪费。`);
   else if (!fed.length && r.start.every(m => m.lv >= cap)) tips.push(`六只都已经到这一章的上限 Lv.${cap}，现在喂糖果会浪费，所以没让你买。打完这一章、上限提高后再来算一次。`);
   if (r.spent) tips.push(`花 ${yen(r.spent)} 金币，剩 ${yen(money - r.spent)}。` + (!state.thrift && enough && enough.spent < r.spent ? `只求过这一章的话，${enough.spent ? `花 ${yen(enough.spent)} 就够` : "不花金币也够"}。` : ""));
   else if (!money) tips.push(state.money === null ? "还没读到金币，所以没算购买。" : "金币预算是 0，所以没算购买。");
+  else if (candy === "none") tips.push("按你的选择，没买也没喂糖果。");
   else if (state.thrift) tips.push(r.rate >= 97 ? "不需要买糖果，不花金币就够过关了。" : "再买糖果也帮不上多少，金币先留着。");
   else if (full) { if (fed.length) tips.push("不需要买糖果，手上的就够把六只喂到上限。"); }
   else tips.push("金币不够再升一级，先留着。");
-  const usedRare = r.team.reduce((a, m) => a + (m.use[RARE] || 0), 0), keptRare = state.saveRare ? state.items[RARE] || 0 : r.items[RARE] || 0, b = badgesNow();
+  const usedRare = r.team.reduce((a, m) => a + (m.use[RARE] || 0), 0), keptRare = candy !== "all" ? state.items[RARE] || 0 : r.items[RARE] || 0, b = badgesNow();
   if (usedRare) tips.push(`神奇糖果用了 ${usedRare} 颗，都用在最费经验的几级，一颗约省 ${yen(rareWorth(cap - 1, b))} 金币。`);
-  if (keptRare) tips.push(`神奇糖果×${keptRare} ${state.saveRare ? "按你的选择留着" : "这次不用，留着更值"}：现在一颗约顶 ${yen(rareWorth(cap - 1, b))} 金币，到 Lv.80 约顶 ${yen(rareWorth(80, 8))}。`);
+  if (keptRare) tips.push(`神奇糖果×${keptRare} ${candy !== "all" ? "按你的选择留着" : "这次不用，留着更值"}：现在一颗约顶 ${yen(rareWorth(cap - 1, b))} 金币，到 Lv.80 约顶 ${yen(rareWorth(80, 8))}。`);
   // 还能用道具进化、但这次没安排的，说清楚为什么
   const wait = r.team.flatMap(m => m.p.next.filter(q => q.item && EVO_ITEMS[q.item] && !(r.items[q.item] > 0)).map(q => {
     const [name, price] = EVO_ITEMS[q.item], who = `${m.p.name}→${q.name} 要${name}`;
@@ -704,12 +715,12 @@ function boostNow() {
   const line = (label, a, b, u) => el("tr", {}, el("th", { textContent: label }), el("td", { textContent: a === null ? "—" : `${a}${u}` }), el("td", { className: a === null || b >= a ? "good" : "bad", textContent: `${b}${u}` }));
   const ps = r.team, cp = cur, ta = by === "region" && cur.length ? tourOf(cp) : null, tb = by === "region" ? tourOf(ps) : null, la = cur.length ? Math.round(longAvg(cp)) : null, lb = Math.round(longAvg(ps));
   out.replaceChildren(...[
-    el("h2", { textContent: changed ? "优化后预览" : "现在的队伍就很好，不用动" }),
+    el("h2", { textContent: changed ? "优化后预览" : keep6 || candy === "none" ? "照你选的，没有别的要做" : "现在的队伍就很好，不用动" }),
     changed && cur.length ? el("div", { className: "lineup was" }, el("span", { className: "cap", textContent: "现在" }), cur.map(m => card(m.src, m.lv))) : null,
     el("div", { className: "lineup" }, changed ? el("span", { className: "cap", textContent: "优化后" }) : null, after),
     el("table", { className: "cmp" }, el("tr", {}, el("th"), el("th", { textContent: "现在" }), el("th", { textContent: "优化后" })),
-      line(lg ? `打赢${leagueName(lg.list.find(l => foesOf(l) === foes))}` : "这一章通关率", before, r.rate, "%"), tb ? line(`${state.region}剩下的平均`, ta && ta.avg, tb.avg, "%") : null, tb ? line("其中最难的一场", ta && ta.min, tb.min, "%") : null, by === "mix" || by === "long" ? line("平均长期分", la, lb, "") : null),
-    lg ? leagueBox(cur, r.team, lg) : roadBox(r.team, foes), lgTime,
+      line(lg ? `打赢${leagueName(lg.list.find(l => foesOf(l) === foes))}` : "这一章通关率", before, r.rate, "%"), line(`都练满 Lv.${cap} 后`, maxNow, Math.max(maxed, r.rate), "%"), tb ? line(`${state.region}剩下的平均`, ta && ta.avg, tb.avg, "%") : null, tb ? line("其中最难的一场", ta && ta.min, tb.min, "%") : null, by === "mix" || by === "long" ? line("平均长期分", la, lb, "") : null),
+    swapSay, lg ? leagueBox(cur, r.team, lg) : roadBox(r.team, foes), lgTime,
     changed ? el("p", { className: "hint", textContent: `“优化后”是照下面步骤换人、进化、喂完糖果就去打${left.length ? "，不算之后打怪练的级" : ""}。${free === before ? "" : `只换人和进化是 ${free}%。`}` }) : null,
     autoNote(), tips.length ? el("ul", { className: "tips" }, tips.map(t => el("li", { textContent: t }))) : null, ...steps,
     wait.length ? el("details", {}, el("summary", { textContent: `还能用道具进化的（${wait.length}）` }), el("ul", { className: "tips" }, wait.map(t => el("li", { textContent: t })))) : null,
@@ -1073,17 +1084,13 @@ function drawBells() {
   $("#notify").checked = state.notify; $("#aheadWrap").hidden = !berryOn();
   for (const [id, on] of [["#afkAll", afkOn()], ["#berryAll", berryOn()]]) { $(id).checked = on; $(id).disabled = !state.notify; }
 }
-function schedule(b) {
-  chrome.alarms.clear("berry:" + b.id);
-  if (berryOn() && !b.mute && b.end > Date.now()) chrome.alarms.create("berry:" + b.id, { when: Math.max(Date.now() + 1000, b.end - state.ahead * 60000) });
-}
 const MAIN_BERRIES = ["pinap-berry", "lansat-berry"];
 const BERRY_NAMES = { "pinap-berry": "经验果子（凰梨果）", "lansat-berry": "金币果子（兰萨果）", "razz-berry": "蔓莓果", "cheri-berry": "樱子果", "bluk-berry": "墨莓果", "nanab-berry": "蕉香果", "enigma-berry": "谜芝果", "starf-berry": "星桃果", "rowap-berry": "雾莲果", "pomeg-berry": "榴石果" };
 // buffs：存档里正在生效的 [{key, until}]；没列出来的就是没在生效
 function syncBerries(buffs, items) {
   if (!state.berries) return; const now = Date.now();
   for (const x of buffs) if (x.until > now && !state.berries.some(b => b.key === x.key)) state.berries.push({ id: x.key, key: x.key, name: BERRY_NAMES[x.key] || x.key });
-  for (const b of state.berries) { const x = buffs.find(y => y.key === b.key); b.end = x && x.until > now ? x.until : 0; b.qty = items[b.key] || 0; schedule(b); }
+  for (const b of state.berries) { const x = buffs.find(y => y.key === b.key); b.end = x && x.until > now ? x.until : 0; b.qty = items[b.key] || 0; }
   if (!$("#berry").hidden) renderBerries();
 }
 function renderBerries() {
@@ -1099,7 +1106,7 @@ function renderBerries() {
     el("span", { className: "main" }, el("b", { textContent: name }), el("small", { textContent: b.qty != null ? `背包剩 ${b.qty} 个` : "" })),
     el("span", { className: "time" + (b.end > now ? "" : " idle"), textContent: clock(b) }),
     berryOn() && el("label", { className: "bell" }, el("input", { type: "checkbox", checked: !b.mute, ariaLabel: `${name}到期提醒`, onchange: e => {
-      b.mute = !e.target.checked; schedule(b); save(); berrySig = ""; renderBerries(); toast(`${name}${b.mute ? "不再提醒" : "到期会提醒"}`);
+      b.mute = !e.target.checked; save(); berrySig = ""; renderBerries(); toast(`${name}${b.mute ? "不再提醒" : "到期会提醒"}`);
     } }), " 提醒")); })));
 }
 let berrySig = "";
@@ -1107,25 +1114,25 @@ let berrySig = "";
 const wakeBerries = () => { if (berryOn() && state.berries.every(b => b.mute)) state.berries.forEach(b => { b.mute = false; }); };
 const wakeAfk = () => { if (afkOn() && state.afkMute && state.buddyMute) state.afkMute = state.buddyMute = false; };
 function applyBells(text) {
-  state.berries.forEach(schedule); if (state.afk?.end > Date.now()) planAfk(); else scheduleAfk();
+  if (state.afk?.end > Date.now()) planAfk(); else scheduleAfk();
   drawBells(); berrySig = ""; save(); renderBerries(); renderAfk(); toast(text);
 }
 $("#notify").onchange = e => { state.notify = e.target.checked; wakeBerries(); wakeAfk(); applyBells(state.notify ? "已开启通知" : "已关闭全部通知"); };
 $("#afkAll").onchange = e => { state.afkOff = !e.target.checked; wakeAfk(); applyBells(state.afkOff ? "挂机和换伙伴都不提醒了，时间照样能算" : "挂机提醒已开启"); };
 $("#berryAll").onchange = e => { state.berryOff = !e.target.checked; wakeBerries(); applyBells(state.berryOff ? "果子到期不提醒了，倒计时照样能看" : "果子提醒已开启"); };
-$("#ahead").onchange = e => { state.ahead = Math.min(60, Math.max(0, +e.target.value || 0)); e.target.value = state.ahead; state.berries.forEach(schedule); save(); };
+$("#ahead").onchange = e => { state.ahead = Math.min(60, Math.max(0, +e.target.value || 0)); e.target.value = state.ahead; save(); };
+$("#loud").onchange = e => { chrome.storage.local.set({ mute: !e.target.checked }); toast(e.target.checked ? "到点会响一声" : "到点只弹窗，不出声"); };
+$("#tryBell").onclick = async () => { const r = await chrome.runtime.sendMessage({ to: "back", do: "try" }).catch(e => String(e)), ok = r === true && await chrome.notifications.getPermissionLevel() === "granted"; $("#tryNote").hidden = false; $("#tryBad").hidden = ok; };
+// 上次什么时候叫过你
+async function drawLast() { const { lastBell: l, mute = false } = await chrome.storage.local.get(["lastBell", "mute"]); $("#loud").checked = !mute; $("#lastBell").textContent = l ? `上次叫你：${clockOf(l.at)}，${l.title}` : ""; }
+chrome.storage.onChanged.addListener(c => { if (c.lastBell) drawLast(); });
 setInterval(() => { if (!$("#berry").hidden) { renderBerries(); tickAfk(); } }, 1000);
 
 // ---------- 挂机提醒 ----------
 // 只在你点的时候读一次队伍，算好时间后交给浏览器闹钟；不碰游戏，也不在后台看游戏
 const spanOf = ms => { const m = Math.max(1, Math.round(ms / 60000)), h = Math.floor(m / 60); return (h ? `${h} 小时` : "") + (h && m % 60 ? " " : "") + (m % 60 || !h ? `${m % 60} 分钟` : ""); };
 const clockOf = t => { const d = new Date(t), n = new Date(), day = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(n).setHours(0, 0, 0, 0)) / 864e5); return (day === 1 ? "明天 " : day > 1 ? `${day} 天后 ` : "") + `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
-function scheduleAfk() {
-  chrome.alarms.clear("afk"); chrome.alarms.clear("afk2"); /* 2.1.2、2.1.3 用过 */ for (let k = 0; k < 8; k++) chrome.alarms.clear("buddy:" + k);
-  const a = state.afk; if (!a || !afkOn()) return;
-  if (a.end > Date.now() && !state.afkMute) chrome.alarms.create("afk", { when: a.end });
-  if (!state.buddyMute) (a.swaps || []).forEach((s, k) => { if (s.at > Date.now()) chrome.alarms.create("buddy:" + k, { when: s.at }); });
-}
+const scheduleAfk = () => save(); // 闹钟由 background.js 照存下来的数据排，这里只管存
 const roadBand = cap => { const i = state.leader - 1, prev = i >= 0 ? capOf(LEADERS.filter(l => l[0] === state.region)[i]) : 2; return [Math.min(prev, cap - 1), cap - 1]; };
 const SET_BUDDY = "在游戏里点开它的详情，点爱心球图标就行";
 // 之后几点换谁，两页写法一样
@@ -1298,7 +1305,7 @@ $("#afkGoal").onchange = e => { state.afkGoal = e.target.value; staleGrow(); sav
 // 挂机回来读到队伍：换了章节就取消；还是这一章就拿实际涨的经验校准速度
 function backFromAfk() {
   const a = state.afk; if (!a) return;
-  if (state.follow && a.key !== chapKey()) { state.afk = null; scheduleAfk(); renderAfk(); return; }
+  if (state.follow && a.key !== chapKey()) { if (a.end > Date.now()) toast("已经换了章节，上一章的挂机提醒取消了"); state.afk = null; scheduleAfk(); renderAfk(); return; }
   const ms = Math.min(Date.now() - a.from, AWAY.maxMs); if (!a.snap || ms < 20 * 60000 || a.key !== chapKey()) return;
   // 比较还没到上限的那几只一共涨了多少，反推速度倍数
   const pairs = a.team.map(m => [m, state.team.find(x => x.id === m.id)]).filter(([m, t]) => t && t.lv && t.lv < a.cap && t.lv >= m.lv && m.id !== a.buddy && !(a.swaps || []).some(s => s.to === m.id)); // 伙伴涨得特别快，不拿来比
@@ -1327,7 +1334,7 @@ function switchTab(id) {
   if (id === "dex") renderDex();
   if (id === "trade") drawMood();
   if (id === "berry") { // 有旧结论时顺手看一眼队伍，换过人就重算
-    renderBerries(); renderAfk();
+    renderBerries(); renderAfk(); drawLast(); chrome.runtime.sendMessage({ to: "back", do: "seen" }).catch(() => {});
     if (state.afk && state.tab !== "berry") freshen().then(() => renderAfk());
   }
   if (id === "guide") { renderGuide(); checkGame(); }
@@ -1345,13 +1352,13 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   $("#ver").textContent = `小参谋 ${chrome.runtime.getManifest().version}，按游戏 v0.6.35 适配`;
   state.berries ??= [{ id: "exp", key: "pinap-berry", name: "经验果子（凰梨果）", end: 0 }, { id: "coin", key: "lansat-berry", name: "金币果子（兰萨果）", end: 0 }];
   for (const b of state.berries) b.key ??= { exp: "pinap-berry", coin: "lansat-berry" }[b.id]; // 旧版本存下的数据补上编号
-  state.berries.filter(b => !b.key).forEach(b => chrome.alarms.clear("berry:" + b.id)); // 手动添加的果子已不再支持
   state.berries = state.berries.filter(b => b.key);
   for (const [id, key, name] of [["exp", "pinap-berry", "经验果子"], ["coin", "lansat-berry", "金币果子"]]) if (!state.berries.some(b => b.key === key)) state.berries.push({ id, key, name, end: 0 });
   $("#region").value = state.region; $("#ahead").value = state.ahead;
   if (state.afk?.stay) { const a = state.afk; a.early = a.end; a.end = a.stay.at; a.rate = a.stay.rate; a.swaps = a.swaps.slice(0, 1).map(s => ({ ...s, save: Math.round((a.end - a.early) / 60000) })); delete a.stay; scheduleAfk(); save(); } // 旧版记的两个通关时间，改成按没换的那个
   drawBells();
   if (state.tSort === "top") state.tSort = "long";
+  state.candy ??= (await chrome.storage.local.get("saveRare")).saveRare ? "norare" : "all"; drawGrowOpts();
   setSim(state.slow); $(`#slowBy [value="${+state.slow}"]`).checked = true;
   $("#tSort").value = state.tSort; $(`#goBy [value=${state.goBy}]`).checked = true; setTradeView(state.tView); $("#tSil").checked = state.tSil;
   fillLeaders(); renderBox(); renderFoes();
