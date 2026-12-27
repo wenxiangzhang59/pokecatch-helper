@@ -11,7 +11,7 @@
 <div id="top">
   <div id="ctx">
     <div id="ctxText"></div>
-    <button id="readChapter" class="primary" title="更新章节，并按游戏现在停在哪一页，跳到对应的功能">读取当前页</button>
+    <button id="readChapter" class="primary" title="把你的宝可梦、队伍、背包、果子和进度全部更新一遍">读取游戏</button>
   </div>
   <nav role="tablist">
     <button role="tab" data-tab="guide">指引</button>
@@ -34,12 +34,12 @@
 <div id="chapterOut" aria-live="polite"></div>
 
 <section id="guide" hidden>
-  <p class="lead">小参谋会看一眼你打开的游戏页面，帮你挑队伍、挑交换。它不会替你点游戏。跟着下面做一遍就会用了。</p>
+  <p class="lead">小参谋会读你的游戏存档，帮你挑队伍、挑交换。只看不改，也不会替你点游戏。跟着下面做一遍就会用了。</p>
   <ol id="steps"></ol>
   <details class="fold"><summary>这些词是什么意思</summary>
     <dl>
-      <dt>读取</dt><dd>你点一下，它就把当前游戏页面上的宝可梦抄进来。游戏里翻到哪一页，就只能读到哪一页，内容变了要再点一次。</dd>
-      <dt>盒子</dt><dd>小参谋记下的“你有哪些宝可梦”。推荐都从这里面挑。</dd>
+      <dt>读取</dt><dd>从游戏存在这个浏览器里的存档，一次读完你的宝可梦、队伍、伙伴、金币、背包、果子和进度。只读不改，也不碰登录信息。只有交换页的挂单要看画面，得先停在那一页。</dd>
+      <dt>盒子</dt><dd>你有的全部宝可梦。推荐都从这里面挑。</dd>
       <dt>通关率</dt><dd>模拟把这一章从头走到尾 2000 次，能过多少次。路上的野生、训练家和最后的守关战都算，回血点之间不回血，倒光一次就算没过。</dd>
       <dt>本章分</dt><dd>这只打当前对手有多强，满分 100。</dd>
       <dt>地区分（如“神奥”）</dt><dd>在这个地区，从你正在打的这一章往后好不好用。想先打通这个地区就看它。</dd>
@@ -51,7 +51,8 @@
   </details>
   <details class="fold"><summary>读不出来怎么办</summary>
     <ul>
-      <li>先看游戏是不是停在说明里写的那一页。</li>
+      <li>先进入你的存档，走几步再读。标题画面读不到。</li>
+      <li>读交换要停在交换页。</li>
       <li>刷新游戏页面，再读一次。刚更新过插件时一定要刷新。</li>
       <li>游戏语言用中文或英文。</li>
       <li>游戏刚更新过的话，可能要等插件适配，页面最底下写着适配的版本。</li>
@@ -61,20 +62,9 @@
 </section>
 
 <section id="box" hidden>
-  <p class="lead">记下你有哪些宝可梦。游戏停在哪一页都行，点一下全部读完。</p>
-  <button id="readBox" class="primary wide">读取我的宝可梦</button>
-  <p class="hint">从游戏存在这个浏览器里的存档读，只读不改。读不到时会改成看画面：停在“队伍/电脑”页，滚一屏、读一次，最后点确认。</p>
-  <div id="boxPreview"></div>
-  <div id="loose" class="note" hidden></div>
+  <div id="boxNone"></div>
   <div id="longBox"><h2>最值得长期养的</h2><div id="longList"></div></div>
-  <details class="fold"><summary>全部 <span id="boxCount"></span></summary><div id="boxList"></div></details>
-  <details class="fold"><summary>手动添加</summary>
-    <form id="addBox" class="row">
-      <input name="n" list="names" placeholder="名字" aria-label="宝可梦名字" autocomplete="off">
-      <input name="l" type="number" min="1" max="100" placeholder="等级" aria-label="等级">
-      <button>添加</button>
-    </form>
-  </details>
+  <details id="boxAll" class="fold"><summary>全部 <span id="boxCount"></span></summary><div id="boxList"></div></details>
 </section>
 
 <section id="team" hidden>
@@ -105,12 +95,7 @@
 </section>
 
 <section id="grow" hidden>
-  <p class="lead">手上的糖果、道具和金币怎么花最划算。先读背包和商店（先读哪个都行），再点“算怎么变强”。</p>
-  <div class="two">
-    <button id="readBag">读背包</button>
-    <button id="readShop">读商店</button>
-  </div>
-  <ul id="got" aria-live="polite"></ul>
+  <p class="lead">手上的糖果、道具和金币怎么花最划算。每次算之前会自动读最新的。</p>
   <button id="boost" class="primary wide">算怎么变强</button>
   <div id="growBy"></div>
   <details id="resBox"><summary id="resSum"></summary><div id="res"></div></details>
@@ -185,7 +170,7 @@
   </fieldset>
   <div class="set"><label>现在的伙伴 <select id="buddyPick" aria-label="现在的伙伴"></select></label>
     <label class="bell"><input type="checkbox" id="buddyBell"> 提醒换伙伴</label></div>
-  <p class="hint">点“读取”时会自动认出伙伴。认错了可以自己选。</p>
+  <p class="hint">伙伴是从存档里读到的。想试试换别的，也可以自己选。</p>
   <button id="goAfk" class="primary wide">我要离开了，算算多久</button>
   <div id="afkOut" aria-live="polite"></div>
   <details class="fold"><summary>哪些情况算挂机</summary>
@@ -198,15 +183,14 @@
     </ul>
   </details>
   <div class="headset"><h2>果子提醒</h2><label class="bell"><input type="checkbox" id="berryAll" aria-label="果子提醒总开关"> 开启</label></div>
-  <p class="lead">盯着果子还剩多久。先回到游戏的冒险画面，再点下面的按钮。</p>
-  <button id="readBerry" class="wide">读取剩余时间</button>
+  <p class="lead">果子快到期时叫你。吃了新的，点右上角“读取游戏”更新时间。</p>
   <div class="set">
     <label id="aheadWrap">提前 <input id="ahead" type="number" min="0" max="60"> 分钟</label></div>
   <div id="berries"></div>
   <details class="fold"><summary>说明</summary>
-    <p class="hint">吃了新的果子就再读一次。想看还剩几个，先在游戏里打开背包再读。经验果子是凰梨果，金币果子是兰萨果，各 +25%。</p>
+    <p class="hint">经验果子是凰梨果，金币果子是兰萨果，各 +25%。</p>
     <p class="hint">自动吃果子、自动打馆主会被游戏规则算作弊，所以这里只提醒。</p>
-    <p class="hint">挂机时间按游戏的经验公式估算，路上的对手用常见的，误差可能有几成。每次挂机回来读一次队伍，会按实际涨的经验校准。</p>
+    <p class="hint">挂机时间按游戏的经验公式估算，路上的对手用常见的，误差可能有几成。每次挂机回来再算一次，会按实际涨的经验校准。</p>
     <p class="hint">浏览器在运行才会弹通知。没弹的话，检查系统里 Edge 的通知权限。</p>
   </details>
 </section>

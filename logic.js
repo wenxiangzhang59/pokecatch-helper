@@ -522,12 +522,11 @@ function settle(t, goal, items, money, badges, cap) {
   }
 }
 // 进化道具现在能不能在商店买。普通石头和连接线一直有；有的要到了对应地区；50 万的那些要先在冒险里找到第一个
-// shop：刚读到的商店 {open: {道具: 是否开放}, exact: 是不是当前章节读的}。开过的不会再关，没开的以后可能会开
+// shop：{open: {道具: 找到过没有}}
 const evoOnce = k => EVO_ITEMS[k][1] === 500000 && k !== "link-cable";
 function evoOpen(k, regions = [], shop = null) {
   const [, price, region] = EVO_ITEMS[k]; if (!price) return false;
-  if (shop?.open[k]) return true; if (shop?.exact) return false;
-  return !evoOnce(k) && (!region || regions.includes(region));
+  return evoOnce(k) ? !!shop?.open[k] : !region || regions.includes(region);
 }
 // lead：先把这些道具进化做了，再花剩下的 [[第几只, 进化成谁]]
 function spendOn(team, foes, cap, res, lead = []) {
