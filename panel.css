@@ -122,3 +122,4 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 .time .what{font-weight:700;overflow-wrap:anywhere}.time b{font-size:18px}.time .left{margin-left:8px;color:var(--mute)}.time p{margin:2px 0 0;font-size:13px;font-weight:400}.time .left{font-weight:400}.time.none b{font-size:15px}.time.due b{color:var(--main)}.time button{margin-top:6px;padding:4px 11px;font-size:13px;font-weight:400}
 .league table{width:100%;margin-top:6px}.league tr:last-child th,.league tr:last-child td{border-top:1px solid var(--line);font-weight:700}
 .far{margin:8px 0}.far select{width:auto;display:inline-block}.far .hint{margin-top:3px}
+.league td.wait{font-size:12.5px;color:var(--mute);text-align:right}

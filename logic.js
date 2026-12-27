@@ -687,6 +687,22 @@ function leagueRun(team, list, from, top, { rate = 1, boost = () => 1, buddy = n
   const mid = (a, f) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * f))];
   return { ms: mid(ends, 0.5), lo: mid(ends, 0.2), hi: mid(ends, 0.8), swapAt: swaps.length > runs / 2 ? mid(swaps, 0.5) : null };
 }
+// 切走挂联盟：在当前房间练到有把握，回来打赢，停在下一个房间再挂。每个对手各要挂多久
+// want：几成把握（大于 100 是练到上限）。out：现在就走的话，挂多久、回来打谁
+function leagueAway(team, list, from, top, want, { rate = 1, boost = () => 1, buddy = null, relay = true } = {}) {
+  const at = (t, l) => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foesOf(l), SIM.mid), train = (t, room, open, foe, off) => {
+    const cap = capOf(list[open]), log = awayPlan(t, 0, 0, cap, list[room], { rate, boost: ms => boost(off + ms), buddy }), hit = want > 100 ? null : log.find(x => at(x.team, foe) >= want), end = hit || log[log.length - 1];
+    return { ms: end.ms, team: end.team, rate: at(end.team, foe), ok: !!hit || want > 100 };
+  };
+  const steps = []; let t = team, off = 0;
+  for (let k = from; k < list.length; k++) { const s = train(t, k, Math.max(k, top), list[k], off); steps.push({ k, ms: s.ms, rate: s.rate, ok: s.ok || s.rate >= Math.min(want, 90) }); t = s.team; off += s.ms; }
+  const next = steps.find(s => s.ms > 0), out = next ? { ...train(team, from, Math.max(from, top), list[next.k], 0), k: next.k } : null; if (out) delete out.team;
+  if (out && relay && buddy && team.some(m => m.src.id === buddy)) { // 走开期间要不要回来换一次伙伴：省得到 5 分钟才提
+    const cap = capOf(list[Math.max(from, top)]), reach = t => want > 100 ? t.every(m => m.lv >= cap) : at(t, list[next.k]) >= want, p = relayPlan(team, [0, 0, cap, list[from]], { rate, boost }, reach, { buddy }), s = p.swaps[0], ms = endOfLog(p.log, reach);
+    if (s && s.ms < ms - 5 * 60000 && out.ms - ms >= 5 * 60000) out.swap = { ms: s.ms, to: s.to, end: ms };
+  }
+  return { steps, total: off, out };
+}
 // 联盟里该设谁当伙伴、要不要中途换。“变强”和“挂机提醒”都用它
 function leaguePlan(team, list, from, top, opt, { buddy = null, relay = true } = {}) {
   const run = o => leagueRun(team, list, from, top, { ...opt, ...o }), cap = capOf(list[Math.max(from, top)]), better = (a, b) => a - b >= Math.max(5 * 60000, a * 0.08);
@@ -698,6 +714,7 @@ function leaguePlan(team, list, from, top, opt, { buddy = null, relay = true } =
   return { now, swap, move, cap };
 }
 function roadPace(team, lo, hi, region) {
+  if (Array.isArray(region)) { const { men } = leaguePass(team, region), h = 3600000 / AWAY.stepMs / men.steps; return { xp: men.xp * h, kos: men.kos * h }; } // 联盟：切走时只在这个房间反复打四个训练家
   const lv = Math.max(2, Math.round((lo + hi) / 2)), foes = roadFoes(lv); let hits = 0, worth = 0;
   for (const p of foes) {
     const best = team.reduce((a, m) => { const v = edge(m.p, m.lv, { p, lv }); return !a || v > a.v ? { v, m } : a; }, null).m;
@@ -712,7 +729,7 @@ function roadPace(team, lo, hi, region) {
 // 一路挂下去，每次有谁升级就记一笔：[{ms, team, bench}]。team：[{src, lv, xp 百分比}]；boost(ms)：那时的经验果子倍数
 // buddy：伙伴的编号；bench：伙伴不在队里时传它，它只拿打倒奖励
 function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit = 72 * 3600000, buddy = null, bench = null } = {}) {
-  const wrap = m => ({ ...m, got: m.lv >= cap ? 0 : (m.xp || 0) / 100 * xpNeed(m.lv) }), out = m => ({ ...m, xp: m.lv >= cap ? 0 : m.got / xpNeed(m.lv) * 100 });
+  const land = Array.isArray(region) ? region[0] : region, wrap = m => ({ ...m, got: m.lv >= cap ? 0 : (m.xp || 0) / 100 * xpNeed(m.lv) }), out = m => ({ ...m, xp: m.lv >= cap ? 0 : m.got / xpNeed(m.lv) * 100 });
   let t = [...team, ...(bench ? [bench] : [])].map(wrap), pace = null; const n = team.length, log = [{ ms: 0, team, bench }], tick = 60000, who = bench ? n : team.findIndex(m => m.src.id === buddy);
   for (let ms = tick; ms <= limit && t.some(m => m.lv < cap); ms += tick) {
     if (!pace) { const p = roadPace(t.slice(0, n).map(m => ({ p: m.src, lv: m.lv })), lo, hi, region), k = rate * tick / 3600000; pace = { xp: p.xp * k, kos: p.kos * k }; }
@@ -720,7 +737,7 @@ function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit 
     t = t.map((m, i) => {
       if (m.lv >= cap) return m; let { lv, got } = m;
       if (i < n) got += pace.xp * boost(ms) * (i === who ? BUDDY_XP : 1);
-      if (i === who) got += pace.kos / buddyGoal(m.src.id, lv) * 3 * (0.8 * Math.pow(lv, 2.4) + 10) / (REGION_XP[region] || 1);
+      if (i === who) got += pace.kos / buddyGoal(m.src.id, lv) * 3 * (0.8 * Math.pow(lv, 2.4) + 10) / (REGION_XP[land] || 1);
       while (lv < cap && got >= xpNeed(lv)) { got -= xpNeed(lv); lv++; up = true; } return { ...m, lv, got: lv >= cap ? 0 : got };
     });
     if (up) { pace = null; log.push({ ms, team: t.slice(0, n).map(out), bench: bench && out(t[n]) }); }

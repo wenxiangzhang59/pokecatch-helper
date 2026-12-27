@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PokeCatch 小参谋",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "配队建议、交易对比、宝可梦速查，果子和挂机提醒。只看不点，不替你操作游戏。",
   "minimum_chrome_version": "116",
   "permissions": ["sidePanel", "storage", "scripting", "alarms", "notifications"],
