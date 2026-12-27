@@ -694,8 +694,10 @@ function leagueAway(team, list, from, top, want, { rate = 1, boost = () => 1, bu
     const cap = capOf(list[open]), log = awayPlan(t, 0, 0, cap, list[room], { rate, boost: ms => boost(off + ms), buddy }), hit = want > 100 ? null : log.find(x => at(x.team, foe) >= want), end = hit || log[log.length - 1];
     return { ms: end.ms, team: end.team, rate: at(end.team, foe), ok: !!hit || want > 100 };
   };
-  const steps = []; let t = team, off = 0;
-  for (let k = from; k < list.length; k++) { const s = train(t, k, Math.max(k, top), list[k], off); steps.push({ k, ms: s.ms, rate: s.rate, ok: s.ok || s.rate >= Math.min(want, 90) }); t = s.team; off += s.ms; }
+  const steps = []; let t = team, off = 0, room = from; // room：切走时人在哪个房间。打赢上一个要等的，才会走到下一个
+  for (let k = from; k < list.length; k++) {
+    let s = train(t, room, Math.max(room, top), list[k], off); if (!s.ok && room < k) s = train(t, k, Math.max(k, top), list[k], off); // 前面房间的上限不够，得先走到这里再挂
+    if (s.ms) room = k + 1; steps.push({ k, ms: s.ms, rate: s.rate, ok: s.ok || s.rate >= Math.min(want, 90) }); t = s.team; off += s.ms; }
   const next = steps.find(s => s.ms > 0), out = next ? { ...train(team, from, Math.max(from, top), list[next.k], 0), k: next.k } : null; if (out) delete out.team;
   if (out && relay && buddy && team.some(m => m.src.id === buddy)) { // 走开期间要不要回来换一次伙伴：省得到 5 分钟才提
     const cap = capOf(list[Math.max(from, top)]), reach = t => want > 100 ? t.every(m => m.lv >= cap) : at(t, list[next.k]) >= want, p = relayPlan(team, [0, 0, cap, list[from]], { rate, boost }, reach, { buddy }), s = p.swaps[0], ms = endOfLog(p.log, reach);
