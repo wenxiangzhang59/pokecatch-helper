@@ -129,3 +129,9 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 #goAfk[aria-busy]{opacity:.65}
 .afk.fresh{animation:fresh 1.6s ease-out}@keyframes fresh{from{box-shadow:0 0 0 4px var(--good)}to{box-shadow:0 0 0 4px transparent}}@media(prefers-reduced-motion:reduce){.afk.fresh{animation:none}}
 .afk .done{margin:0 0 6px;font-size:12.5px;color:var(--good)}
+.marks{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
+.mark3{display:flex;align-items:center;gap:12px;padding:12px}.mark3+.mark3{border-top:1px solid var(--line)}
+.mark3>div{flex:1;min-width:0}.mark3 p{margin:2px 0 0;font-size:13px;color:var(--mute)}.mark3 .grade{width:38px;height:38px;font-size:20px;flex:none}
+.trip{list-style:none;margin:6px 0 0;padding:0}.trip li{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:13.5px}
+.trip span{flex:0 0 42%;overflow-wrap:anywhere}.trip b{width:42px;text-align:right}.trip i{flex:1;height:6px;border-radius:3px;background:linear-gradient(currentColor,currentColor) 0/var(--w) 100% no-repeat,var(--line)}
+.trip small{display:block;color:var(--mute);font-size:12px}

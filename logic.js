@@ -347,31 +347,10 @@ function balancedTeam(pool, foes, scoreOf, opt) {
   return best;
 }
 
-// 评价现有队伍，并找每个位置最好的替换。所有人按 cap 级比较
-function reviewTeam(team, pool, extra, foes, cap, { oneLegend = true } = {}) {
-  const at = p => ({ p, lv: cap });
+// 评价现有队伍：现在的等级 now、都练到上限 rate，以及每一只的作用
+function reviewTeam(team, foes, cap) {
   const base = team.map(m => ({ ...atFull(m.p, m.lv, cap), src: m.p })), rate = winRate(base, foes);
-  const members = base.map((m, i) => {
-    const rest = base.filter((_, k) => k !== i);
-    return { ...memberScore(m, foes), help: rate - winRate(rest, foes), swaps: [], at: m };
-  });
-  const seen = new Set([...team, ...base].map(m => m.p.id));
-  const cand = [...pool.map(m => ({ ...m, own: true })), ...extra.map(p => ({ p, own: false }))].filter(c => !seen.has(c.p.id) && seen.add(c.p.id));
-  // 能在等级上限内进化的也算一种“替换”
-  const evo = base.map(m => m.p.next.filter(q => q.minLv <= cap && !q.item).map(p => ({ p, own: true, evo: true })));
-  const fast = cand.map(c => ({ ...c, q: memberScore(at(c.p), foes).score })).sort((a, b) => b.q - a.q);
-  const top = [...fast.filter(c => c.own).slice(0, 25), ...fast.filter(c => !c.own)];
-  members.forEach((mem, i) => {
-    const put = c => base.map((m, k) => k === i ? at(c.p) : m);
-    const list = [...evo[i], ...top].filter(c => teamOk(put(c), oneLegend))
-      .map(c => ({ ...c, est: winRate(put(c), foes, SIM.scan) })).sort((a, b) => b.est - a.est || (b.q || 0) - (a.q || 0));
-    const pickN = (f, n) => list.filter(f).slice(0, 4).map(c => ({ ...c, rate: winRate(put(c), foes, SIM.mid), score: memberScore(at(c.p), foes).score }))
-      .filter(c => c.rate - rate >= 3 || (c.rate >= rate && c.score - mem.score >= 12)).sort((a, b) => b.rate - a.rate || b.score - a.score).slice(0, n);
-    mem.swaps = [...pickN(c => c.evo, 1), ...pickN(c => c.own && !c.evo, 2), ...pickN(c => !c.own, 1)];
-  });
-  const adds = team.length < 6 ? top.filter(c => c.own && teamOk([...base, at(c.p)], oneLegend)).map(c => ({ ...c, rate: winRate([...base, at(c.p)], foes, SIM.scan * 2) })).sort((a, b) => b.rate - a.rate).slice(0, 3) : [];
-  const plan = improve(base, top.filter(c => c.own).map(c => ({ ...c, now: c.lv, lv: cap })), foes, { oneLegend, steps: 3, minGain: 4 }).plan;
-  return { rate, now: winRate(team, foes), members, adds, plan };
+  return { rate, now: winRate(team, foes), members: base.map((m, i) => ({ ...memberScore(m, foes), help: base.length > 1 ? rate - winRate(base.filter((_, k) => k !== i), foes) : 0, at: m })) };
 }
 
 // 不在盒子里、但很适合打这些对手的宝可梦
