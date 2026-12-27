@@ -127,6 +127,9 @@ function collectGame() {
   const offers = offersIn("", ":not(.ot-dr-list *)");
   // 点开某一只后弹出的抽屉：拿不同的宝可梦换这一只
   const dr = all(".ot-dr-list")[0], drawer = dr ? { get: side(dr.parentElement.querySelector(".mvd-head .ot-box.get")), offers: offersIn(".ot-dr-list ") } : null;
+  // “你交出…”：选了哪一只（公告板只剩它能换到的）；没选时，列表上写着你的每一只有几人想要
+  const set = all("#ot-give.set")[0], give = set && idOf(set) ? { id: idOf(set), shiny: !!set.querySelector(".shiny-ico") } : null;
+  const wanted = [...document.querySelectorAll("#ot-give .ot-gdd .ot-grow:not(.fav)")].map(e => ({ id: e.dataset.id, shiny: !!e.querySelector(".shiny-ico"), n: +(txt(e.querySelector(".ot-sp-can")).match(/\d+/) || [0])[0] }));
   const picking = all(".ot-pickdlg").length > 0, species = all(".ot-cell.ot-sp").map((e, i) => ({ at: i + 1, pos: cellAt.get(e), get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
   const scr = document.querySelector(".screen.active");
   const page = { titled: document.body.classList.contains("titled"), id: scr ? scr.id.replace("screen-", "") : "", name: txt(document.querySelector("#tabs [data-screen].active .l")) };
@@ -134,7 +137,7 @@ function collectGame() {
   const pill = all(".mkt-pill")[0], mood = pill ? +(pill.className.match(/\bm([0-3])\b/) || [])[1] : NaN;
   // 顺便收下看得到的小图，侧边栏里显示用
   const seen = new Set(), imgs = all("img").filter(i => { const k = i.getAttribute("src") || ""; return /\/pokemon\//.test(k) && !/shiny/.test(k) && !i.closest(".unknown") && !seen.has(k) && seen.add(k); }).slice(0, 400).map(i => ({ id: idOf(i.parentElement), src: srcOf(i.parentElement) }));
-  return { page, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), wild, offers, species, drawer, picking, imgs, mood };
+  return { page, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), wild, offers, species, drawer, picking, give, wanted, imgs, mood };
 }
 // 读游戏存在这个浏览器里的存档。只读这一项，只挑下面这些内容带回来：宝可梦、队伍、伙伴、金币、道具、果子、打到第几章
 // 从不写入；登录信息存在别的项里，不碰；团体战、抽取之类的记录也不带回来
@@ -153,6 +156,12 @@ function collectSave(evoItems) {
       items: Object.fromEntries(Object.entries(s.items || {}).filter(x => Number.isFinite(x[1]))), buffs: Object.values(s.buffs || {}).filter(b => b?.key && Number.isFinite(b.until) && (!b.side || !s.link || b.side === s.link.side)).map(b => ({ key: b.key, until: b.until })),
       link: s.link ? { to: s.link.to, side: s.link.side } : null, chapter: s.adv?.chapter ?? null, unlocked: s.adv?.unlocked ?? null, autoSwitch: s.autoSwitch !== false, dex: Object.keys(s.dex || {}).map(Number).filter(Boolean), found: evoItems.filter(k => s.adv?.gifts?.[k]) }; // found：哪些进化道具已经在冒险里找到过，找到过商店才卖
   } catch { return null; }
+}
+// 只看交换页有没有变（选了哪只、列了几个、点开了谁），变了才认真读一遍
+function peekTrade() {
+  const q = s => document.querySelector(s), n = s => document.querySelectorAll(s).length, id = e => e?.querySelector("img[data-id]")?.dataset.id || "";
+  if (!q("#screen-trade.active, .screen.active .ot-cell, .screen.active #ot-give")) return "";
+  return [id(q("#ot-give.set")), !!q("#ot-give.set .shiny-ico"), n("#ot-give .ot-grow"), [...document.querySelectorAll("#ot-give .ot-gdd .ot-sp-can")].map(e => e.textContent).join(), n(".ot-cell.ot-sp"), id(q(".ot-cell.ot-sp")), n(".ot-tile"), id(q(".mvd-head")), n(".ot-dr-list .ot-tile")].join("|");
 }
 // 读游戏从服务器取回来、存在这个浏览器里的挂单。只读，不向服务器要任何东西；挂单人的名字不带回来
 // wants：想要我手上宝可梦的挂单 [得到谁, 给谁, 几单, 异色]，在交换页点过“你交出…”搜索框才有，15 分钟内有效
@@ -253,7 +262,7 @@ function renderGuide() {
     { ok: boxN > 0 && !!state.title && state.follow, name: "读取游戏", did: `正在打：${state.title}，有 ${boxN} 种宝可梦能用`, how: "游戏停在哪一页都行，点一下就好。你的宝可梦、队伍、背包、果子和打到哪了，一次全部读完。", btn: "读取游戏", run: async () => { await readHere(false); renderGuide(); } },
     { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
     { ok: state.done.grow, name: "看看怎么变强", did: "算过了", how: "会告诉你换谁、喂谁、买什么最划算。", btn: "去变强页", run: () => goStep("grow") },
-    { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点一下“你交出…”搜索框，然后点下面。绿框里的是你现在能换的，从上往下越来越不推荐，给谁换谁直接写出来，不用一个个点开。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
+    { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。然后在游戏里点“你交出…”，挑一只你不心疼的，这里就会写出它能换到谁，从上往下越来越不推荐。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
     { ok: state.done.berry, name: "离开前算一下多久回来", did: "算过了", how: "不玩的时候游戏会自己练级。点一下，算出多久后回来最合适，到点弹通知。果子快到期也会提醒。", btn: "去提醒页", run: () => goStep("berry") }
   ];
   const cur = steps.findIndex(x => !x.ok), n = steps.filter(x => x.ok).length;
@@ -269,7 +278,7 @@ $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
   state.berries.forEach(b => { b.end = 0; delete b.qty; schedule(b); });
   Object.assign(state, { mons: {}, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, saveRare: false, afk: null, xpRate: 1, buddy: null }); scheduleAfk();
-  rebuildBox(); tradeRows = []; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
+  rebuildBox(); tradeRows = []; pairs.clear(); asked.clear(); wantMe = null; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
   for (const id of ["#chapterOut", "#tradeOut"]) $(id).replaceChildren();
@@ -802,27 +811,67 @@ function addBook(rows, b) {
   }
   return rows;
 }
-$("#readTrade").onclick = async () => {
-  const g = await readPage("#readTrade", ["trade"]); if (!g) return;
+// 看过的“给谁能换到谁”先记着，10 分钟内都算数：[得到谁, 给谁, 几单, 异色] → 什么时候看到的
+const PAIR_MS = 10 * 60000; let pairs = new Map(), wantMe = null, asked = new Map();
+function keepPairs(g) {
+  const add = (get, give, shiny) => { if (get && give) pairs.set(`${get}|${give}|${shiny ? 1 : 0}`, Date.now()); };
+  if (g.give) { asked.set(`${g.give.id}|${g.give.shiny ? 1 : 0}`, Date.now()); g.species.forEach(o => add(o.get.id, g.give.id, g.give.shiny)); }
+  if (g.drawer) g.drawer.offers.forEach(o => o.can && add((o.get || g.drawer.get)?.id, o.give?.id, o.get?.shiny || o.give?.shiny));
+  if (g.wanted.length) wantMe = { at: Date.now(), list: g.wanted.filter(w => w.n) };
+  for (const [k, at] of pairs) if (Date.now() - at > PAIR_MS) pairs.delete(k);
+}
+const pairList = () => [...pairs.keys()].map(k => { const [a, b, c] = k.split("|").map(Number); return [a, b, 1, c]; });
+// auto：跟着游戏画面自己更新的那种，不弹提示、不换页
+async function readTrades(auto = false) {
+  const g = await readPage("#readTrade", ["trade"]); if (!g) return false;
   book = null; try { const [x] = await chrome.scripting.executeScript({ target: { tabId: g.tab }, func: collectBook }); book = x?.result || null; } catch (e) { console.warn(e); }
-  const kept = book && (book.wants.length || book.open.length); if (g.wrong && !kept) return wrongPage("#readTrade", g, ["trade"]);
-  if (g.drawer) return showPick(g.drawer);
+  // 剪影不带异色标记：看“你交出…”那边是不是异色
+  if (g.give ? g.give.shiny : g.wanted.length && g.wanted.every(w => w.shiny)) g.species.forEach(o => { o.get.shiny = true; });
+  if (!g.wrong) keepPairs(g);
+  const all = { wants: [...(book?.wants || []), ...pairList()], open: book?.open || [] }, kept = all.wants.length || all.open.length;
+  if (g.wrong && !kept) { if (!auto) wrongPage("#readTrade", g, ["trade"]); return false; }
+  if (g.drawer && !auto) { showPick(g.drawer); return true; }
   const mon = x => x?.id ? byId.get(baseId(x.id)) : null;
   const make = (o, i) => { const p = mon(o.get); return p && !p.legend && { p, q: mon(o.give), o, can: o.can, wait: o.wait, note: o.note, unknown: !!o.get.unknown, at: o.at ?? i }; };
   let rows = g.offers.map(make).filter(Boolean);
   if (!rows.length) rows = g.species.map(make).filter(Boolean);
-  if (!rows.length && !kept && g.picking) return warn("#readTrade", el("b", { textContent: "游戏正开着选宝可梦的窗口" }), el("p", { textContent: "那里列的是你能要的种类，不是别人的挂单。先关掉它，回到公告板再点一次。" }));
-  if (!rows.length && !kept && g.page.id) return warn("#readTrade", el("b", { textContent: "没看到挂单" }), el("p", { textContent: "如果停在“我的交换”，先切到公告板。也可能还在加载，或者筛选后一个都没有。等一下再点一次。" }));
+  if (!auto && !rows.length && !kept && !g.wanted.length) {
+    if (g.picking) warn("#readTrade", el("b", { textContent: "游戏正开着选宝可梦的窗口" }), el("p", { textContent: "那里列的是你能要的种类，不是别人的挂单。先关掉它，回到公告板再点一次。" }));
+    else if (g.page.id) warn("#readTrade", el("b", { textContent: "没看到挂单" }), el("p", { textContent: "如果停在“我的交换”，先切到公告板。也可能还在加载，或者筛选后一个都没有。等一下再点一次。" }));
+    return false;
+  }
   const seen = new Set(); rows = rows.sort((a, b) => b.can - a.can).filter(r => { const k = `${r.p.id}|${r.q?.id}|${isShiny(r.o)}`; return !seen.has(k) && seen.add(k); });
-  if (kept) rows = addBook(rows, book); if (!rows.length) return;
-  tradeRows = rows; finish("trade"); setTradeView("all"); drawTrade();
-};
-// 有没有读到总表。没有就告诉他点一下哪里，免得一个个点开
-function bookNote() {
-  if (!book) return null; const ago = t => { const m = Math.floor((Date.now() - t) / 60000); return m ? `${m} 分钟前` : "刚刚"; }, [a, b] = book.wantsAt;
-  if (!a && !b) return el("div", { className: "note" }, el("b", { textContent: "想不点开就看全？" }), el("p", { textContent: "在游戏交换页点一下上面的“你交出…”搜索框，等列表出来，再点一次“读取交换页”。游戏会一次取回所有想要你手上宝可梦的挂单，这里就能直接写出给谁换谁。" }));
-  return el("p", { className: "hint", textContent: `${[a && `普通的（${ago(a)}取的）`, b && `异色的（${ago(b)}取的）`].filter(Boolean).join("和")}已经看全，不用一个个点开。${!b ? "想看异色的，在游戏里切到异色，再点一下“你交出…”。" : ""}挂单 15 分钟后算过期，到时在游戏里再点一下搜索框。` });
+  if (kept) rows = addBook(rows, all);
+  tradeRows = rows; finish("trade"); if (!auto) setTradeView("all"); drawTrade(); return true;
 }
+// 点过一次“读取交换页”以后，就跟着游戏画面更新：每秒多看一眼有没有变，变了才读。3 分钟没动静、离开这一页就停
+let follow = null;
+const stopFollow = () => { if (follow) clearInterval(follow.timer); follow = null; drawFollow(); };
+const drawFollow = () => { $("#follow").replaceChildren(follow ? el("div", { className: "follow", role: "status" }, el("i"), el("span", { textContent: "正在跟着游戏画面更新，不用再点读取" }), el("button", { textContent: "停", onclick: stopFollow })) : ""); };
+async function startFollow() {
+  if (follow) clearInterval(follow.timer);
+  const f = follow = { sig: null, last: Date.now(), busy: false }; drawFollow();
+  f.timer = setInterval(async () => {
+    if (f.busy || follow !== f) return; if ($("#trade").hidden || Date.now() - f.last > 3 * 60000) return stopFollow(); f.busy = true;
+    try {
+      const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || "")), tab = tabs.find(t => t.active) || tabs[0]; if (!tab) return stopFollow();
+      const [x] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: peekTrade }), sig = x?.result || "";
+      if (sig && f.sig !== null && sig !== f.sig) { f.last = Date.now(); await readTrades(true); } if (sig) f.sig = sig;
+    } catch (e) { console.warn(e); } finally { f.busy = false; }
+  }, 1200);
+}
+$("#readTrade").onclick = async () => { if (await readTrades()) startFollow(); };
+// 你的哪些有人想要。先列给出去最不心疼的，点过的打勾
+function wantBox() {
+  const list = (wantMe && Date.now() - wantMe.at < 15 * 60000 ? wantMe.list : []).map(w => ({ ...w, q: byId.get(baseId(w.id)) })).filter(w => w.q).map(w => ({ ...w, cost: giveCost(w.q, w.shiny).cost, done: Date.now() - (asked.get(`${w.id}|${w.shiny ? 1 : 0}`) || 0) < PAIR_MS }));
+  if (!list.length) return el("div", { className: "note" }, el("b", { textContent: "不用把每一种都点开" }), el("ol", { className: "how" }, ["在游戏交换页点一下“你交出…”搜索框，这里会列出你的哪些宝可梦有人想要。", "在游戏的那个列表里点其中一只，这里就写出它能换到谁。想看别的，再点下一只。"].map(t => el("li", { textContent: t }))));
+  list.sort((a, b) => a.done - b.done || a.cost - b.cost);
+  const left = list.filter(w => !w.done).length;
+  return el("details", { className: "wants fold", open: left > 0 }, el("summary", { textContent: `你有 ${list.length} 种有人想要${left ? `，还有 ${left} 种没看` : "，都看过了"}` }),
+    el("p", { className: "hint", textContent: "越靠前，给出去越不心疼。在游戏的“你交出…”列表里点它，下面就会写出能换到谁。" }),
+    el("div", { className: "chips" }, list.slice(0, 40).map(w => el("span", { className: `chip${w.done ? " done" : ""}`, textContent: `${w.done ? "✓ " : ""}${w.shiny ? "异色" : ""}${w.q.name}，${w.n} 人想要` }))));
+}
+
 const where = r => r.o.pos && el("p", {}, "在游戏里找：", el("b", { textContent: r.o.pos.solo ? `从上往下第 ${r.o.pos.row} 个` : `第 ${r.o.pos.row} 排，左起第 ${r.o.pos.col} 个` }), r.o.who ? `，挂单人 ${r.o.who}` : "");
 // ---------- 点开的这只：给哪只最划算 ----------
 function setTradeView(v) {
@@ -871,7 +920,7 @@ function drawTrade() {
   $("#tradeBar").hidden = false;
   const group = draw => {
     const can = rows.filter(r => r.can), no = rows.filter(r => !r.can);
-    if (!rows.length) return [el("p", { className: "hint", textContent: "没有剪影，去掉勾选看看。" })];
+    if (!rows.length) return [el("p", { className: "hint", textContent: state.tSil ? "没有剪影，去掉勾选看看。" : "还没有能列出来的。" })];
     return [
       el("h2", { className: "good", textContent: `能换的 ${can.length} 条` }),
       can.length ? Object.assign(list(can.slice(0, 60).map(draw)), { className: "list canlist" }) : el("p", { className: "hint", textContent: "这一页没有你现在能换的。" }),
@@ -883,7 +932,7 @@ function drawTrade() {
     : state.tSort === "long" ? numBox(longOf(r.p), "长期")
     : el("span", { className: `num ${recOf(r.rec)[2]}` }, String(r.rec), el("small", { textContent: recOf(r.rec)[1] }));
   out.replaceChildren(...[
-    owned().size ? null : needBox("还不知道你有哪些宝可梦，推荐度会不准。"), bookNote(),
+    owned().size ? null : needBox("还不知道你有哪些宝可梦，推荐度会不准。"), wantBox(),
     ...group(r => el("details", { className: "item" + (r.can ? "" : " off") },
       el("summary", {}, twin(r.p, { src: r.o.get.src, sil: r.unknown, big: true }),
         el("span", { className: "main" }, el("b", { textContent: r.p.name }), " ", badges(r.p.types), isShiny(r.o) && el("span", { className: "tag", textContent: "异色" }), r.unknown && el("span", { className: "tag sil", textContent: "剪影" }), have(r.p).k !== "no" && haveTag(r.p),
