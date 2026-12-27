@@ -1,5 +1,5 @@
 // 算法自检：随机队伍看胜率、分数、花钱方案合不合常理。运行 node tools/check-logic.js
-const fs=require("fs");process.chdir(require("path").join(__dirname,".."));new Function("LONGSRC",["data.js","game.js","long.js","logic.js"].map(f=>fs.readFileSync(f,"utf8")).join("\n").replace(/if \(typeof module[^\n]*/,"")+`
+const fs=require("fs");process.chdir(require("path").join(__dirname,".."));new Function("LONGSRC",["data.js","game.js","long.js","where.js","logic.js"].map(f=>fs.readFileSync(f,"utf8")).join("\n").replace(/if \(typeof module[^\n]*/,"")+`
 let s=12345;const R=()=>(s=(s*1103515245+12345)%2147483648)/2147483648,pick=a=>a[Math.floor(R()*a.length)];const out={};const ck=(n,ok,gap,info)=>{const o=out[n]??={n:0,bad:0,max:0,ex:""};o.n++;if(!ok)o.bad++;if(gap>o.max){o.max=gap;o.ex=info}};
 const REG=["关都","城都","丰缘","神奥","合众","卡洛斯"];
 const mk=(l,lo=.8)=>{const max=capOf(l),t=[];while(t.length<6){const p=pick(DEX);if(p.legend||p.minLv>max||t.some(m=>m.p.family===p.family))continue;t.push({p,src:p,lv:Math.max(p.minLv||1,Math.round(max*(lo+R()*(1-lo))))})}return t};

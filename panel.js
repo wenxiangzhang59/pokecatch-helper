@@ -13,7 +13,7 @@ const badge = t => { const n = el("span", { className: "t", textContent: TYPES[t
 const badges = ts => ts.length ? ts.flatMap(t => [badge(t), " "]) : ["无"];
 // 图片：从已打开的游戏页面里取来存在本机，只在这里显示
 let thumbs = {};
-function pic(p, { src = thumbs[p.id], sil = false, big = false } = {}) {
+function pic(p, { src = thumbs[p.id] || thumbs[p.base], sil = false, big = false } = {}) {
   return el("span", { className: "pic" + (sil ? " dark" : "") + (big ? " bigpic" : "") },
     src ? el("img", { src, alt: sil ? `${p.name}的剪影` : p.name }) : el("small", { textContent: "暂无图" }));
 }
@@ -710,7 +710,7 @@ $("#rate").onclick = async () => {
   simulating($("#teamOut"), "这一章、往后每一章和长期都看一遍，大约几秒", () => rateNow(ok));
 };
 // 守关对手里至少一半是同一个属性，就写出来，方便知道为什么难
-const mostly = l => { const n = {}; l[2].forEach(([id]) => byId.get(id).types.forEach(t => { n[t] = (n[t] || 0) + 1; })); const t = Object.keys(n).sort((a, b) => n[b] - n[a])[0]; return n[t] * 2 >= l[2].length && l[2].length > 1 ? TYPES[t] : ""; };
+const mostly = l => { const n = {}; l[2].forEach(([id]) => foeOf(id).types.forEach(t => { n[t] = (n[t] || 0) + 1; })); const t = Object.keys(n).sort((a, b) => n[b] - n[a])[0]; return n[t] * 2 >= l[2].length && l[2].length > 1 ? TYPES[t] : ""; };
 function rateNow(ok) {
   const out = $("#teamOut"), foes = currentFoes(), cap = capFor(foes), lg = leagueAt(), by = goByNow();
   const { own, current } = myMons(cap), team = current.map(m => nowOf(m, cap)), srcs = current.map(m => m.src), r = reviewTeam(team, foes, cap);
@@ -985,7 +985,7 @@ function whereNode(p) {
     wild.length ? el("p", { className: "hint", textContent: "百分比是那条路上碰到它的大概机会，照游戏 v0.6.35 的数据。别的地区要先开放才能去。" }) : null].filter(Boolean));
 }
 const needTag = (p, q) => { const t = evoNeeds(p, q); return t ? `${q.name}${t}。` : ""; };
-function showDex(p) { switchTab("dex"); $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
+function showDex(p) { if (p.mega) p = byId.get(p.base); switchTab("dex"); $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
 let dexTop = 0, dexAll = false; // 从列表点进去之前滚到哪了；我的宝可梦是否全部展开
 function dexTile(p, note) {
   return el("button", { onclick: () => { dexTop = scrollY; showDex(p); } }, pic(p), el("span", { textContent: p.name }), badges(p.types), note ? el("small", { textContent: note }) : null);
