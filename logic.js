@@ -34,19 +34,20 @@ function stat(p, lv, i) {
   }
   return v;
 }
-// a 打 b 一下的平均伤害：和游戏一样，从学会的招式里挑打它最疼的
-function damage(a, la, b, lb) {
-  const key = ((a.id * 101 + la) * 800 + b.id) * 101 + lb; let v = dmgMemo.get(key);
-  if (v !== undefined) return v;
-  const phys = stat(a, la, 1) / stat(b, lb, 2), spec = stat(a, la, 3) / stat(b, lb, 4), lvPart = 2 * la / 5 + 2; v = 0;
+// a 打 b 一下：和游戏一样，从学会的招式里挑打它最疼的。v 平均伤害，ph 是不是物理，fx 附带的异常状态
+function bestHit(a, la, b, lb) {
+  const key = ((a.id * 101 + la) * 800 + b.id) * 101 + lb; let o = dmgMemo.get(key);
+  if (o !== undefined) return o;
+  const phys = stat(a, la, 1) / stat(b, lb, 2), spec = stat(a, la, 3) / stat(b, lb, 4), lvPart = 2 * la / 5 + 2; let v = 0, by = null;
   for (const m of MOVES[a.id - 1]) if (m.lv <= la) {
-    const d = (lvPart * m.pw * (m.ph ? phys : spec) / 50 + 2) * (a.types.includes(m.t) ? 1.5 : 1) * Math.min(4, eff(m.t, b.types)); if (d > v) v = d;
+    const d = (lvPart * m.pw * (m.ph ? phys : spec) / 50 + 2) * (a.types.includes(m.t) ? 1.5 : 1) * Math.min(4, eff(m.t, b.types)); if (d > v) { v = d; by = m; }
   }
   if (!v) v = (lvPart * 40 * Math.max(phys, spec) / 50 + 2) * 0.7; // 没有像样的招式
-  v = Math.max(1, v * Math.pow(1.06, la - lb) * 0.945);
-  if (dmgMemo.size > 1e6) dmgMemo.clear();
-  dmgMemo.set(key, v); return v;
+  o = { v: Math.max(1, v * Math.pow(1.06, la - lb) * 0.945), ph: by ? by.ph : true, t: by ? by.t : 0, fx: by && STATUS[a.id - 1].hit.get(`${by.t}.${by.ph ? 1 : 0}.${Math.round(by.pw / 3)}`) || null };
+  if (dmgMemo.size > 3e5) dmgMemo.clear();
+  dmgMemo.set(key, o); return o;
 }
+const damage = (a, la, b, lb) => bestHit(a, la, b, lb).v;
 // 一场守关战的对手：馆主的血更厚、打人更疼，人数越少越厚
 LEADERS.forEach((l, i) => { l.boss = BOSS[i] ?? 1; });
 const foeCache = new Map();
@@ -63,9 +64,9 @@ function segsOf(l, boss) {
     const crowd = (lv, hit, wild = false, ks = null) => { const at = pool.length; for (const p of ks ? ks.map(id => byId.get(id)) : roadFoes(lv, { wild, maxId })) pool.push({ p, lv, hp: 1, hit }); return [at, pool.length]; };
     const add = (n, from, a, b) => { for (let k = 0; k < n; k++) slots.push({ from, a, b }); count += n * (a + b) / 2; };
     for (const c of code.split(",").filter(Boolean)) {
-      if (c === "L") { LEAGUE_MEN[l[0]][leagueOf(l).indexOf(l)].split("/").forEach((t, k) => t.split(".").forEach(id => { const at = pool.length; pool.push({ p: byId.get(+id), lv: ace - 6 + k, hp: 1, hit: 0.9 }); slots.push({ from: [at, at + 1], a: 1, b: 1 }); count++; })); men += 4; }
+      if (c === "L") { LEAGUE_MEN[l[0]][leagueOf(l).indexOf(l)].split("/").forEach((t, k) => { const at = pool.length; t.split(".").forEach(id => { pool.push({ p: byId.get(+id), lv: ace - 6 + k, hp: 1, hit: 0.9 }); count++; }); slots.push({ team: pool.slice(at).map((_, x) => at + x) }); }); men += 4; }
       else if (c[0] === "r") { const [w, t, lo, hi] = c.slice(1).split(".").map(Number), mid = Math.round((lo + hi) / 2); if (w) add(w, crowd(mid, 0.85, true), 1, 1); if (t) add(t, crowd(Math.min(ace, mid + 1), 0.9, false, kinds), 1, 1 + most); wild += w; men += t; }
-      else { const [team, pw = 1] = c.slice(1).split("*"); for (const m of team.split("_")) { const [id, lv] = m.split(".").map(Number), at = pool.length; pool.push({ p: byId.get(id), lv, hp: +pw, hit: 0.9 * pw }); slots.push({ from: [at, at + 1], a: 1, b: 1 }); count++; } men++; }
+      else { const [team, pw = 1] = c.slice(1).split("*"); const at = pool.length; for (const m of team.split("_")) { const [id, lv] = m.split(".").map(Number); pool.push({ p: byId.get(id), lv, hp: +pw, hit: 0.9 * pw }); count++; } slots.push({ team: pool.slice(at).map((_, x) => at + x) }); men++; }
     }
     out.push({ pool, slots, count: Math.round(count), wild, men, seq: [] });
   }
@@ -77,13 +78,16 @@ function segsOf(l, boss) {
     for (const b of below) { const lv = Math.max(2, ace - b), at = end.pool.length; for (const p of roadFoes(lv, { type, maxId })) end.pool.push({ p, lv, hp: 1, hit: 0.8 }); end.slots.push({ from: [at, end.pool.length], a: 1, b: 1 }); }
     end.gym = below.length; end.count += below.length;
   }
-  end.boss = boss.length; const at = end.pool.length; end.pool.push(...boss); boss.forEach((_, k) => end.slots.push({ from: [at + k, at + k + 1], a: 1, b: 1 }));
+  end.boss = boss.length; const at = end.pool.length; end.pool.push(...boss); end.slots.push({ team: boss.map((_, k) => at + k), boss: true });
   return out.filter(x => x.slots.length);
 }
 function roadRun(seg, k) {
   if (seg.seq[k]) return seg.seq[k];
   const r = rng(k * 104729 + 71), out = [];
-  for (const { from, a, b } of seg.slots) for (let n = a + (b > a ? Math.floor(r() * (b - a + 1)) : 0); n > 0; n--) out.push(from[0] + Math.floor(r() * (from[1] - from[0])));
+  for (const { team, boss, from, a, b } of seg.slots) { // 一项是一场：对手有哪几只、是不是双打（训练家带两只以上时三成）
+    const foes = team || Array.from({ length: a + (b > a ? Math.floor(r() * (b - a + 1)) : 0) }, () => from[0] + Math.floor(r() * (from[1] - from[0])));
+    out.push({ foes, two: !boss && foes.length > 1 && r() < 0.3 });
+  }
   return seg.seq[k] = out;
 }
 // 联盟：四天王和冠军各是一章，要连着打；输了从第一个重来
@@ -143,34 +147,78 @@ function rng(seed) { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; le
 const SIM = { full: 2000, mid: 300, scan: 80 };
 const setSim = slow => Object.assign(SIM, slow ? { mid: 1200, scan: 300 } : { mid: 300, scan: 80 });
 // 一段路从满血打到底的成功率：游戏每次自动派最合适的上场，剩多少血就带多少血打下一只
+const SICK = { "": 0, s: 1, f: 2, z: 3, b: 4, p: 5, c: 6, t: 7 }, SICK_NO = [null, [], [14], [12], [9], [3, 8], [], []];
+const canSick = (p, s) => !p.types.some(t => SICK_NO[s].includes(t));
 function segRate(team, seg, n, lost = null) { // lost：顺便记输的那几次各打倒了几只
-  const all = seg.pool, P = all.length, T = team.length;
-  const D = team.map(a => all.map(b => damage(a.p, a.lv, b.p, b.lv))), B = team.map(a => all.map(b => damage(b.p, b.lv, a.p, a.lv) * (b.hit || 1)));
-  const F = team.map(a => all.map(b => stat(a.p, a.lv, 5) - stat(b.p, b.lv, 5))), H = team.map(a => stat(a.p, a.lv, 0)), G = all.map(b => stat(b.p, b.lv, 0) * (b.hp || 1));
-  // 对每个对手谁最合适（按宝可梦编号打破平局，换个站位结果也一样）
-  const pick = Array.from({ length: P }, (_, j) => team.map((a, i) => ({ i, id: a.p.id, v: H[i] / B[i][j] / (G[j] / D[i][j]) })).sort((x, y) => y.v - x.v || x.id - y.id).map(x => x.i));
-  let wins = 0;
-  for (let k = 0; k < n; k++) {
-    const r = rng(k * 7919 + 17), roll = () => (0.92 + 0.16 * r()) * (r() < 1 / 24 ? 1.5 : 1), h = H.slice(), run = roadRun(seg, k); let ok = true, alive = T, got = 0;
-    for (let q = 0; q < run.length; q++) {
-      const j = run[q]; let g = G[j]; if (!alive) { ok = false; break; }
-      for (let x = 0; x < T && g > 0; x++) {
-        const i = pick[j][x]; if (h[i] <= 0) continue;
-        const me = D[i][j], it = B[i][j], f = F[i][j];
-        while (h[i] > 0 && g > 0) {
-          if (f > 0 || (!f && r() < 0.5)) { g -= me * roll(); if (g > 0) h[i] -= it * roll(); } else { h[i] -= it * roll(); if (h[i] > 0) g -= me * roll(); }
-        }
-        if (h[i] <= 0) alive--;
-      }
-      if (g > 0) { ok = false; break; }
-      got++;
-    }
-    if (ok) wins++; else if (lost) { lost.n++; lost.kos += got; }
+  // 0…T-1 是自己，后面是对手。w[x*W+y]：x 打 y 的平均伤害等，全部先算好
+  const T = team.length, U = [...team.map(a => ({ p: a.p, lv: a.lv, k: 1, h: 1 })), ...seg.pool.map(b => ({ p: b.p, lv: b.lv, k: b.hit || 1, h: b.hp || 1 }))], W = U.length;
+  const HP = Float64Array.from(U, u => stat(u.p, u.lv, 0) * u.h), SPE = Float64Array.from(U, u => stat(u.p, u.lv, 5)), SELF = Float64Array.from(U, u => (2 * u.lv / 5 + 2) * 40 * stat(u.p, u.lv, 1) / stat(u.p, u.lv, 2) / 50 + 2);
+  const D = new Float64Array(W * W), PH = new Uint8Array(W * W), FX = new Uint8Array(W * W), FP = new Float64Array(W * W), IN = new Float64Array(T * W), OUT = new Float64Array(T * W), WK = new Uint8Array(T * W), CAST = [];
+  const kinds = U.map(u => STATUS[u.p.id - 1].cast.filter(m => m.lv <= u.lv).reverse());
+  for (let i = 0; i < T; i++) for (let j = T; j < W; j++) for (const [x, y] of [[i, j], [j, i]]) {
+    const o = bestHit(U[x].p, U[x].lv, U[y].p, U[y].lv), k = x * W + y; D[k] = o.v * U[x].k; PH[k] = o.ph ? 1 : 0;
+    if (o.fx && (o.fx[0] === "t" || canSick(U[y].p, SICK[o.fx[0]]))) { FX[k] = SICK[o.fx[0]]; FP[k] = o.fx[1]; }
+    CAST[k] = kinds[x].map(m => [SICK[m.s], m.pc]).filter(m => canSick(U[y].p, m[0])); if (!CAST[k].length) CAST[k] = null;
+    if (x === i) OUT[i * W + j] = Math.max(1, HP[j] / o.v); else { IN[i * W + j] = Math.max(1, HP[i] / o.v); const f = eff(o.t, U[i].p.types); WK[i * W + j] = f >= 4 ? 2 : f >= 2 ? 1 : 0; }
   }
-  return wins / n;
+  // 游戏派谁上场：看“它打倒我要几下 ÷ 我打倒它要几下”，不管现在剩多少血（按宝可梦编号打破平局）
+  const pick = new Uint8Array(W * T); for (let j = T; j < W; j++) team.map((a, i) => ({ i, id: a.p.id, v: IN[i * W + j] / OUT[i * W + j] })).sort((x, y) => y.v - x.v || x.id - y.id).forEach((x, k) => { pick[j * T + k] = x.i; });
+  // 场上每个单位：编号、血、状态、剩余回合、已过回合、混乱、同一场里中过几次。前 T 个是自己，后面是这一场的对手
+  const M = T + 16, id = new Int32Array(M), hp = new Float64Array(M), st = new Uint8Array(M), nn = new Uint8Array(M), bit = new Uint8Array(M), cf = new Uint8Array(M), tr = new Uint8Array(M), act = new Int32Array(4), key = new Float64Array(4), mine = new Int32Array(2), on = new Int32Array(2);
+  let r, wins = 0, done = 0;
+  const sick = (d, s, k) => {
+    if (s === 7) { s = [4, 3, 2][Math.floor(r() * 3)]; if (!canSick(U[id[d]].p, s)) return; }
+    if (s === 6) { if (r() < k && !cf[d]) cf[d] = 2 + Math.floor(r() * 4); return; }
+    const again = s < 4; if (st[d] || r() >= k * (again ? Math.max(0.25, Math.pow(0.6, tr[d])) : 1)) return;
+    st[d] = s; nn[d] = s === 1 ? 1 + Math.floor(r() * 3) : 0; bit[d] = 0; if (again) tr[d]++; // 睡眠、冰冻、麻痹在同一场里越来越难中第二次
+  };
+  const hit = (u, d) => {
+    let skip = false; const s = st[u];
+    if (s) { if (s === 1) { if (nn[u] > 0) { nn[u]--; skip = true; } else st[u] = 0; } else if (s === 2) { if (r() >= 0.2) skip = true; else st[u] = 0; } else if (s === 3) { bit[u]++; if (r() < 0.25) skip = true; } }
+    if (!skip && cf[u] && --cf[u] > 0 && r() < 0.33) { hp[u] -= SELF[id[u]]; skip = true; }
+    if (!skip) {
+      const k = id[u] * W + id[d], ph = PH[k]; let v = D[k]; if (st[u] === (ph ? 4 : 5)) v *= 0.75; if (st[d] === (ph ? 1 : 2)) v /= 0.75;
+      let m = null; const c = CAST[k]; if (c && v * 0.9 < hp[d]) for (let q = 0; q < c.length; q++) if (c[q][0] === 6 ? !cf[d] : !st[d]) { m = c[q]; break; }
+      if (m && r() < 0.3) sick(d, m[0], m[1]); // 打不倒时三成机会改用状态招式
+      else { hp[d] -= v * (0.92 + 0.16 * r()) * (r() < 1 / 24 ? 1.5 : 1); if (FX[k] && hp[d] > 0) sick(d, FX[k], FP[k]); }
+    }
+    if (st[u] && hp[u] > 0) { if (st[u] >= 4) { hp[u] -= HP[id[u]] / 8; if (++bit[u] >= 5) st[u] = 0; } else if (st[u] === 3 && bit[u] >= 3) st[u] = 0; }
+  };
+  for (let q = 0; q < n; q++) {
+    if (q === 60 && n < 1000 || q === 300) { if (!wins || wins === q) break; } // 一边倒的不用打满
+    r = rng(q * 7919 + 17); const run = roadRun(seg, q); let got = 0, alive = T, all = 0; done++;
+    for (let i = 0; i < T; i++) { id[i] = i; hp[i] = HP[i]; st[i] = nn[i] = bit[i] = 0; }
+    for (let g = 0; g < run.length; g++) {
+      const { foes, two } = run[g], F = foes.length; all += F;
+      for (let i = 0; i < T; i++) cf[i] = tr[i] = 0; for (let f = 0; f < F; f++) { const u = T + f; id[u] = T + foes[f]; hp[u] = HP[id[u]]; st[u] = nn[u] = bit[u] = cf[u] = tr[u] = 0; }
+      let left = F, turn = 0;
+      while (left && alive && turn++ < 200) {
+        let a = 0, b = 0; for (let f = 0; f < F && b < (two ? 2 : 1); f++) if (hp[T + f] > 0) on[b++] = T + f;
+        if (!two) { const o = id[on[0]] * T; let k = 0; while (hp[pick[o + k]] <= 0) k++; mine[a++] = pick[o + k]; }
+        else {
+          let v0 = -1e9, v1 = -1e9; for (let i = 0; i < T; i++) if (hp[i] > 0) {
+            let sum = 0, top = 0, w = 0; for (let e = 0; e < b; e++) { const k = i * W + id[on[e]]; sum += 1 / IN[k]; top = Math.max(top, 1 / OUT[k]); w = Math.max(w, WK[k]); }
+            const v = Math.log2(top / sum) - (b > 1 ? w === 2 ? 1.5 : w ? 0.5 : 0 : 0); if (v > v0) { v1 = v0; mine[1] = mine[0]; v0 = v; mine[0] = i; } else if (v > v1) { v1 = v; mine[1] = i; }
+          }
+          a = v1 > -1e9 ? 2 : 1;
+        }
+        let c = 0; const put = u => { const z = SPE[id[u]] * (st[u] === 3 ? 0.25 : 1) + r() * 0.5; let k = c++; while (k > 0 && key[k - 1] < z) { key[k] = key[k - 1]; act[k] = act[k - 1]; k--; } key[k] = z; act[k] = u; };
+        for (let k = 0; k < a; k++) put(mine[k]); for (let k = 0; k < b; k++) put(on[k]);
+        for (let k = 0; k < c; k++) {
+          const u = act[k]; if (hp[u] <= 0) continue; const foe = u >= T, list = foe ? mine : on, len = foe ? a : b; let d = -1;
+          if (len === 1 || hp[list[1]] <= 0) d = hp[list[0]] > 0 ? list[0] : -1; else if (hp[list[0]] <= 0) d = list[1];
+          else if (foe) d = list[r() < 0.5 ? 0 : 1]; else d = D[id[u] * W + id[list[1]]] / hp[list[1]] > D[id[u] * W + id[list[0]]] / hp[list[0]] ? list[1] : list[0];
+          if (d < 0) break; hit(u, d); if (hp[d] <= 0) { if (foe) alive--; else { left--; got++; } } if (hp[u] <= 0) { if (foe) { left--; got++; } else alive--; }
+        }
+      }
+      if (left) { all = Infinity; break; }
+    }
+    if (got === all) wins++; else if (lost) { lost.n++; lost.kos += got; }
+  }
+  return wins / done;
 }
 // 每一段的成功率。自己填的对手没有路，只有一段
-const segsFor = foes => foes.segs || [{ pool: foes, slots: foes.map((_, k) => ({ from: [k, k + 1], a: 1, b: 1 })), count: 0, boss: foes.length, seq: [] }];
+const segsFor = foes => foes.segs || [{ pool: foes, slots: [{ team: foes.map((_, k) => k), boss: true }], count: 0, boss: foes.length, seq: [] }];
 // 通关率：整章每一段都要撑住（回血点之间不回血），最后一段后面就是守关战
 function winRate(team, foes, n = SIM.full) {
   if (!team.length) return 0;

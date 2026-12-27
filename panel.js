@@ -795,7 +795,7 @@ function boostNow() {
     tips.length ? el("ul", { className: "tips" }, tips.map(t => el("li", { textContent: t }))) : null, ...steps,
     wait.length ? el("details", {}, el("summary", { textContent: `还能用道具进化的（${wait.length}）` }), el("ul", { className: "tips" }, wait.map(t => el("li", { textContent: t })))) : null,
     el("p", { className: "hint", textContent: boostNow.fresh ? "队伍六只的等级和经验是刚刚读到的。" : "没读到现在的队伍，用的是上次的等级和经验。想要最准，就让游戏停在冒险画面或“队伍/电脑”页再点一次。" }),
-    el("p", { className: "hint", textContent: "按游戏自己的战斗公式和每只的招式，把整章从头模拟到尾，并假设开着“自动切换”（默认就是开的）。路上遇到谁是随机的，也没算异常状态和天气，所以还是估计。换人、购买和喂糖果都要你自己在游戏里点。" })
+    el("p", { className: "hint", textContent: "按游戏自己的战斗公式和每只的招式，把整章从头模拟到尾，并假设开着“自动切换”（默认就是开的）。路上遇到谁是随机的，也没算天气，所以还是估计。等级差一两级，通关率可能差很多。换人、购买和喂糖果都要你自己在游戏里点。" })
   ].filter(Boolean));
 }
 document.querySelectorAll("#goBy input").forEach(x => x.onchange = () => { state.goBy = x.value; save(); placeBy();
@@ -1166,7 +1166,11 @@ function planLeague() {
   scheduleAfk(); save(); renderAfk();
 }
 function planAfk() {
-  if (leagueAt()) return planLeague();
+  if (leagueAt()) { // 要算几秒：先显示“模拟中”，算完再画。期间别的地方要重画卡片就先不画，免得打断
+    if (planAfk.busy) return; planAfk.busy = true;
+    $("#afkOut").replaceChildren(el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), el("small", { textContent: "把整个联盟从头打很多遍，大约几秒" }))));
+    setTimeout(() => { planAfk.busy = false; if (leagueAt()) planLeague(); else planAfk(); }, 60); return;
+  }
   const foes = currentFoes(), cap = capFor(foes), now = Math.min(Date.now(), state.teamAt || Date.now()), seen = myMons(cap).current;
   const team = seen.map(m => ({ src: m.src, lv: m.lv, xp: m.xp })), rateOf = t => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes);
   const start = rateOf(team), { want, plan: { now: { log, swaps }, move }, args, opt, buddy, bench, endOf } = buddyFor(team, foes, cap);
@@ -1198,6 +1202,7 @@ function afkTimes(a) {
     line(goal, a.end, a.kind === "league" ? `开着挂的估计${a.lo && a.hi ? `，快的话 ${clockOf(a.lo)}，慢的话 ${clockOf(a.hi)}` : ""}。${s ? "按一直不换伙伴算的，换好后点一下会改。" : ""}` : s ? "按一直不换伙伴算的。换好后点一下，这个时间会改。" : afkOn() && !state.afkMute ? "到时弹通知叫你。" : "提醒关着，到时不会叫你。"));
 }
 function renderAfk() {
+  if (planAfk.busy) return drawBuddy();
   const a = state.afk, out = $("#afkOut"); $(`#afkGoal [value="${state.afkGoal}"]`).checked = true;
   drawBuddy(); if (!a) return out.replaceChildren();
   const lead = `${a.boss}：现在 ${a.start}%`, ups = a.team.map((m, i) => a.then[i].lv > m.lv ? `${byId.get(m.id).name} ${m.lv}→${a.then[i].lv}` : null).filter(Boolean), over = a.end && a.end <= Date.now();
