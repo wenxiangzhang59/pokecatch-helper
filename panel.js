@@ -516,7 +516,7 @@ const goNow = () => {
     cur.length && up.length ? el("div", {}, el("h2", { textContent: `换人，共 ${up.length} 只` }), swapList(r.live ? current.map(m => nowOf(m, cap)) : curTop, r.live ? now : top, foes, secondFor(by))) : null,
     el("div", { className: "why" }, el("b", { textContent: "为什么这么挑" }), el("ul", {}, reasons.map(t => el("li", { textContent: t })))),
     unknown ? el("p", { className: "hint", textContent: `有 ${unknown} 只没读到等级，按 Lv.${cap} 算，会偏乐观。` }) : null,
-    list(now.map((m, i) => item(m.p, m.p.name, [cur.length && !cur.includes(m.p.id) ? el("span", { className: "tag have-yes", textContent: "换上" }) : null, " ", `现在 Lv.${m.lv}` + (m.lv < cap ? `，还要练 ${cap - m.lv} 级` : "") + (top[i].p !== m.p ? `，会进化成${top[i].p.name}` : ""), el("span", { className: "because", textContent: whyText(why[i], srcs[i]) })], points(memberScore(top[i], foes).score, m.p), reason(top[i], foes), longNode(m.p)))),
+    list(now.map((m, i) => item(m.p, m.p.name, [cur.length && !cur.includes(m.p.id) ? el("span", { className: "tag have-yes", textContent: "换上" }) : null, " ", `现在 Lv.${m.lv}` + (m.lv < cap ? `，还要练 ${cap - m.lv} 级` : "") + (top[i].p !== m.p ? `，会进化成${top[i].p.name}。${needTag(m.p, top[i].p)}` : ""), el("span", { className: "because", textContent: whyText(why[i], srcs[i]) })], points(memberScore(top[i], foes).score, m.p), reason(top[i], foes), longNode(m.p)))),
     wishFold(foes, cap, false), aboutScore()
   ].filter(Boolean));
 };
@@ -565,7 +565,7 @@ function swapList(from, to, foes, second, max = 9) {
   return [rows.length > 1 ? el("p", { className: "hint", textContent: "从上往下作用越来越小，不想全换就只换前几个。" }) : null,
     list(rows.slice(0, n).map(x => el("div", { className: "item plain" }, x.out && pic(x.out.p), x.out && el("span", { className: "arrow", textContent: "→" }), pic(x.in.p),
       el("span", { className: "main" }, el("b", { textContent: x.out ? `${x.out.src.name} 换成 ${x.in.src.name}` : `空位加上 ${x.in.src.name}` }), x.in.p !== x.in.src && el("span", { className: "tag", textContent: `养成${x.in.p.name}` }), longOf(x.in.src) < 50 && el("span", { className: "tag have-lock", textContent: "只当过渡，别花糖果养" }),
-        el("small", { textContent: x.wait ? "要和下一个一起换，只换到这里会变弱" : `换到这里：这一章 ${x.rate}%` + (second ? `，${second.label} ${x.more}${second.unit}` : "") })))))].filter(Boolean);
+        el("small", { textContent: x.wait ? "要和下一个一起换，只换到这里会变弱" : `换到这里：这一章 ${x.rate}%` + (second ? `，${second.label} ${x.more}${second.unit}` : "") }), needTag(x.in.src, x.in.p) && el("small", { textContent: needTag(x.in.src, x.in.p) })))))].filter(Boolean);
 }
 const secondFor = by => by === "region" ? { label: `${state.region}剩下的平均`, unit: "%", of: t => { const r = tour(t.map(m => m.p), leadersLeft()).map(x => x.rate); return r.reduce((a, b) => a + b, 0) / r.length; } }
   : by === "long" || by === "mix" ? { label: "平均长期", unit: " 分", of: t => t.reduce((a, m) => a + longOf(m.src), 0) / t.length } : null;
@@ -600,10 +600,10 @@ function boostNow() {
   boostNow.last = { r, res, cap, target: target.map(m => m.src.id) }; const old = m => r.start[r.team.indexOf(m)]; // 同一种带了两只也不会认错
   const steps = [], tips = []; let no = 0; const step = (t, ...k) => steps.push(el("h2", { textContent: `${++no}. ${t}` }), ...k.filter(Boolean));
   if (up.length) step(`换人，共 ${up.length} 只`, ...swapList(cur.map(m => ({ src: m.src, p: m.src, lv: m.lv })), r.team, foes, secondFor(by)), fed.length ? el("p", { className: "hint", textContent: "上面的数字已经算上了下面的进化和喂糖果。" }) : null);
-  if (evoNow.length) step("先进化，不花东西", list(evoNow.map(m => row(stageAt(m.src, m.lv), `${m.src.name} → ${stageAt(m.src, m.lv).name}`, `Lv.${m.lv} 已经够了`))));
+  if (evoNow.length) step("先进化，不花东西", list(evoNow.map(m => row(stageAt(m.src, m.lv), `${m.src.name} → ${stageAt(m.src, m.lv).name}`, `Lv.${m.lv} 已经够了${evoNeeds(m.src, stageAt(m.src, m.lv)) ? "。" + evoNeeds(m.src, stageAt(m.src, m.lv)) : ""}`))));
   if (Object.keys(r.buy).length) step(`去商店买，共 ${yen(r.spent)} 金币`, el("p", { textContent: `${names(r.buy)}。` }));
   if (fed.length) step("这样喂", list(fed.map(m => { const s0 = old(m), p0 = stageAt(m.src, s0.lv);
-    return row(m.p, `${p0.name} Lv.${s0.lv} → ${m.p !== p0 ? m.p.name + " " : ""}Lv.${m.lv}`, `${pct(s0)}${m.use[RARE] && m.mid > s0.lv ? `先喂 ${names({ ...m.use, [RARE]: 0 })} 到 Lv.${m.mid}，再用神奇糖果×${m.use[RARE]}` : names(m.use)}${m.p !== p0 && !m.evo.length ? "，途中会进化" : ""}`); })));
+    return row(m.p, `${p0.name} Lv.${s0.lv} → ${m.p !== p0 ? m.p.name + " " : ""}Lv.${m.lv}`, `${pct(s0)}${m.use[RARE] && m.mid > s0.lv ? `先喂 ${names({ ...m.use, [RARE]: 0 })} 到 Lv.${m.mid}，再用神奇糖果×${m.use[RARE]}` : names(m.use)}${m.p !== p0 && !m.evo.length ? `，途中会进化${evoNeeds(p0, m.p) ? "。" + evoNeeds(p0, m.p) : ""}` : ""}`); })));
   const pin = state.berries.find(b => b.key === "pinap-berry");
   const maxed = left.length ? winRate(r.team.map(m => atFull(m.p, m.lv, cap)), foes) : r.rate;
   if (left.length) step(r.rate >= 95 ? "打怪练级（可以不练）" : "剩下的靠打怪练", el("p", { textContent: r.rate >= 95 ? `上面的 ${r.rate}% 没算这一步，不练也能过这一章。想练满的话：` : `上面的 ${r.rate}% 没算这一步。全部练到上限 Lv.${cap}，大约能到 ${Math.max(maxed, r.rate)}%。` }), el("p", { textContent: `${left.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
@@ -667,6 +667,7 @@ function boostNow() {
     if (!evoOpen(q.item, res.regions, res.shop)) return evoOnce(q.item) ? `${who}：商店还没开卖，要先在冒险里找到第一个` : `${who}：到${EVO_ITEMS[q.item][2] || "后面"}才开卖`;
     return price > money - r.spent ? r.spent ? `${who}（${yen(price)}）：这次的钱花在别处更划算` : `${who}（${yen(price)}）：还差 ${yen(price - money)} 金币` : `${who}（${yen(price)}）：进化后对目标帮助不大，没安排`;
   }));
+  for (const m of r.team) for (const q of m.p.next) if (q.party && !hasMate(q.party) && q.minLv <= m.lv) tips.push(`${m.p.name}还能进化成${q.name}，但${evoNeed(q)}。想要的话先去抓一只，“速查”里写了在哪里抓。`);
   if (kept.length) tips.push(`用不上的 ${kept.join("、")} 先留着。`);
   if (before !== null && r.rate < before) tips.push(`这一章会低 ${before - r.rate}%，但还是能过，换来的是后面更强。只想过这一章就不用换。`);
   if (by !== "now" && r.rate < 75) tips.push("这六只是为以后养的，眼前这一章可能过不去。急着过关就选“过这一章”。");
@@ -699,7 +700,7 @@ document.querySelectorAll("#goBy input").forEach(x => x.onchange = () => { state
 function versus(p) {
   const foes = currentFoes(); if (!foes.length) return null;
   const cap = capFor(foes), at = stageAt(p, cap), n = memberScore({ p: at, lv: cap }, foes).score;
-  return { n, node: el("p", {}, `打${foeName()}：`, el("b", { className: toneOf(n), textContent: `${n} 分` }), at === p ? `（练到 Lv.${cap}）` : `（练到 Lv.${cap}，进化成${at.name}）`) };
+  return { n, node: el("p", {}, `打${foeName()}：`, el("b", { className: toneOf(n), textContent: `${n} 分` }), at === p ? `（练到 Lv.${cap}）` : `（练到 Lv.${cap}，进化成${at.name}）`, needTag(p, at)) };
 }
 // 打分：这一章、打通本地区、长期，三样一起给；换人建议跟着“看重什么”走
 $("#rate").onclick = async () => {
@@ -737,7 +738,7 @@ function rateNow(ok) {
     el("h2", { textContent: "每一只" }),
     list(team.map((m, i) => {
       const mem = r.members[i], later = [...new Set(why[i].later)];
-      return item(m.p, m.p.name, [`Lv.${m.lv}`, mem.at.p !== m.p ? `，练上去会进化成${mem.at.p.name}` : "", later.length ? el("span", { className: "because", textContent: `往后打${later.slice(0, 2).join("、")}${later.length > 2 ? ` 等 ${later.length} 场` : ""}靠它。` }) : ""], points(mem.score, m.p),
+      return item(m.p, m.p.name, [`Lv.${m.lv}`, mem.at.p !== m.p ? `，练上去会进化成${mem.at.p.name}。${needTag(m.p, mem.at.p)}` : "", later.length ? el("span", { className: "because", textContent: `往后打${later.slice(0, 2).join("、")}${later.length > 2 ? ` 等 ${later.length} 场` : ""}靠它。` }) : ""], points(mem.score, m.p),
         reason(mem.at, foes), el("p", { textContent: `这一章对 ${mem.beats}/${foes.length} 只对手占优。` + (why[i].drop >= 8 ? "队里这一章特别靠它。" : "") }), longNode(m.p));
     })),
     wishFold(foes, cap, false), aboutScore()
@@ -962,6 +963,28 @@ function drawMood() {
 setInterval(() => { if (!$("#trade").hidden) drawMood(); }, 20000);
 
 // ---------- 速查 ----------
+hasMate = id => id in state.box || state.team.some(m => m.id === id);
+// 在哪里抓：现在去得了的排前面，按出现率从高到低
+const farChapter = () => { const l = LEADERS.filter(x => x[0] === state.region); return l.length ? (l[Math.max(state.leader, farLeader())] || [, , , CHAPTERS[state.region]])[3] : 0; };
+function whereNode(p) {
+  const src = whereRoot(p), wild = whereWild(src), other = whereOther(src), far = farChapter(), far0 = Object.keys(CHAPTERS).slice(0, REGIONS.indexOf(state.region)).reduce((a, r) => a + CHAPTERS[r], 0);
+  const ahead = x => Math.max(0, x.no - far0 - far); // 还要往后走几章才到
+  const rank = x => x.region !== state.region ? 2 : x.chapter <= far ? 0 : 1, rows = [], seen = new Map();
+  for (const x of [...wild].sort((a, b) => rank(a) - rank(b) || ahead(a) - ahead(b) || b.pct - a.pct)) {
+    const k = [x.region, x.chapter, x.name.replace(/（.*/, ""), x.pct, x.when].join(); if (!seen.has(k)) { seen.set(k, x); rows.push(x); }
+  }
+  const line = x => el("li", {}, el("span", {}, `${x.region}第${x.chapter}章 `, el("b", { textContent: x.name }), x.when ? `，${x.when}` : ""), el("span", { className: "pct", textContent: x.pct ? `约 ${x.pct}%` : "" }));
+  const groups = [["现在就能去", rows.filter(x => !rank(x))], [far ? `${state.region}后面的章节` : "", rows.filter(x => rank(x) === 1)], [far ? "别的地区" : "", rows.filter(x => rank(x) === 2)]].filter(g => g[1].length);
+  const block = ([name, xs]) => { const top = xs.slice(0, 5), more = xs.slice(5); return [name && el("p", { className: "hint", textContent: name }), el("ul", { className: "spots" }, top.map(line)), more.length ? el("details", {}, el("summary", { textContent: `还有 ${more.length} 处` }), el("ul", { className: "spots" }, more.map(line))) : null]; };
+  const here = groups[0]?.[0] === "现在就能去", main = here ? groups.slice(0, 1) : groups.slice(0, 2), rest = groups.slice(main.length), need = evoNeeds(src, p), path = pathTo(src, p).slice(1);
+  return el("div", { id: "where" }, ...[el("h2", { textContent: "在哪里抓" }),
+    src !== p && el("p", {}, `${p.name}没有固定能抓到的地方。先弄到`, el("a", { href: "#", textContent: src.name, onclick: e => { e.preventDefault(); showDex(src); } }), `，再${path.map(q => q.item ? `用${EVO_ITEMS[q.item][0]}进化成${q.name}` : q.party ? `进化成${q.name}` : `练到 Lv.${q.minLv} 进化成${q.name}`).join("，再")}。${need ? need + "。" : ""}`),
+    src !== p && el("p", { className: "hint", textContent: `${src.name}在这些地方：` }),
+    ...main.flatMap(block), other.length && el("ul", { className: "spots" }, other.map(t => el("li", {}, el("span", { textContent: t })))),
+    rest.length && el("details", { className: "elsewhere" }, el("summary", { textContent: `${rest.map(g => g[0]).join("和")}（${rest.reduce((a, g) => a + g[1].length, 0)} 处）` }), ...rest.flatMap(block).filter(Boolean)),
+    wild.length ? el("p", { className: "hint", textContent: "百分比是那条路上碰到它的大概机会，照游戏 v0.6.35 的数据。别的地区要先开放才能去。" }) : null].filter(Boolean));
+}
+const needTag = (p, q) => { const t = evoNeeds(p, q); return t ? `${q.name}${t}。` : ""; };
 function showDex(p) { switchTab("dex"); $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
 let dexTop = 0, dexAll = false; // 从列表点进去之前滚到哪了；我的宝可梦是否全部展开
 function dexTile(p, note) {
@@ -1011,9 +1034,9 @@ function renderDex() {
     el("p", { textContent: `${p.legend ? "传说/幻之宝可梦，不能交换。" : ""}种族值 ${p.bst}，${lvl}；${role}，${p.stats[5] >= 95 ? "速度快" : p.stats[5] <= 50 ? "速度慢" : "速度一般"}。` }),
     el("div", { className: "kv" },
       kv("打谁疼", badges(strongVs(p))), kv("特别怕（4 倍）", badges(d.x4)), kv("怕（2 倍）", badges(d.x2)), kv("抗打", badges(d.half)), kv("完全免疫", badges(d.zero)),
-      kv("进化家族", chain.flatMap(([n, k], i) => [i ? (k ? " → " : " / ") : "", n === p ? el("b", { textContent: n.name }) : el("a", { href: "#", textContent: n.name, onclick: e => { e.preventDefault(); showDex(n); } }), n.trade ? "（交换进化）" : ""])),
+      kv("进化家族", chain.flatMap(([n, k], i) => [i ? (k ? " → " : " / ") : "", n === p ? el("b", { textContent: n.name }) : el("a", { href: "#", textContent: n.name, onclick: e => { e.preventDefault(); showDex(n); } }), n.trade ? "（交换进化）" : "", k && evoNeed(n) ? `（${n.party ? "" : n.item ? "" : `Lv.${n.minLv}，`}${evoNeed(n).replace(/（.*）/, "")}）` : ""])),
       kv("我的盒子", haveTag(p))),
-    versus(p)?.node, longNode(p),
+    versus(p)?.node, longNode(p), whereNode(p),
     el("a", { href: `https://wiki.52poke.com/wiki/${encodeURIComponent(p.name)}`, target: "_blank", rel: "noreferrer", textContent: "看图片和详细资料（神奇宝贝百科）" })));
 }
 $("#q").oninput = renderDex;

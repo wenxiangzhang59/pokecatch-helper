@@ -6,7 +6,15 @@ const byId = new Map(DEX.map(p => [p.id, p]));
 // 进化条件以游戏自己的表为准：到级自动进化，或者要用道具
 for (const [a, b, lv] of LEVEL_EVO) { const q = byId.get(b); q.from = a; q.minLv = lv; q.trade = false; }
 for (const k in ITEM_EVO) { const [a, b] = k.split(">").map(Number), q = byId.get(b); q.from = a; q.item = ITEM_EVO[k]; q.trade = q.item === "link-cable"; q.minLv = byId.get(a).minLv; }
-DEX.forEach(p => p.next = DEX.filter(q => q.from === p.id));
+DEX.forEach(p => { p.next = DEX.filter(q => q.from === p.id); p.party = EVO_PARTY[p.id] || 0; p.when = EVO_WHEN[p.id] || ""; });
+// 有的要和另一只在同一支队伍里才进化。手上有没有那一只由页面告诉它，没说就当有
+let hasMate = () => true;
+const mateOk = q => !q.party || hasMate(q.party);
+const WHEN_TEXT = { D: "要白天才会进化", N: "要晚上才会进化", W: "要在下雨、雷暴或起雾的地方才会进化", T: "要在它的资料卡上把它倒过来才会进化" };
+// 进化成 q 除了等级和道具还要什么；没有别的条件就是空的
+const evoNeed = q => q.party ? `要和${byId.get(q.party).name}在同一支队伍里才会进化（${hasMate(q.party) ? "你有" : `你还没有${byId.get(q.party).name}`}）` : WHEN_TEXT[q.when] || "";
+// 从 p 到 q 一路上的条件
+const evoNeeds = (p, q) => p === q ? "" : pathTo(p, q).slice(1).map(evoNeed).filter(Boolean).join("；");
 
 const eff = (atk, defTypes) => defTypes.reduce((m, t) => m * EFF[atk][t], 1);
 
@@ -392,7 +400,7 @@ function parseChapter(title) {
 
 // 在等级上限内能进化到的最强形态
 function stageAt(p, cap) {
-  const next = p.next.filter(q => q.minLv <= cap && !q.item).map(q => stageAt(q, cap));
+  const next = p.next.filter(q => q.minLv <= cap && !q.item && mateOk(q)).map(q => stageAt(q, cap));
   return [p, ...next].reduce((a, b) => b.bst > a.bst ? b : a);
 }
 // 练满是什么样：到等级上限，路上该进化的都进化。已经超过上限的保持原样。所有页面都用它
@@ -826,9 +834,32 @@ function tradeValue(p, box, giving = false, unseen = false) {
   else if (!owned) { s += famOwned ? 6 : 12; why.push(famOwned ? "你有同家族的，但没登记过这一只" : "你的盒子里没有"); }
   else { s -= 10; why.push("你已经有了"); }
   if (unseen && !giving) { s += 6; why.push("图鉴还没登记，换来能点亮"); }
+  const mate = pathTo(p, top).slice(1).find(q => q.party); // 缺搭档的话，换来也没法马上进化
+  if (mate) { if (!mateOk(mate)) s -= 8; why.push(evoNeed(mate)); }
   if (p.next.some(q => q.trade)) { s += 10; why.push(`通过交换会进化成${p.next.filter(q => q.trade).map(q => q.name).join("、")}（或者用连接线）`); }
   return { s: Math.round(s), why, top, owned };
 }
+
+// ---------- 在哪里抓 ----------
+const WHERE_WHEN = { N: "晚上", D: "白天", R: "下雨", S: "雷暴", F: "起雾", U: "大晴天", W: "下雪", B: "暴风雪", A: "沙暴", H: "火山灰" };
+const whenText = (on, off, sea) => sea ? `只有${[...sea].map(c => "春夏秋冬"[c - 1]).join("、")}天` : on ? `${[...on].map(c => WHERE_WHEN[c]).join("、")}时` : off === "N" ? "只有白天" : off === "D" ? "只有晚上" : off ? `${[...off].map(c => WHERE_WHEN[c]).join("、")}时没有` : "";
+// 六个地区连着数的章节 → 地区和它自己的第几章
+function chapterAt(n) { for (const r of Object.keys(CHAPTERS)) { if (n <= CHAPTERS[r]) return { region: r, chapter: n }; n -= CHAPTERS[r]; } return null; }
+let whereMemo = null;
+function whereWild(p) {
+  if (!whereMemo) {
+    whereMemo = new Map(); const spots = WHERE.lists.map(l => l.split(",").map(x => x.match(/^(\d+):(\d+)([A-Z]*)(?:-([A-Z]+))?(?:~(\d+))?$/)));
+    for (const [ch, name, i] of WHERE.places) for (const m of spots[i]) {
+      if (!whereMemo.has(+m[1])) whereMemo.set(+m[1], []);
+      whereMemo.get(+m[1]).push({ ...chapterAt(ch), no: ch, name, pct: +m[2], when: whenText(m[3], m[4], m[5]) });
+    }
+  }
+  return whereMemo.get(p.id) || [];
+}
+// 不是普通野外的来路，翻成一句话
+const whereOther = p => (WHERE.other[p.id] || []).map(t => t === "蜜" ? "神奥的甜甜蜜树，每天换地方" : t === "鱼" ? "丰缘第4、5、7章和神奥第3章的几处水边，每天只藏在其中一处，出现率约 1%" : t === "蛋" ? `培育屋生蛋：把${p.id === 489 ? "玛纳霏" : p.next.map(q => q.name).join("或")}放进去` : t[0] === "狩" ? `卡洛斯第18章 朋友狩猎：轮到${t.slice(1).split("/").join("、")}属性那天` : t);
+// 自己哪里都抓不到的，往前找能抓到的那一只
+function whereRoot(p) { let q = p; while (!whereWild(q).length && !whereOther(q).length && q.from) q = byId.get(q.from); return q; }
 
 // 从文字里找宝可梦名字（最长优先，避免“超梦”被认成别的）
 const NAME_INDEX = new Map();
