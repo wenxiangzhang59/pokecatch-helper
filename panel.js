@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, found: [], far: null, autoOff: false, money: null, budget: null, thrift: false, saveRare: false, slow: false, teamAt: 0, afk: null, afkGoal: "90", afkMute: false, afkOff: false, berryOff: false, xpRate: 1, buddy: null, buddyMute: false, dexView: "here", wildSeen: null, leagueTop: null };
+const state = { mons: {}, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, found: [], far: null, mood: null, autoOff: false, money: null, budget: null, thrift: false, saveRare: false, slow: false, teamAt: 0, afk: null, afkGoal: "90", afkMute: false, afkOff: false, berryOff: false, xpRate: 1, buddy: null, buddyMute: false, dexView: "here", wildSeen: null, leagueTop: null };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {
@@ -130,9 +130,11 @@ function collectGame() {
   const picking = all(".ot-pickdlg").length > 0, species = all(".ot-cell.ot-sp").map((e, i) => ({ at: i + 1, pos: cellAt.get(e), get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
   const scr = document.querySelector(".screen.active");
   const page = { titled: document.body.classList.contains("titled"), id: scr ? scr.id.replace("screen-", "") : "", name: txt(document.querySelector("#tabs [data-screen].active .l")) };
+  // 交换页上写着的行情标签：m0 冷清、m1 平稳、m2 活跃、m3 火爆
+  const pill = all(".mkt-pill")[0], mood = pill ? +(pill.className.match(/\bm([0-3])\b/) || [])[1] : NaN;
   // 顺便收下看得到的小图，侧边栏里显示用
   const seen = new Set(), imgs = all("img").filter(i => { const k = i.getAttribute("src") || ""; return /\/pokemon\//.test(k) && !/shiny/.test(k) && !i.closest(".unknown") && !seen.has(k) && seen.add(k); }).slice(0, 400).map(i => ({ id: idOf(i.parentElement), src: srcOf(i.parentElement) }));
-  return { page, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), wild, offers, species, drawer, picking, imgs };
+  return { page, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), wild, offers, species, drawer, picking, imgs, mood };
 }
 // 读游戏存在这个浏览器里的存档。只读这一项，只挑下面这些内容带回来：宝可梦、队伍、伙伴、金币、道具、果子、打到第几章
 // 从不写入；登录信息存在别的项里，不碰；团体战、抽取之类的记录也不带回来
@@ -211,6 +213,7 @@ async function runInGame(btn) {
     if (g.page.titled) return g;
     const s = await loadSave(tab.id); if (s) takeSave(g, s);
     if (g.wild.length) state.wildSeen = { title: g.title, list: g.wild.map(w => ({ id: baseId(w.id), pct: w.pct })).filter(w => byId.has(w.id)).filter((w, i, a) => a.findIndex(x => x.id === w.id) === i).sort((a, b) => b.pct - a.pct) }; // 速查用
+    if (g.mood >= 0) { state.mood = { lv: g.mood, at: Date.now() }; drawMood(); }
     if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
     if (g.saved) { backFromAfk(); freshAfk(); renderBox(); }
     save(); return g;
@@ -249,7 +252,7 @@ function renderGuide() {
 $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
   state.berries.forEach(b => { b.end = 0; delete b.qty; schedule(b); });
-  Object.assign(state, { mons: {}, leagueTop: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, saveRare: false, afk: null, xpRate: 1, buddy: null }); scheduleAfk();
+  Object.assign(state, { mons: {}, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, saveRare: false, afk: null, xpRate: 1, buddy: null }); scheduleAfk();
   rebuildBox(); tradeRows = []; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
@@ -846,6 +849,18 @@ function drawTrade() {
 $("#tSort").onchange = e => { state.tSort = e.target.value; save(); drawTrade(); };
 $("#tSil").onchange = e => { state.tSil = e.target.checked; save(); drawTrade(); };
 
+// 行情：只写游戏交换页上现在显示的，不推算以后的。每个整点会变，过了整点就不算数
+const MOODS = [["市场冷清", "bad", "异色单成交约慢四成，系统给你的异色报价也少。不急的话，先别挂异色。"], ["市场平稳", "mid", "正常速度。挂不挂都行。"], ["市场活跃", "good", "异色单成交约快 1.6 倍，系统给你的异色报价也更多。适合挂异色。"], ["市场火爆", "good", "异色单成交约快 2.5 倍，系统给你的异色报价最多。想挂异色就趁现在。"]];
+const HOUR = 3600000;
+function drawMood() {
+  const m = state.mood, out = $("#mood"), end = m && (Math.floor(m.at / HOUR) + 1) * HOUR, left = end && end - Date.now();
+  if (!m) return out.replaceChildren();
+  if (left <= 0) return out.replaceChildren(el("p", { className: "hint", textContent: "行情过了整点已经变了，点上面的按钮重新读。" }));
+  const [name, tone, text] = MOODS[m.lv];
+  out.replaceChildren(el("div", { className: "mood" }, el("b", { className: tone, textContent: name }), el("small", { textContent: `${clockOf(end)} 会变，还有 ${spanOf(left)}` }), el("p", { textContent: text + "普通交换不受影响。" })));
+}
+setInterval(() => { if (!$("#trade").hidden) drawMood(); }, 20000);
+
 // ---------- 速查 ----------
 function showDex(p) { switchTab("dex"); $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
 let dexTop = 0, dexAll = false; // 从列表点进去之前滚到哪了；我的宝可梦是否全部展开
@@ -1133,6 +1148,7 @@ function switchTab(id) {
   if (id === "team" || id === "grow") placeBy();
   if (id === "grow") renderRes();
   if (id === "dex") renderDex();
+  if (id === "trade") drawMood();
   if (id === "berry") { // 有旧结论时顺手看一眼队伍，换过人就重算
     renderBerries(); renderAfk();
     if (state.afk && state.tab !== "berry") freshen().then(() => renderAfk());

@@ -123,3 +123,6 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 .league table{width:100%;margin-top:6px}.league tr:last-child th,.league tr:last-child td{border-top:1px solid var(--line);font-weight:700}
 .far{margin:8px 0}.far select{width:auto;display:inline-block}.far .hint{margin-top:3px}
 .league td.wait{font-size:12.5px;color:var(--mute);text-align:right}
+.mood{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.mood small{color:var(--mute)}
+.mood p{flex-basis:100%;margin:0;font-size:13px}
