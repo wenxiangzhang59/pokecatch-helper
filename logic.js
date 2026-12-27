@@ -193,21 +193,36 @@ const setSim = slow => Object.assign(SIM, slow ? { mid: 1200, scan: 300 } : { mi
 // 一段路从满血打到底的成功率：游戏每次自动派最合适的上场，剩多少血就带多少血打下一只
 const SICK = { "": 0, s: 1, f: 2, z: 3, b: 4, p: 5, c: 6, t: 7 }, SICK_NO = [null, [], [14], [12], [9], [3, 8], [], []];
 const canSick = (p, s) => !p.types.some(t => SICK_NO[s].includes(t));
-function segRate(team, seg, n, lost = null) { // lost：顺便记输的那几次各打倒了几只
-  // 0…T-1 是自己，后面是对手。w[x*W+y]：x 打 y 的伤害等，全部先算好
-  const T = team.length, U = [...team.map(a => ({ p: a.p, lv: a.lv, k: 1, h: 1 })), ...seg.pool.map(b => ({ p: b.p, lv: b.lv, k: b.hit || 1, h: b.hp || 1 }))], W = U.length, N2 = W * W;
-  const HP = Float64Array.from(U, u => Math.floor(stat(u.p, u.lv, 0) * u.h)), SPE = Float64Array.from(U, u => stat(u.p, u.lv, 5)), SELF = Float64Array.from(U, u => Math.floor((2 * u.lv / 5 + 2) * 40 * stat(u.p, u.lv, 1) / stat(u.p, u.lv, 2) / 50 + 2));
-  // D 打中时的伤害、AC 命中、PH 物理、FX/FP 附带状态、TV 双打时挑目标用；A 开头是更准的另一招
-  const D = new Float64Array(N2), AC = new Float64Array(N2), AD = new Float64Array(N2), AA = new Float64Array(N2), PH = new Uint8Array(N2), AP = new Uint8Array(N2), FX = new Uint8Array(N2), FP = new Float64Array(N2), HOT = new Uint8Array(N2), TV = new Float64Array(N2), IN = new Float64Array(T * W), OUT = new Float64Array(T * W), VAL = new Float64Array(T * W), WK = new Uint8Array(T * W), CAST = [];
-  const kinds = U.map(u => MOVES[u.p.n].cast.filter(m => m.lv <= u.lv).reverse());
-  for (let i = 0; i < T; i++) for (let j = T; j < W; j++) for (const [x, y] of [[i, j], [j, i]]) {
-    const o = bestHit(U[x].p, U[x].lv, U[y].p, U[y].lv), k = x * W + y; D[k] = o.d; AC[k] = o.ac; PH[k] = o.ph ? 1 : 0; TV[k] = o.pw * o.e; HOT[k] = o.t === 9 ? 1 : 0; if (o.alt) { AD[k] = o.alt.d; AA[k] = o.alt.ac; AP[k] = o.alt.ph ? 1 : 0; }
-    if (o.fx && (o.fx[0] === "t" || canSick(U[y].p, SICK[o.fx[0]]))) { FX[k] = SICK[o.fx[0]]; FP[k] = o.fx[1]; }
-    CAST[k] = kinds[x].map(m => [SICK[m.fx[0]], m.fx[1]]).filter(m => canSick(U[y].p, m[0])); if (!CAST[k].length) CAST[k] = null;
-    const turns = Math.max(1, HP[y] / (Math.max(1, Math.floor(o.d * 0.925)) * o.ac)); if (x === i) OUT[i * W + j] = turns; else { IN[i * W + j] = turns; WK[i * W + j] = o.e >= 4 ? 2 : o.e >= 2 ? 1 : 0; }
+// 对战数据只和“自己这一只几级”有关，算过就留着：队里通常只有一只升了一级，别的不用重来
+// 每个单位的血、速度、混乱时打自己多疼、强度系数
+const unitOf = u => [Math.floor(stat(u.p, u.lv, 0) * (u.hp || 1)), stat(u.p, u.lv, 5), Math.floor((2 * u.lv / 5 + 2) * 40 * stat(u.p, u.lv, 1) / stat(u.p, u.lv, 2) / 50 + 2), u.hit || 1];
+const least = (x, f) => Math.round(Math.max(1, Math.floor(x * 0.85)) * f), castOf = u => MOVES[u.p.n].cast.filter(m => m.lv <= u.lv).reverse();
+// D 打中时的伤害、AC 命中、PH 物理、FX/FP 附带状态、TV 双打时挑目标用、LO 最少打多少；A 开头是更准的另一招
+const F64 = ["D", "AC", "AD", "AA", "FP", "TV", "LO", "LA"], U8 = ["PH", "AP", "FX", "HOT"], ROW = [["IN", Float64Array], ["OUT", Float64Array], ["VAL", Float64Array], ["WK", Uint8Array]];
+function rowOf(seg, m) { // 自己这一只对这一段里每个可能的对手：前一半是自己打对手，后一半是对手打自己
+  const key = m.p.id * 101 + m.lv, all = seg.rows ||= new Map(); let o = all.get(key); if (o) return o;
+  if (all.size > 4000) all.clear();
+  const P = seg.pool.length, me = unitOf(m), foe = seg.units ||= seg.pool.map(unitOf), kinds = seg.kinds ||= seg.pool.map(castOf), mine = castOf(m); o = { me, CAST: new Array(2 * P) };
+  for (const n of F64) o[n] = new Float64Array(2 * P); for (const n of U8) o[n] = new Uint8Array(2 * P); for (const [n, T] of ROW) o[n] = new T(P);
+  for (let j = 0; j < P; j++) for (const k of [j, P + j]) {
+    const out = k === j, b = seg.pool[j], x = out ? m : b, y = out ? b : m, f = out ? me[3] : foe[j][3], h = bestHit(x.p, x.lv, y.p, y.lv);
+    o.D[k] = h.d; o.AC[k] = h.ac; o.PH[k] = h.ph ? 1 : 0; o.TV[k] = h.pw * h.e; o.HOT[k] = h.t === 9 ? 1 : 0; o.LO[k] = least(h.d, f); if (h.alt) { o.AD[k] = h.alt.d; o.AA[k] = h.alt.ac; o.AP[k] = h.alt.ph ? 1 : 0; o.LA[k] = least(h.alt.d, f); }
+    if (h.fx && (h.fx[0] === "t" || canSick(y.p, SICK[h.fx[0]]))) { o.FX[k] = SICK[h.fx[0]]; o.FP[k] = h.fx[1]; }
+    const c = (out ? mine : kinds[j]).map(m => [SICK[m.fx[0]], m.fx[1]]).filter(m => canSick(y.p, m[0])); o.CAST[k] = c.length ? c : null;
+    const turns = Math.max(1, (out ? foe[j][0] : me[0]) / (Math.max(1, Math.floor(h.d * 0.925)) * h.ac)); if (out) o.OUT[j] = turns; else { o.IN[j] = turns; o.WK[j] = h.e >= 4 ? 2 : h.e >= 2 ? 1 : 0; }
   }
   // 游戏派谁上场：看“它打倒我要几下 ÷ 我打倒它要几下”，不管现在剩多少血；已经在场上的略占便宜，免得换来换去
-  for (let k = 0; k < T * W; k++) VAL[k] = Math.log2(IN[k] / OUT[k]);
+  for (let j = 0; j < P; j++) o.VAL[j] = Math.log2(o.IN[j] / o.OUT[j]);
+  all.set(key, o); return o;
+}
+// lost：顺便记输的那几次各打倒了几只（只记前 lost.cap 局）。need：只想知道成功率到没到这么多，一旦不可能到就停，这时返回 -1；到得了的话照常算完
+function segRate(team, seg, n, lost = null, need = 0) {
+  // 0…T-1 是自己，T 以后是对手
+  const T = team.length, P = seg.pool.length, TP = T * P, rows = team.map(m => rowOf(seg, m)), units = [...rows.map(o => o.me), ...seg.units], U = [...team, ...seg.pool];
+  const HP = Float64Array.from(units, u => u[0]), SPE = Float64Array.from(units, u => u[1]), SELF = Float64Array.from(units, u => u[2]), KK = Float64Array.from(units, u => u[3]);
+  const pack = (name, A, two) => { const a = new A(two ? 2 * TP : TP); rows.forEach((o, i) => { if (two) { a.set(o[name].subarray(0, P), i * P); a.set(o[name].subarray(P), TP + i * P); } else a.set(o[name], i * P); }); return a; };
+  const [D, AC, AD, AA, FP, TV, LO, LA] = F64.map(x => pack(x, Float64Array, true)), [PH, AP, FX, HOT] = U8.map(x => pack(x, Uint8Array, true)), [IN, OUT, VAL, WK] = ROW.map(([x, A]) => pack(x, A, false));
+  const CAST = new Array(2 * TP); rows.forEach((o, i) => { for (let j = 0; j < P; j++) { CAST[i * P + j] = o.CAST[j]; CAST[TP + i * P + j] = o.CAST[P + j]; } });
   // 场上每个单位：编号、血、状态、剩余回合、已过回合、混乱、同一场里中过几次、上一下是不是没打中。前 T 个是自己，后面是这一场的对手
   const M = T + 16, id = new Int32Array(M), hp = new Float64Array(M), st = new Uint8Array(M), nn = new Uint8Array(M), bit = new Uint8Array(M), cf = new Uint8Array(M), tr = new Uint8Array(M), ms = new Uint8Array(M), act = new Int32Array(16), key = new Float64Array(16), mine = new Int32Array(8), on = new Int32Array(8), was = new Int32Array(8), sc = new Float64Array(8);
   let r, wins = 0, done = 0, F = 0, a = 0, b = 0, own = 1, front = 1;
@@ -217,14 +232,13 @@ function segRate(team, seg, n, lost = null) { // lost：顺便记输的那几次
     const again = s < 4; if (st[d] || r() >= k * (again ? Math.max(0.25, Math.pow(0.6, tr[d])) : 1)) return;
     st[d] = s; nn[d] = s === 1 ? 1 + Math.floor(r() * 3) : 0; bit[d] = 0; if (again) tr[d]++; // 睡眠、冰冻、麻痹在同一场里越来越难中第二次
   };
-  const least = (x, f) => Math.round(Math.max(1, Math.floor(x * 0.85)) * f), KK = Float64Array.from(U, u => u.k), LO = new Float64Array(N2), LA = new Float64Array(N2); for (let k = 0; k < N2; k++) { const f = KK[k / W | 0]; if (D[k]) LO[k] = least(D[k], f); if (AD[k]) LA[k] = least(AD[k], f); }
   const mod = (u, d, ph) => (st[u] === (ph ? 4 : 5) ? 0.75 : 1) / (st[d] === (ph ? 1 : 2) ? 0.75 : 1);
   const hit = (u, d) => {
     let skip = false; const s = st[u];
     if (s) { if (s === 1) { if (nn[u] > 0) { nn[u]--; skip = true; } else st[u] = 0; } else if (s === 2) { if (r() >= 0.2) skip = true; else st[u] = 0; } else if (s === 3) { bit[u]++; if (r() < 0.25) skip = true; } }
     if (!skip && cf[u] && --cf[u] > 0 && r() < 0.33) { hp[u] -= SELF[id[u]]; skip = true; }
     if (!skip) {
-      const k = id[u] * W + id[d], f = KK[id[u]], ill = st[u] || st[d], left = hp[d]; let v = D[k], ac = AC[k], other = false, m = null, lo = LO[k], lo2 = LA[k], v2 = AD[k];
+      const k = u < T ? u * P + id[d] - T : TP + d * P + id[u] - T, f = KK[id[u]], ill = st[u] || st[d], left = hp[d]; let v = D[k], ac = AC[k], other = false, m = null, lo = LO[k], lo2 = LA[k], v2 = AD[k];
       if (ill) { v *= mod(u, d, PH[k]); lo = least(v, f); if (v2) { v2 *= mod(u, d, AP[k]); lo2 = least(v2, f); } }
       const end = lo >= left; if (v2 && lo2 >= left) { v = v2; ac = AA[k]; other = true; } // 稳能打倒就用更准的
       const c = CAST[k]; if (c && !end && !other) for (let q = 0; q < c.length; q++) if (c[q][0] === 6 ? !cf[d] : !st[d]) { m = c[q]; break; }
@@ -239,7 +253,7 @@ function segRate(team, seg, n, lost = null) { // lost：顺便记输的那几次
     const old = fresh ? 0 : a; for (let i = 0; i < old; i++) was[i] = mine[i];
     b = 0; for (let f = 0; f < F && b < front; f++) if (hp[T + f] > 0) on[b++] = T + f; a = 0; if (!b) return;
     for (let i = 0; i < T; i++) if (hp[i] > 0) {
-      let v; if (b === 1) v = VAL[i * W + id[on[0]]] || 0; else { let sum = 0, top = 0, w = 0; for (let e = 0; e < b; e++) { const k = i * W + id[on[e]]; sum += 1 / IN[k]; top = Math.max(top, 1 / OUT[k]); w = Math.max(w, WK[k]); } v = Math.log2(top / sum) - (w === 2 ? 1.5 : w ? 0.5 : 0); }
+      let v; if (b === 1) v = VAL[i * P + id[on[0]] - T] || 0; else { let sum = 0, top = 0, w = 0; for (let e = 0; e < b; e++) { const k = i * P + id[on[e]] - T; sum += 1 / IN[k]; top = Math.max(top, 1 / OUT[k]); w = Math.max(w, WK[k]); } v = Math.log2(top / sum) - (w === 2 ? 1.5 : w ? 0.5 : 0); }
       for (let q = 0; q < old; q++) if (was[q] === i) v += 0.1;
       let k = a < own ? a++ : v > sc[own - 1] ? own - 1 : -1; if (k < 0) continue; while (k > 0 && sc[k - 1] < v) { sc[k] = sc[k - 1]; mine[k] = mine[k - 1]; k--; } sc[k] = v; mine[k] = i;
     }
@@ -248,6 +262,7 @@ function segRate(team, seg, n, lost = null) { // lost：顺便记输的那几次
   const has = (list, len, u) => { for (let k = 0; k < len; k++) if (list[k] === u) return true; return false; };
   for (let q = 0; q < n; q++) {
     if (q === 60 && n < 1000 || q === 300) { if (!wins || wins === q) break; } // 一边倒的不用打满
+    if (need && (wins + n - q) / n < need && wins) return -1; // 剩下全赢也不够
     r = rng(q * 7919 + 17); const run = roadRun(seg, q); let got = 0, alive = T, all = 0; done++;
     for (let i = 0; i < T; i++) { id[i] = i; hp[i] = HP[i]; st[i] = nn[i] = bit[i] = ms[i] = 0; }
     for (let g = 0; g < run.length; g++) {
@@ -259,14 +274,14 @@ function segRate(team, seg, n, lost = null) { // lost：顺便记输的那几次
         else for (let e = 0; e < c; e++) { const u = e < a ? mine[e] : on[e - a], z = SPE[id[u]] * (st[u] === 3 ? 0.25 : 1) + r() * 0.5; let k = e; while (k > 0 && key[k - 1] < z) { key[k] = key[k - 1]; act[k] = act[k - 1]; k--; } key[k] = z; act[k] = u; }
         for (let k = 0; k < c && left && alive; k++) {
           const u = act[k], foe = u >= T; if (hp[u] <= 0 || !(foe ? has(on, b, u) : has(mine, a, u))) continue;
-          let d; if (foe) d = a === 1 ? mine[0] : mine[Math.floor(r() * a)]; else { d = on[0]; if (b > 1) { let best = -1; for (let e = 0; e < b; e++) { const v = TV[id[u] * W + id[on[e]]] / hp[on[e]] * (0.95 + 0.1 * r()); if (v > best) { best = v; d = on[e]; } } } }
+          let d; if (foe) d = a === 1 ? mine[0] : mine[Math.floor(r() * a)]; else { d = on[0]; if (b > 1) { let best = -1; for (let e = 0; e < b; e++) { const v = TV[u * P + id[on[e]] - T] / hp[on[e]] * (0.95 + 0.1 * r()); if (v > best) { best = v; d = on[e]; } } } }
           hit(u, d); let down = false; if (hp[d] <= 0) { down = true; if (foe) alive--; else { left--; got++; } } if (hp[u] <= 0) { down = true; if (foe) { left--; got++; } else alive--; }
           if (down) field(false);
         }
       }
       if (left) { all = Infinity; break; }
     }
-    if (got === all) wins++; else if (lost) { lost.n++; lost.kos += got; }
+    if (got === all) wins++; else if (lost && q < (lost.cap || Infinity)) { lost.n++; lost.kos += got; }
   }
   return wins / done;
 }
@@ -281,6 +296,14 @@ function winRate(team, foes, n = SIM.full) {
     v = Math.round(v * 100); if (key) { if (foes.memo.size > 2e5) foes.memo.clear(); foes.memo.set(key, v); }
   }
   return v;
+}
+// 通关率到没到 want。和 winRate(…) >= want 的答案一样，只是明显到不了的不打满
+function reaches(team, foes, n, want) {
+  if (want > 100 || !team.length) return false; if (want <= 0) return true;
+  const t = [...team].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv), id = t.map(m => m.p.id + "." + m.lv).join(), key = foes.memo && n + "|" + id, no = key && "<" + want + "|" + key; if (key) { const v = foes.memo.get(key); if (v !== undefined) return v >= want; if (foes.memo.has(no)) return false; }
+  const goal = (want - 0.5 - 1e-9) / 100, segs = segsFor(foes); let v = 1; const fail = () => { if (key) foes.memo.set(no, 1); return false; };
+  for (let k = segs.length - 1; k >= 0; k--) { const x = segRate(t, segs[k], n, null, goal / v); if (x < 0) return fail(); v *= x; if (v < goal) return fail(); }
+  v = Math.round(v * 100); if (key) foes.memo.set(key, v); return v >= want;
 }
 const segRates = (team, foes) => { const t = [...team].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv); return segsFor(foes).map(s => ({ ...s, rate: Math.round(segRate(t, s, SIM.full) * 100) })); };
 const grade = n => n >= 90 ? "S" : n >= 75 ? "A" : n >= 55 ? "B" : n >= 35 ? "C" : "D";
@@ -704,10 +727,11 @@ function* runSteps(team, list, from, top, { rate = 1, boost = () => 1, buddy = n
   for (let q = 0; q < runs; q++) {
     const rnd = rng(q * 104729 + 71); let t = team.map(m => ({ ...m, got: (m.xp || 0) / 100 * xpNeed(m.lv) })), at = from, open = Math.max(top, from), ms = 0, who = buddy, swapped = false, sig = "", now, win;
     while (at < list.length && ms < limit) {
-      const cap = capOf(list[open]), key = at + region + t.map(m => m.src.id + "." + m.lv).join();
-      if (key !== sig) { sig = key; if (!pass.has(key)) yield ""; const fit = t.map(m => ({ p: m.src, lv: m.lv })); win = winRate(fit, foesOf(list[at]), SIM.scan) / 100; now = pass.get(key);
-        if (!now) { const lost = { n: 0, kos: 0 }, x = leaguePass(fit, list[at]); segRate(fit, foesOf(list[at]).segs[0], 60, lost); const k = lost.n ? lost.kos / lost.n : x.men.kos, a = Math.min(1, k / x.men.kos), b = Math.max(0, k - x.men.kos) / x.boss.kos;
-          pass.set(key, now = { win: { xp: x.men.xp + x.boss.xp, kos: x.men.kos + x.boss.kos, steps: x.men.steps + x.boss.steps }, lose: { xp: a * x.men.xp + b * x.boss.xp, kos: k, steps: 6 + a * x.men.steps + b * x.boss.steps } }); } }
+      const cap = capOf(list[open]), key = SIM.scan + "|" + at + region + t.map(m => m.src.id + "." + m.lv).join();
+      if (key !== sig) { sig = key; now = pass.get(key);
+        if (!now) { yield ""; const fit = t.map(m => ({ p: m.src, lv: m.lv })), lost = { n: 0, kos: 0, cap: 60 }, x = leaguePass(fit, list[at]), p = Math.round(segRate([...fit].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv), foesOf(list[at]).segs[0], SIM.scan, lost) * 100) / 100, k = lost.n ? lost.kos / lost.n : x.men.kos, a = Math.min(1, k / x.men.kos), b = Math.max(0, k - x.men.kos) / x.boss.kos;
+          pass.set(key, now = { p, win: { xp: x.men.xp + x.boss.xp, kos: x.men.kos + x.boss.kos, steps: x.men.steps + x.boss.steps }, lose: { xp: a * x.men.xp + b * x.boss.xp, kos: k, steps: 6 + a * x.men.steps + b * x.boss.steps } }); }
+        win = now.p; }
       if (swap && !swapped && (t.find(m => m.src.id === who)?.lv ?? 0) >= cap) { who = swap; swapped = true; swaps.push(ms); }
       const ok = rnd() < win, one = ok ? now.win : now.lose, xp = one.xp * rate * boost(ms), kos = one.kos; ms += one.steps * AWAY.stepMs;
       t = t.map(m => {
@@ -722,14 +746,29 @@ function* runSteps(team, list, from, top, { rate = 1, boost = () => 1, buddy = n
   const mid = (a, f) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * f))];
   return { ms: mid(ends, 0.5), lo: mid(ends, 0.2), hi: mid(ends, 0.8), swapAt: swaps.length > runs / 2 ? mid(swaps, 0.5) : null };
 }
+// 一份能单独拿出去算的活：全是普通数据，可以交给后台帮手（worker.js）
+const berryBoost = b => ms => b && b.end > b.from + ms ? 1.25 : 1;
+function runJob({ team, league, from, top, rate, berry, buddy, swap, cap }) {
+  const was = { ...SIM }, fix = { ...capFix }; setSim(true); capFix.l = cap ? LEADERS[cap.i] : null; capFix.lv = cap ? cap.lv : 0;
+  try { return drain(runSteps(team.map(([id, lv, xp]) => ({ src: byId.get(id), lv, xp })), leagueOf(LEADERS[league]), from, top, { rate, boost: berryBoost(berry), buddy, swap })); } finally { Object.assign(SIM, was); Object.assign(capFix, fix); }
+}
+// 一次要算好几份：先看算过没有，剩下的交出去（yield 出 jobs）。没人接的话就在这里一份份算，答案一样
+const jobDone = new Map(), jobKey = j => JSON.stringify(j);
+function* runMany(jobs, text) {
+  const miss = jobs.filter(j => !jobDone.has(jobKey(j))); if (jobDone.size > 500) jobDone.clear();
+  if (miss.length) {
+    const got = yield { text, jobs: miss }; if (got) miss.forEach((j, k) => got[k] && jobDone.set(jobKey(j), got[k]));
+    let no = 0; for (const j of miss) if (!jobDone.has(jobKey(j))) { yield `${text}（${++no}/${miss.length}）`; jobDone.set(jobKey(j), runJob(j)); }
+  }
+  return jobs.map(j => ({ ...jobDone.get(jobKey(j)) }));
+}
 // 切走挂联盟：在当前房间练到有把握，回来打赢，停在下一个房间再挂。每个对手各要挂多久
 // want：几成把握（大于 100 是练到上限）。out：现在就走的话，挂多久、回来打谁
 const leagueAway = (...a) => drain(awaySteps(...a));
 function* awaySteps(team, list, from, top, want, { rate = 1, boost = () => 1, buddy = null, relay = true } = {}) {
-  const at = (t, l) => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foesOf(l), SIM.mid);
+  const fit = t => t.map(m => ({ p: m.src, lv: m.lv })), at = (t, l) => winRate(fit(t), foesOf(l), SIM.mid), can = (t, l) => reaches(fit(t), foesOf(l), SIM.mid, want);
   const train = function* (t, room, open, foe, off) {
-    const cap = capOf(list[open]), log = awayPlan(t, 0, 0, cap, list[room], { rate, boost: ms => boost(off + ms), buddy }); let hit = null;
-    if (want <= 100) for (const x of log) { yield ""; if (at(x.team, foe) >= want) { hit = x; break; } }
+    const cap = capOf(list[open]), log = awayPlan(t, 0, 0, cap, list[room], { rate, boost: ms => boost(off + ms), buddy }); yield ""; const hit = want <= 100 ? log[firstReach(log, t => can(t, foe))] : null;
     const end = hit || log[log.length - 1]; return { ms: end.ms, team: end.team, rate: at(end.team, foe), ok: !!hit || want > 100 };
   };
   const steps = []; let t = team, off = 0, room = from; // room：切走时人在哪个房间。打赢上一个要等的，才会走到下一个
@@ -739,24 +778,23 @@ function* awaySteps(team, list, from, top, want, { rate = 1, boost = () => 1, bu
     if (s.ms) room = k + 1; steps.push({ k, ms: s.ms, rate: s.rate, ok: s.ok || s.rate >= Math.min(want, 90) }); t = s.team; off += s.ms; }
   const next = steps.find(s => s.ms > 0), out = next ? { ...(yield* train(team, from, Math.max(from, top), list[next.k], 0)), k: next.k } : null; if (out) delete out.team;
   if (out && relay && buddy && team.some(m => m.src.id === buddy)) { // 走开期间要不要回来换一次伙伴：省得到 5 分钟才提
-    const cap = capOf(list[Math.max(from, top)]), reach = t => want > 100 ? t.every(m => m.lv >= cap) : at(t, list[next.k]) >= want, p = yield* relaySteps(team, [0, 0, cap, list[from]], { rate, boost }, reach, { buddy }), s = p.swaps[0], ms = endOfLog(p.log, reach);
+    const cap = capOf(list[Math.max(from, top)]), reach = t => want > 100 ? t.every(m => m.lv >= cap) : can(t, list[next.k]), p = yield* relaySteps(team, [0, 0, cap, list[from]], { rate, boost }, reach, { buddy }), s = p.swaps[0], ms = endOfLog(p.log, reach);
     if (s && s.ms < ms - 5 * 60000 && out.ms - ms >= 5 * 60000) out.swap = { ms: s.ms, to: s.to, end: ms };
   }
   return { steps, total: off, out };
 }
 // 联盟里该设谁当伙伴、要不要中途换。“变强”和“挂机提醒”都用它
 // 名字带 Steps 的是同一套算法拆成小步：每算完一小步停一下，好让界面报进度。一口气算完用 drain，两种走法答案一样
-const drain = g => { let x; do x = g.next(); while (!x.done); return x.value; };
+const drain = g => { let x; do { x = g.next(); if (drain.ask && x.value?.jobs && !x.done) throw { jobs: x.value.jobs }; } while (!x.done); return x.value; }; // drain.ask：页面能把活交给后台时，先停下来让它去算
 const leaguePlan = (...a) => drain(leagueSteps(...a));
 function* leagueSteps(team, list, from, top, opt, { buddy = null, relay = true } = {}) {
-  const run = o => runSteps(team, list, from, top, { ...opt, ...o }), cap = capOf(list[Math.max(from, top)]), better = (a, b) => a - b >= Math.max(5 * 60000, a * 0.08);
-  const cand = team.filter(m => m.lv < 100), ids = [...new Set(cand.map(m => m.src.id))], mine = ids.includes(buddy) ? buddy : null, rest = ids.filter(id => id !== mine), all = 1 + rest.length + (relay && mine ? rest.length : 0), name = id => byId.get(id).name; let no = 1;
-  yield `把整个联盟打很多遍（1/${all}）`;
-  const now = { ...(yield* run({ buddy: mine })), buddy: mine }, others = [];
-  for (const id of rest) { yield `试试让${name(id)}当伙伴（${++no}/${all}）`; others.push({ ...(yield* run({ buddy: id })), buddy: id }); }
+  const cap = capOf(list[Math.max(from, top)]), better = (a, b) => a - b >= Math.max(5 * 60000, a * 0.08), cf = capFix.l ? { i: LEADERS.indexOf(capFix.l), lv: capFix.lv } : null;
+  const job = o => ({ team: team.map(m => [m.src.id, m.lv, m.xp || 0]), league: LEADERS.indexOf(list[0]), from, top, rate: opt.rate ?? 1, berry: opt.berry || null, buddy: null, swap: null, cap: cf, ...o });
+  const cand = team.filter(m => m.lv < 100), ids = [...new Set(cand.map(m => m.src.id))], mine = ids.includes(buddy) ? buddy : null, rest = ids.filter(id => id !== mine);
+  const [first, ...more] = yield* runMany([mine, ...rest].map(id => job({ buddy: id })), "把整个联盟打很多遍，试每一只当伙伴"), now = { ...first, buddy: mine }, others = more.map((x, k) => ({ ...x, buddy: rest[k] }));
   others.sort((a, b) => a.ms - b.ms || a.buddy - b.buddy); const best = others[0]; let swap = null;
   if (relay && mine && now.ms < Infinity) { // 中途换一次伙伴
-    const tries = []; for (const id of rest) { yield `试试中途换成${name(id)}（${++no}/${all}）`; tries.push({ ...(yield* run({ buddy: mine, swap: id })), to: id }); }
+    const tries = (yield* runMany(rest.map(id => job({ buddy: mine, swap: id })), "试试中途换一次伙伴")).map((x, k) => ({ ...x, to: rest[k] }));
     const t = tries.sort((a, b) => a.ms - b.ms || a.to - b.to)[0]; if (t && t.swapAt !== null && t.swapAt < t.ms - 5 * 60000 && better(now.ms, t.ms)) swap = t;
   }
   if (swap && swap.swapAt < 5 * 60000) swap = null; // 马上就换，不如直接说现在换
@@ -797,7 +835,7 @@ function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit 
 // 谁当伙伴最好。reach(队伍) 到了就算达标；比较达标要多久，都达不到就比全队练满要多久
 // 几只一样慢时设谁都省不了全队的时间，就挑自己省得最多的。返回 {m, ms, plain, ok 达没达标, self 它自己多久满级}
 function bestBuddy(team, args, opt, reach) {
-  const cap = args[2], hit = log => log.find(x => reach(x.team)), end = log => (hit(log) || log[log.length - 1]).ms, own = (log, i) => (log.find(x => x.team[i].lv >= cap) || log[log.length - 1]).ms;
+  const cap = args[2], hit = log => log[firstReach(log, reach)], end = log => (hit(log) || log[log.length - 1]).ms, own = (log, i) => (log.find(x => x.team[i].lv >= cap) || log[log.length - 1]).ms;
   const base = awayPlan(team, ...args, { ...opt, buddy: null }), plain = end(base);
   const all = team.map((m, i) => ({ m, i })).filter(x => x.m.lv < cap).map(({ m, i }) => { const log = awayPlan(team, ...args, { ...opt, buddy: m.src.id }), self = own(log, i); return { m, ms: end(log), plain, ok: !!hit(log), self, gain: own(base, i) - self }; });
   const top = Math.min(...all.map(x => x.ms));
@@ -807,7 +845,12 @@ function bestBuddy(team, args, opt, reach) {
 // 伙伴接力：伙伴满级就换下一只最划算的，直到达标或全队满级；两次之间至少隔 15 分钟，免得一直叫你。返回 {log, swaps: [{ms, from, to, lv}]}
 // relay 为 false 时一直用同一只（没开换伙伴提醒，就不能指望你会回来换）
 // 每一只先当伙伴、练满再换下一只，各要多久。多换一次算多花 3 分钟，差不多时少折腾
-const endOfLog = (log, reach) => (log.find(x => reach(x.team)) || log[log.length - 1]).ms;
+// 等级越高越容易过：先问最后练成的样子够不够，不够就不用往前看；够的话折半找最早的那一步。返回第几步，没有是 -1
+function firstReach(log, reach) {
+  let a = 0, b = log.length - 1; if (b < 0 || !reach(log[b].team)) return -1;
+  while (a < b) { const m = (a + b) >> 1; if (reach(log[m].team)) b = m; else a = m + 1; } return a;
+}
+const endOfLog = (log, reach) => (log[firstReach(log, reach)] || log[log.length - 1]).ms;
 function* rankSteps(team, args, opt, reach, { relay = true } = {}) {
   const list = [];
   for (const m of team.filter(m => m.lv < args[2])) {
@@ -831,7 +874,7 @@ function* relaySteps(team, args, opt, reach, { buddy = null, bench = null, relay
   const cap = args[2], log = [], swaps = []; let t = team, off = 0, who = buddy, side = bench;
   for (let k = 0; k < 8; k++) {
     yield "";
-    const seg = awayPlan(t, ...args, { ...opt, boost: ms => (opt.boost || (() => 1))(off + ms), buddy: who, bench: side }), goal = seg.findIndex(x => reach(x.team));
+    const seg = awayPlan(t, ...args, { ...opt, boost: ms => (opt.boost || (() => 1))(off + ms), buddy: who, bench: side }), goal = firstReach(seg, reach);
     let full = who === null ? -1 : seg.findIndex(x => side ? x.bench.lv >= cap : x.team.find(m => m.src.id === who).lv >= cap);
     if (full >= 0 && seg[full].ms < 15 * 60000) { full = seg.findIndex(x => x.ms >= 15 * 60000); if (full < 0) full = seg.length - 1; }
     const cut = relay && full >= 0 && (goal < 0 || goal > full) ? full : seg.length - 1;

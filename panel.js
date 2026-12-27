@@ -449,10 +449,35 @@ function placeBy() {
 // 自定义对手没有地区可言，选了“打通地区”也先按过这一章算
 const goByNow = () => state.goBy === "region" && state.region === "自定义" ? "now" : state.goBy;
 $("#slowBy").onchange = e => { state.slow = e.target.value === "1"; setSim(state.slow); save(); if (!$("#grow").hidden) regrow(); else if (teamMode) $(teamMode === "go" ? "#go" : "#rate").click(); };
+// 后台帮手：几份互不相干的模拟分给几个核心同时算，最多用一半核心，不和游戏抢。用不了就返回 null，由页面自己算
+let crew = [], crewOff = false; const CREW_MAX = Math.min(6, Math.floor((navigator.hardwareConcurrency || 2) / 2));
+function helpers(jobs, tick = () => {}) {
+  if (crewOff || CREW_MAX < 2 || jobs.length < 2) return Promise.resolve(null);
+  return new Promise(ok => {
+    const out = Array(jobs.length).fill(null), team = crew.splice(0, Math.min(CREW_MAX, jobs.length)); let next = 0, done = 0, over = false;
+    const end = () => { if (over) return; over = true; crew.push(...team.filter(w => w.live)); clearTimeout(helpers.idle); helpers.idle = setTimeout(() => { crew.splice(0).forEach(w => w.terminate()); }, 120000); ok(out); }; // 两分钟没活就让它们散了
+    const give = w => { if (next < jobs.length) { const id = next++; w.id = id; w.postMessage({ id, job: jobs[id] }); } };
+    const lost = w => { w.live = false; w.terminate(); done++; if (!team.some(x => x.live)) { crewOff = true; end(); } else if (done >= jobs.length) end(); };
+    while (team.length < Math.min(CREW_MAX, jobs.length)) { try { const w = new Worker("worker.js"); w.live = true; team.push(w); } catch { crewOff = true; break; } }
+    if (!team.length) return ok(null);
+    for (const w of team) { w.onerror = () => lost(w); w.onmessage = ({ data }) => { out[data.id] = data.out; done++; tick(done); if (done >= jobs.length) end(); else give(w); }; give(w); }
+  });
+}
 // 先把“模拟中”画出来，再开始算
 function simulating(out, what, run) {
-  out.replaceChildren(el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), el("small", { textContent: what + (state.slow ? "。选了“更准”，会久一些，请等一下" : "") }))));
-  const me = out.firstChild; requestAnimationFrame(() => setTimeout(() => { if (out.firstChild === me) { const t = Date.now(); try { run(); } catch (e) { console.warn(e); simulating.err = String(e.stack || e); return out.replaceChildren(el("div", { className: "note" }, el("p", { textContent: "这次没算出来，再点一次试试。一直这样的话，告诉作者。" }))); } simulating.ms = Date.now() - t; const f = out.lastElementChild; if (f && simulating.ms > 1500) out.append(el("p", { className: "hint", textContent: `这次算了 ${(simulating.ms / 1000).toFixed(1)} 秒（${state.slow ? "慢一点，更准" : "快一点"}，可在“计算设置”里换）。` })); } }, 0));
+  const small = el("small", { textContent: what + (state.slow ? "。选了“更准”，会久一些，请等一下" : "") });
+  out.replaceChildren(el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), small)));
+  const me = out.firstChild, t = Date.now(); let left = 8; // 最多交出去几轮
+  const go = async () => {
+    if (out.firstChild !== me) return;
+    try { drain.ask = left-- > 0 && !crewOff && CREW_MAX >= 2; try { run(); } finally { drain.ask = false; } }
+    catch (e) {
+      if (e?.jobs) { const got = await helpers(e.jobs, n => { small.textContent = `联盟打很多遍（${n}/${e.jobs.length}）`; }); if (got) e.jobs.forEach((j, k) => got[k] && jobDone.set(jobKey(j), got[k])); else left = 0; return go(); }
+      console.warn(e); simulating.err = String(e.stack || e); return out.replaceChildren(el("div", { className: "note" }, el("p", { textContent: "这次没算出来，再点一次试试。一直这样的话，告诉作者。" })));
+    }
+    simulating.ms = Date.now() - t; const f = out.lastElementChild; if (f && simulating.ms > 1500) out.append(el("p", { className: "hint", textContent: `这次算了 ${(simulating.ms / 1000).toFixed(1)} 秒（${state.slow ? "慢一点，更准" : "快一点"}，可在“计算设置”里换）。` }));
+  };
+  requestAnimationFrame(() => setTimeout(go, 0));
 }
 $("#go").onclick = async () => {
   if (!currentFoes().length) return toast("先选要打的对手");
@@ -1106,7 +1131,7 @@ const SET_BUDDY = "在游戏里点开它的详情，点爱心球图标就行";
 // 之后几点换谁，两页写法一样
 const swapText = (plan, end) => plan.swaps.filter(s => s.ms < end - 5 * 60000).map((s, k, all) => `${k ? "再过" : "约"} ${spanOf(s.ms - (k ? all[k - 1].ms : 0))}${k ? "，" : "后它练满，"}换成${byId.get(s.to).name}。`).join("");
 const koText = (id, lv) => `全队每打倒 ${buddyGoal(id, lv)} 只，它就额外得一份经验`;
-const expBerry = from => ms => { const b = state.berries.find(x => x.key === "pinap-berry"); return b && b.end > from + ms ? 1.25 : 1; };
+const berryAt = from => { const b = state.berries.find(x => x.key === "pinap-berry"); return b && b.end > from ? { end: b.end, from } : null; }, expBerry = from => berryBoost(berryAt(from));
 $("#goAfk").onclick = async () => {
   planAfk.id = (planAfk.id || 0) + 1; planAfk.t0 = Date.now(); planAfk.busy = true; afkBusy("读取你的存档"); // 正在算的那次作废
   const id = planAfk.id, stop = () => { if (id === planAfk.id) { afkIdle(); renderAfk(); } }, g = await readPage("#goAfk"); if (!g) return stop();
@@ -1122,18 +1147,18 @@ const buddyFor = (...a) => precise(() => drain(buddyForSteps(...a)));
 const precise = f => { const was = { ...SIM }; setSim(true); try { return f(); } finally { Object.assign(SIM, was); } };
 function* buddyForSteps(team, foes, cap, buddyId = state.buddy) {
   const now = Math.min(Date.now(), state.teamAt || Date.now()), args = [...roadBand(cap), cap, state.region], opt = { rate: state.xpRate, boost: expBerry(now) }, want = state.afkGoal === "full" ? 101 : +state.afkGoal;
-  const at = (t, n) => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes, n), reach = t => at(t, SIM.mid) >= want; // 粗算，挑伙伴用
+  const at = (t, n = SIM.full) => reaches(t.map(m => ({ p: m.src, lv: m.lv })), foes, n, want), reach = t => at(t, SIM.mid); // 粗算，挑伙伴用
   // 现在的伙伴：在队里，或者在盒子里（只拿打倒奖励）
   const inTeam = team.some(m => m.src.id === buddyId), mine = !inTeam && buddyId && myMons(cap).own.get(buddyId), bench = mine && !mine.unk && mine.lv < cap ? { src: mine.src, lv: mine.lv, xp: mine.xp } : null, buddy = inTeam || bench ? buddyId : null;
   const plan = yield* buddySteps(team, args, opt, reach, { buddy, bench, relay: buddyOn() });
-  return { want, args, opt, buddy, bench, plan, endOf: log => (log.find(x => at(x.team) >= want) || log[log.length - 1]).ms };
+  return { want, args, opt, buddy, bench, plan, endOf: log => endOfLog(log, t => at(t)) };
 }
 // 按现在记着的队伍算一遍。时间从读到队伍那一刻起算，计算花掉的时间自动扣掉
 // 联盟要开着挂：关掉或切走只会在当前房间练级，不碰天王本人，也不会往下打
 const leagueNow = (...a) => precise(() => drain(leagueNowSteps(...a)));
 function* leagueNowSteps(team, buddyId = state.buddy) {
   const g = leagueAt(), now = Math.min(Date.now(), state.teamAt || Date.now());
-  const plan = yield* leagueSteps(team, g.list, g.at, leagueTop(), { rate: state.xpRate, boost: expBerry(now) }, { buddy: buddyId, relay: buddyOn() });
+  const plan = yield* leagueSteps(team, g.list, g.at, leagueTop(), { rate: state.xpRate, berry: berryAt(now) }, { buddy: buddyId, relay: buddyOn() });
   return { ...plan, ...g, from: now };
 }
 // 切走挂的话，每个对手各要挂多久
@@ -1179,11 +1204,13 @@ const afkIdle = () => { planAfk.busy = false; $("#goAfk").textContent = "我要�
 async function planAfk(asked = false) {
   const id = planAfk.id = (planAfk.id || 0) + 1; if (!planAfk.busy) planAfk.t0 = Date.now(); planAfk.busy = true; planAfk.asked = asked || !!planAfk.asked;
   afkBusy("准备中"); await pause(); if (id !== planAfk.id) return;
-  const g = leagueAt() ? planLeague() : planRoad(); let fix = { ...capFix }, last = Date.now(), text = "";
+  const g = leagueAt() ? planLeague() : planRoad(); let fix = { ...capFix }, last = Date.now(), text = "", got;
   try {
     for (;;) {
-      const mine = { ...capFix }; Object.assign(capFix, fix); let x; try { x = precise(() => g.next()); } finally { fix = { ...capFix }; Object.assign(capFix, mine); }
-      if (x.done) break; text = x.value || text;
+      const mine = { ...capFix }; Object.assign(capFix, fix); let x; try { x = precise(() => g.next(got)); got = undefined; } finally { fix = { ...capFix }; Object.assign(capFix, mine); }
+      if (x.done) break;
+      if (x.value.jobs) { const { jobs, text: t } = x.value; afkBusy(t); got = await helpers(jobs, n => id === planAfk.id && afkBusy(`${t}（${n}/${jobs.length}）`)); if (id !== planAfk.id) return; last = Date.now(); continue; }
+      text = x.value || text;
       if (Date.now() - last > 40) { afkBusy(text); await pause(); if (id !== planAfk.id) return; last = Date.now(); }
     }
   } catch (e) { console.warn(e); afkIdle(); planAfk.asked = false; $("#afkOut").replaceChildren(el("div", { className: "note" }, el("p", { textContent: "这次没算出来，再点一次试试。" }))); return; }
@@ -1198,7 +1225,7 @@ function* planRoad() {
   const start = rateOf(team), { want, plan: { now: { log, swaps }, move }, args, opt, buddy, bench, endOf } = yield* buddyForSteps(team, foes, cap);
   // 两次提醒：该换伙伴的时间；按“没换”算、练够了的时间。换好点一下就从那时起重新算
   const swapped = endOf(log), alone = swaps.length ? awayPlan(team, ...args, { ...opt, buddy, bench }) : log, first = swaps[0], worth = !!first && first.ms < swapped - 5 * 60000 && endOf(alone) - swapped >= 5 * 60000;
-  let hit = null; for (const x of alone) { yield `看看练到几级能过（${alone.indexOf(x) + 1}/${alone.length}）`; if ((x.rate = rateOf(x.team)) >= want) { hit = x; break; } }
+  yield "看看练到几级能过"; const hit = alone[firstReach(alone, t => reaches(t.map(m => ({ p: m.src, lv: m.lv })), foes, SIM.full, want))] || null;
   const most = AWAY.maxMs, end = alone[alone.length - 1], best = hit || end, ms = Math.min(best.ms, most), then = alone.filter(x => x.ms <= ms).pop();
   const tip = best.ms && move ? { id: move.m.src.id, lv: move.m.lv, why: move.saves ? `更快：约 ${spanOf(swapped)} → ${spanOf(endOf(move.log))}。` : `最划算：约 ${spanOf(endOf(move.log))}。`, next: swapText(move, endOf(move.log)) } : null;
   const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp }));
