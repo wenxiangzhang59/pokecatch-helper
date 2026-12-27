@@ -61,9 +61,9 @@
 </section>
 
 <section id="box" hidden>
-  <p class="lead">记下你有哪些宝可梦。先在游戏里点“队伍/电脑”，再点下面的按钮。</p>
+  <p class="lead">记下你有哪些宝可梦。游戏停在哪一页都行，点一下全部读完。</p>
   <button id="readBox" class="primary wide">读取我的宝可梦</button>
-  <p class="hint">一次只能读到屏幕附近的。滚一屏、读一次，会一直累计，全部读完再点一次确认。</p>
+  <p class="hint">从游戏存在这个浏览器里的存档读，只读不改。读不到时会改成看画面：停在“队伍/电脑”页，滚一屏、读一次，最后点确认。</p>
   <div id="boxPreview"></div>
   <div id="loose" class="note" hidden></div>
   <div id="longBox"><h2>最值得长期养的</h2><div id="longList"></div></div>
@@ -185,7 +185,7 @@
   </fieldset>
   <div class="set"><label>现在的伙伴 <select id="buddyPick" aria-label="现在的伙伴"></select></label>
     <label class="bell"><input type="checkbox" id="buddyBell"> 提醒换伙伴</label></div>
-  <p class="hint">停在“队伍/电脑”页时会自动认出伙伴，冒险画面上认不出，就自己选一下。</p>
+  <p class="hint">点“读取”时会自动认出伙伴。认错了可以自己选。</p>
   <button id="goAfk" class="primary wide">我要离开了，算算多久</button>
   <div id="afkOut" aria-live="polite"></div>
   <details class="fold"><summary>哪些情况算挂机</summary>

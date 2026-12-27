@@ -64,8 +64,8 @@ const leagueSeen = g => {
   const lv = Math.max(...full.map(m => m.lv)), k = g.list.findIndex(l => capOf(l) === lv);
   return state.team.some(m => m.lv > lv || m.lv === lv && m.xp > 0 && m.xp < 99.9) ? -1 : k < 0 ? -1 : Math.max(k, g.at);
 };
-const leagueTop = () => { const g = leagueAt(); if (!g) return 0; capFix.l = null; const seen = leagueSeen(g); if (seen >= 0) return seen; let k = Math.max(g.at, state.leagueTop?.region === state.region ? Math.min(state.leagueTop.at, g.list.length - 1) : 0); capFix.l = null; while (k < g.list.length - 1 && state.team.some(m => { const c = capOf(g.list[k]); return m.lv > c || m.lv === c && m.xp > 0 && m.xp < 99.9; })) k++; return k; }; // 等级超过上限、或到了这个等级还在涨经验，说明早就打过去了
-const keepTop = () => { if (leagueAt()) state.leagueTop = { region: state.region, at: leagueTop() }; }; // 记住，以后没有谁满格时也还知道
+const leagueTop = () => { const g = leagueAt(); if (!g) return 0; capFix.l = null; if (state.leagueTop?.sure && state.leagueTop.region === state.region) return Math.min(g.list.length - 1, Math.max(g.at, state.leagueTop.at)); const seen = leagueSeen(g); if (seen >= 0) return seen; let k = Math.max(g.at, state.leagueTop?.region === state.region ? Math.min(state.leagueTop.at, g.list.length - 1) : 0); capFix.l = null; while (k < g.list.length - 1 && state.team.some(m => { const c = capOf(g.list[k]); return m.lv > c || m.lv === c && m.xp > 0 && m.xp < 99.9; })) k++; return k; }; // 等级超过上限、或到了这个等级还在涨经验，说明早就打过去了
+const keepTop = () => { if (leagueAt()) state.leagueTop = { ...(state.leagueTop?.sure && state.leagueTop.region === state.region && { sure: true }), region: state.region, at: leagueTop() }; }; // 记住，以后没有谁满格时也还知道
 const leagueCap = () => { const g = leagueAt(); if (!g) return 0; const k = leagueTop(); capFix.l = null; return capOf(g.list[k]); };
 const leadersLeft = () => { const a = LEADERS.filter(l => l[0] === state.region).slice(state.leader); capFix.l = null; const open = a.length ? Math.max(capHere(), leagueCap()) : 0; if (open) { capFix.lv = Math.max(open, capOf(a[0])); capFix.l = a[0]; } return a; };
 const localOf = p => state.region === "自定义" ? null : aheadScore(p, state.region, state.leader);
@@ -185,6 +185,24 @@ function collectGame() {
   const shop = goods.length ? { selling, list: Object.fromEntries(goods.map(e => [e.dataset.id, { open: !e.classList.contains("locked"), n: /\d/.test(txt(e.querySelector(".have, .sh-owned b"))) ? +txt(e.querySelector(".have, .sh-owned b")).replace(/\D/g, "") : null, why: txt(e.querySelector(".sh-find, .sh-lock")) }])) } : null;
   return { page, buddySeen, pcBuddy, money, bag, shop, buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species, drawer, picking };
 }
+// 读游戏存在这个浏览器里的存档。只读这一项，只挑下面这些内容带回来：宝可梦、队伍、伙伴、金币、道具、果子、打到第几章
+// 从不写入；登录信息存在别的项里，不碰；团体战、抽取之类的记录也不带回来
+function collectSave() {
+  try {
+    const text = localStorage.getItem("gachamon-save-v1"); if (!text) return null;
+    const s = JSON.parse(text), z = s?.fmt === 2 && s.mz, num = v => Number.isFinite(v) ? v : 0;
+    if (!z && !Array.isArray(s?.mons)) return null;
+    // 省空间的写法：每一只是 [编号, 图鉴号, 等级, 经验, 地区第几个, 地点, 时间, 其余]
+    const mons = z ? (z.m || []).map(a => Array.isArray(a) ? { uid: a[0], id: a[1], level: a[2], xp: a[3], reg: a[4] == null ? undefined : z.r?.[a[4]], ...(a[7] || {}) } : a) : s.mons;
+    const slim = (m, out) => m && m.id && m.uid && !m.lent ? { uid: String(m.uid), id: m.id, lv: num(m.level), raw: num(m.xp), rank: num(+m.rank), shiny: !!m.shiny, reg: m.reg || "kanto", out } : null;
+    const list = [...mons.map(m => slim(m, false)), ...(s.pension?.mons || []).map(x => slim(x?.mon, true)), ...(s.under?.slots || []).flatMap(x => x?.mons || []).map(m => slim(m, true)),
+      ...[s.tradeOut, ...(s.worldOuts || []), ...(s.mktOut || [])].map(x => slim(x?.mon, true))].filter(Boolean);
+    if (!list.length) return null;
+    return { mons: list, team: (s.team || []).map(String), buddy: s.buddy?.uid ? String(s.buddy.uid) : "", money: Number.isFinite(s.money) ? s.money : null,
+      items: Object.fromEntries(Object.entries(s.items || {}).filter(x => Number.isFinite(x[1]))), buffs: Object.values(s.buffs || {}).filter(b => b?.key && Number.isFinite(b.until) && (!b.side || !s.link || b.side === s.link.side)).map(b => ({ key: b.key, until: b.until })),
+      link: s.link ? { to: s.link.to, side: s.link.side } : null, chapter: s.adv?.chapter ?? null, unlocked: s.adv?.unlocked ?? null };
+  } catch { return null; } // 格式变了就当没有，照旧看画面
+}
 // 读之前先看游戏停在哪一页，不对就在按钮下面说清楚该去哪
 const PAGE = {
   team: { name: "队伍/电脑", go: "在游戏菜单里点“队伍/电脑”" },
@@ -208,6 +226,26 @@ async function readPage(btn, ok) {
 }
 const wrongPage = (btn, g, ok) => warn(btn, el("b", { textContent: `游戏现在停在“${g.where}”页，这里读不了` }), el("p", { textContent: `${ok.map(k => PAGE[k].go).join("，或者")}，再点一次。` }));
 const chapKey = () => leagueAt() ? `${state.region}|联盟` : `${state.region}|${state.leader}`; // 联盟会自己往下打，算同一件事
+// 把存档里的内容并进这次读到的 g。画面上看得到的（队伍、经验条、果子倒计时）更新鲜，以画面为准
+function takeSave(g, s) {
+  const onSide = m => !s.link || (s.link.side === "from" ? m.reg !== s.link.to : m.reg === s.link.to), reg = parseChapter(g.title)?.region || state.region;
+  const pct = m => m.lv >= 100 ? 100 : Math.min(99, Math.max(0, m.raw / (xpNeed(m.lv) * (REGION_XP[reg] || 1) * 1.5 ** m.rank) * 100)), mons = {};
+  for (const m of s.mons) {
+    const id = baseId(m.id); if (!id || !m.lv) continue; const old = state.mons[m.uid], force = m.out && old?.force;
+    mons[m.uid] = { id, lv: m.lv, lock: !onSide(m) ? "region" : m.out && !force ? "out" : "", shiny: m.shiny, xp: pct(m), ...(force && { force: true }) };
+  }
+  if (!Object.keys(mons).length) return;
+  g.saved = { all: Object.keys(mons).length, ok: Object.values(mons).filter(m => !m.lock).length, fresh: Object.keys(mons).filter(u => !mons[u].lock && !(u in state.mons)).length };
+  if (state.legacy) state.manual = {}; state.legacy = false; state.mons = mons; rebuildBox();
+  const has = new Map(s.mons.map(m => [m.uid, m]));
+  if (!g.team.length) g.team = s.team.map(u => has.get(u)).filter(Boolean).slice(0, 6).map(m => ({ id: String(m.id), src: null, shiny: m.shiny, xp: pct(m), buddy: false, t: `Lv.${m.lv}` }));
+  const pal = has.get(s.buddy); g.pal = pal ? baseId(pal.id) : null;
+  if (s.money !== null) g.money = s.money;
+  state.items = Object.fromEntries([...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)].map(k => [k, s.items[k] || 0])); state.itemsAt = Date.now();
+  if (!g.buffs.seen) { g.buffs.on = s.buffs.filter(b => b.until > Date.now()).map(b => { const t = Math.floor((b.until - Date.now()) / 1000), two = n => String(n).padStart(2, "0"); return { key: b.key, name: "", t: `${Math.floor(t / 3600)}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}` }; }); g.buffs.all = true; }
+  g.buffs.bag = (state.berries || []).filter(b => b.key).map(b => ({ key: b.key, qty: s.items[b.key] || 0 }));
+  g.ahead = s.unlocked !== null && s.chapter !== null ? Math.max(0, s.unlocked - s.chapter) : null; // 最远打到的，比正在打的靠后几章
+}
 async function runInGame(func, btn) {
   const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || ""));
   const tab = tabs.find(t => t.active) || tabs[0];
@@ -219,11 +257,13 @@ async function runInGame(func, btn) {
   try {
     const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func });
     const g = r.result;
+    if (g?.mons && !g.page.titled) { const [x] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: collectSave }).catch(() => []); if (x?.result) takeSave(g, x.result); }
     if (g?.mons) {
       keepThumbs([...g.mons, ...g.team, ...g.wild, ...g.offers.flatMap(o => [o.get, o.give]), ...g.species.map(o => o.get), ...(g.drawer?.offers || []).map(o => o.give)]);
       if (g.team.length) { // 顺手记下当前队伍，评分要用
         state.team = g.team.map(m => ({ id: m.id && baseId(m.id), lv: lvOf(m.t), xp: m.xp })).filter(m => m.id); state.teamAt = Date.now();
-        if (g.buddySeen) { // 都没看到标记：原来那只在队里就是没有伙伴了；在电脑里可能只是没翻到，不改
+        if (g.saved) state.buddy = g.pal;
+        else if (g.buddySeen) { // 都没看到标记：原来那只在队里就是没有伙伴了；在电脑里可能只是没翻到，不改
           const seen = g.team.find(m => m.buddy)?.id || g.pcBuddy; if (seen) state.buddy = baseId(seen); else if (state.team.some(m => m.id === state.buddy)) state.buddy = null;
         }
         save();
@@ -275,9 +315,9 @@ function renderGuide() {
   const steps = [
     { ok: gameOpen, name: "打开游戏", did: "游戏已经打开", how: "在 Edge 里打开游戏并进入你的存档。小参谋可以一直开在旁边。", btn: "打开游戏", run: () => chrome.tabs.create({ url: "https://pokecatch-online.app/" }) },
     { ok: !!state.title && state.follow, name: "告诉小参谋你打到哪了", did: `正在打：${state.title}`, how: "让游戏停在冒险画面（能看到队伍在走路的那一页），然后点下面。以后打到新章节，点右上角的“读取当前页”就会更新。", btn: "读取当前章节", run: async () => { await readHere(false); renderGuide(); } },
-    { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 种`, how: "在游戏里点“队伍/电脑”，再点下面。列表长就滚一屏、读一次，会一直累计，全部读完再点“确认”。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
+    { ok: boxN > 0, name: "记下你有哪些宝可梦", did: `已经记下 ${boxN} 种`, how: "游戏停在哪一页都行，点一下，从存档里一次读完全部。", btn: "读取我的宝可梦", run: () => goStep("box", "#readBox") },
     { ok: state.done.rate, name: "给现在的队伍打分", did: "打过分了", how: "停在“队伍/电脑”页或冒险画面都行。会告诉你能不能过这一章、先换谁。", btn: "给队伍打分", run: () => goStep("team", "#rate") },
-    { ok: state.done.grow, name: "看看怎么变强", did: "算过了", how: "先读一次背包和商店，再点“算怎么变强”。会告诉你换谁、喂谁、买什么最划算。", btn: "去变强页", run: () => goStep("grow") },
+    { ok: state.done.grow, name: "看看怎么变强", did: "算过了", how: "先读一次商店（背包会自动读），再点“算怎么变强”。会告诉你换谁、喂谁、买什么最划算。", btn: "去变强页", run: () => goStep("grow") },
     { ok: state.done.trade, name: "看看哪些交换值得", did: "看过交换了", how: "在游戏里点“娱乐 → 交换”，再点下面。绿框里的是你现在能换的，从上往下越来越不推荐。想换哪只，就在游戏里点开它再读一次，会告诉你给哪只最划算。", btn: "读取交换页", run: () => goStep("trade", "#readTrade") },
     { ok: state.done.berry, name: "盯着果子的时间", did: "读过果子了", how: "回到冒险画面，再点下面。快到期会弹通知，吃还是要你自己吃。同一页还能算挂机多久后回来打馆主。", btn: "读取果子时间", run: () => goStep("berry", "#readBerry") }
   ];
@@ -334,6 +374,10 @@ const isNew = ([u, m]) => m.text ? !(m.id in state.manual) : !(u in state.mons);
 const pendList = () => Object.entries(pend.mons).filter(([, m]) => !m.drop);
 $("#readBox").onclick = async () => {
   const g = await readPage("#readBox", ["team"]); if (!g) return;
+  if (g.saved) { // 存档里是全部，不用滚，也不用确认
+    clearPend(); renderBox(); const x = g.saved; toast(`读到全部 ${x.all} 只`);
+    return $("#boxPreview").replaceChildren(el("div", { className: "note" }, el("p", { textContent: `从存档读到全部 ${x.all} 只，能上场 ${x.ok} 只${x.all > x.ok ? "。其余的被地区锁定，或者在培育屋、地下通道、交换里" : ""}。` })), state.done.rate ? "" : el("button", { className: "wide", textContent: "下一步：给队伍打分", onclick: () => goStep("team", "#rate") }));
+  }
   if (g.wrong) return wrongPage("#readBox", g, ["team"]);
   if (g.page.id && !g.mons.length) return warn("#readBox", el("b", { textContent: "这一页没看到宝可梦" }), el("p", { textContent: "可能还在加载，或者筛选条件把它们都藏起来了。" }));
   const read = new Map(); // 编号 → 这一只。同一只出现两遍也只算一次
@@ -437,6 +481,7 @@ function applyChapter(g) {
     if (c.leader >= 0) {
       const caps = (g.titleLv.match(/\d+/g) || []).map(Number).filter(n => n <= 100);
       Object.assign(state, { region: c.region, leader: c.leader, cap: caps.length ? { region: c.region, leader: c.leader, lv: Math.max(...caps) } : null });
+      const now = leagueAt(); if (now && g.ahead !== null && g.ahead !== undefined) { const seen = leagueSeen(now), at = Math.min(now.list.length - 1, now.at + g.ahead); state.leagueTop = { region: state.region, at: seen >= 0 ? seen : at, sure: true }; } // 存档里写着最远到第几章
       keepTop();
       $("#region").value = c.region; fillLeaders();
     } else {
@@ -462,11 +507,12 @@ async function readHere(jump = true) {
   const id = g.page.id, chap = got ? "章节已更新" : "";
   if (g.bag || g.shop) { switchTab("grow"); staleGrow(); return toast([gotText(g), chap].filter(Boolean).join("。")); }
   if (id === "adventure" || (!id && g.buffs.seen)) {
-    switchTab("berry"); if (g.buffs.seen) finish("berry");
+    switchTab("berry"); if (g.buffs.seen || g.saved) finish("berry");
     return toast([chap, g.buffs.on.length ? `读到 ${g.buffs.on.length} 种果子的时间` : "现在没有果子在生效"].filter(Boolean).join("，"));
   }
   if (HERE[id]) { switchTab(HERE[id][0]); return $(HERE[id][1]).click(); }
   if (!id) return toast(got ? "已更新到当前章节" : "没读到当前章节。请先回到游戏的冒险画面");
+  if (g.saved) return toast(`${chap ? chap + "，" : ""}宝可梦、队伍、背包和果子也都更新了`);
   warn("#readChapter", el("b", { textContent: `“${g.where}”页的功能暂未开放` }), el("p", { textContent: `${chap ? chap + "。" : ""}现在能读的有：队伍/电脑、交换、冒险画面、打开的背包、商店。` }));
 }
 $("#readChapter").onclick = () => readHere();
@@ -659,6 +705,7 @@ async function readRes(btn, shop) {
   const g = await readPage(btn, ["adventure", "shop"]); if (!g) return;
   if (g.bag || g.shop) { staleGrow(); return toast(gotText(g)); }
   staleGrow();
+  if (!shop && g.saved) return toast(`读到了背包和 ${yen(g.money)} 金币`);
   if (shop) return warn(btn, el("b", { textContent: `游戏现在停在“${g.where}”页，读不到商店` }), el("p", { textContent: `${PAGE.shop.go}，停在“购买”那一栏，再点一次。` }));
   warn(btn, el("b", { textContent: g.money === null ? "没读到背包" : "只读到了金币，背包没打开" }), el("p", { textContent: "回到冒险画面，在“消耗品”那一栏点“背包”，窗口开着的时候再点一次。没有“背包”按钮，说明里面是空的。" }));
 }
@@ -1061,6 +1108,7 @@ function schedule(b) {
   if (berryOn() && !b.mute && b.end > Date.now()) chrome.alarms.create("berry:" + b.id, { when: Math.max(Date.now() + 1000, b.end - state.ahead * 60000) });
 }
 const MAIN_BERRIES = ["pinap-berry", "lansat-berry"];
+const BERRY_NAMES = { "pinap-berry": "经验果子（凰梨果）", "lansat-berry": "金币果子（兰萨果）", "razz-berry": "蔓莓果", "cheri-berry": "樱子果", "bluk-berry": "墨莓果", "nanab-berry": "蕉香果", "enigma-berry": "谜芝果", "starf-berry": "星桃果", "rowap-berry": "雾莲果", "pomeg-berry": "榴石果" };
 // 用游戏里的倒计时校准提醒
 function syncBerries(b) {
   if (!b || !state.berries) return;
@@ -1068,21 +1116,21 @@ function syncBerries(b) {
   for (const x of b.on) {
     const left = parseLeft(x.t); if (!left) continue;
     let it = state.berries.find(y => y.key === x.key);
-    if (!it) state.berries.push(it = { id: x.key, key: x.key, name: x.name || x.key });
+    if (!it) state.berries.push(it = { id: x.key, key: x.key, name: x.name || BERRY_NAMES[x.key] || x.key });
     it.end = Date.now() + left; schedule(it); found++;
   }
   // 冒险画面看得到、但没有在生效的，清零
-  if (b.seen) for (const it of state.berries) if (it.key && it.end && !b.on.some(x => x.key === it.key)) { it.end = 0; schedule(it); }
+  if (b.seen || b.all) for (const it of state.berries) if (it.key && it.end && !b.on.some(x => x.key === it.key)) { it.end = 0; schedule(it); }
   for (const it of state.berries) { const c = b.bag.find(x => x.key === it.key); if (c) it.qty = c.qty; }
-  if (found || b.seen) { save(); if (!$("#berry").hidden) renderBerries(); }
+  if (found || b.seen || b.all) { save(); if (!$("#berry").hidden) renderBerries(); }
   return found;
 }
 $("#readBerry").onclick = async () => {
   const g = await readPage("#readBerry", ["adventure"]); if (!g) return;
-  if (g.wrong) return wrongPage("#readBerry", g, ["adventure"]);
+  if (g.wrong && !g.saved) return wrongPage("#readBerry", g, ["adventure"]);
   const n = g.buffs.on.length;
-  if (n || g.buffs.seen) finish("berry");
-  toast(n ? `读到 ${n} 种正在生效的果子` : g.buffs.seen ? "现在没有果子在生效" : "没读到。请先回到游戏的冒险主界面");
+  if (n || g.buffs.seen || g.saved) finish("berry");
+  toast(n ? `读到 ${n} 种正在生效的果子` : g.buffs.seen || g.saved ? "现在没有果子在生效" : "没读到。请先回到游戏的冒险主界面");
 };
 function renderBerries() {
   const pad = n => String(n).padStart(2, "0"), now = Date.now();
@@ -1241,7 +1289,7 @@ function renderAfk() {
   out.replaceChildren(el("div", { className: "afk" + (over || a.kind === "ready" ? " now" : "") }, a.end && !over ? afkTimes(a) : el("b", { textContent: say[0] }), lg && !a.end && a.open ? el("div", { className: "times" }, openLine(a)) : null, say[1].filter(Boolean).map(t => el("p", { textContent: t })),
     el("p", { className: "hint", textContent: `按 ${clockOf(a.from)} 读到的队伍算：${a.team.map(m => byId.get(m.id).name + m.lv).join("、")}。换了人要重新算。` }),
     lg && !over ? el("div", { className: "far" }, el("label", {}, "最远打到过 ", el("select", { id: "leagueFar", onchange: e => { state.leagueTop = { region: state.region, at: +e.target.value }; renderCtx(); planAfk(); toast("已按这个上限重新算"); } }, lg.list.map((l, i) => i < lg.at ? null : el("option", { value: i, selected: i === leagueTop(), textContent: leagueName(l) })))),
-      el("p", { className: "hint", textContent: `等级上限按最远打到过的算，现在是 Lv.${a.cap}，被打回前面也不会降。${leagueSeen(lg) >= 0 ? "这是从游戏里认出来的：有宝可梦练到上限，经验条是满的。" : a.cap >= 100 ? "" : "现在没有谁练到上限，认不准的话自己改一下。"}` })) : null,
+      el("p", { className: "hint", textContent: `等级上限按最远打到过的算，现在是 Lv.${a.cap}，被打回前面也不会降。${state.leagueTop?.sure ? "这是从存档里读到的。" : leagueSeen(lg) >= 0 ? "这是从游戏里认出来的：有宝可梦练到上限，经验条是满的。" : a.cap >= 100 ? "" : "现在没有谁练到上限，认不准的话自己改一下。"}` })) : null,
     lg && !over ? leagueBox(a.team.map(m => ({ src: byId.get(m.id), lv: m.lv })), null, lg, a.away) : null,
     a.tip && !over ? el("div", { className: "tip" }, el("p", {}, "把 ", el("b", { textContent: byId.get(a.tip.id).name }), ` 设成伙伴${a.tip.why}${a.tip.next || ""}队里的伙伴战斗经验 +30%，${koText(a.tip.id, a.tip.lv)}。${SET_BUDDY}。`),
       el("button", { textContent: "设好了，按这个算", onclick: () => { state.buddy = a.tip.id; staleGrow(); planAfk(); toast("已按新的伙伴重新算"); } })) : null,
