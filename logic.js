@@ -302,12 +302,14 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
   const fights = leaders.map(l => { const foes = foesOf(l); return { foes, cap: capOf(l) }; });
   const memo = new Map();
   const at = (m, cap) => ({ p: stageAt(m.src, cap), lv: cap });
+  // 每只以后用不用得上，也占一份：高分换成低分的，通关率要多出不少才划算，免得为几个百分点去养过渡用的
+  const keep = t => 0.7 * t.reduce((a, m) => a + (scoreOf(m.src) + longScore(m.src)) / 2, 0) / t.length;
   // 平均通关率，再看最难的一场，免得卡在某一关
   const rate = t => {
     const key = t.map(m => m.src.id).sort((a, b) => a - b).join();
     if (!memo.has(key)) {
       const team = [...t].sort((a, b) => a.src.id - b.src.id), r = fights.map(f => winRate(team.map(m => at(m, f.cap)), f.foes, SIM.scan));
-      memo.set(key, r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r));
+      memo.set(key, r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r) + keep(t));
     }
     return memo.get(key);
   };
@@ -330,7 +332,7 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
     return { team, s };
   };
   // 决赛：几套候选都认真打一遍
-  const real = t => { const r = tour(t.map(m => m.src), leaders).map(x => x.rate); return r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r); };
+  const real = t => { const r = tour(t.map(m => m.src), leaders).map(x => x.rate); return r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r) + keep(t); };
   const top = [...starts, ...starts.map(t => climb(t, 1).team)].map(team => ({ team, s: real(team) })).sort((a, b) => b.s - a.s)[0];
   if (mine.length === 6 && ok(mine)) { const team = climb(mine, 4).team, v = [team, mine].map(t => ({ t, s: real(t) })).sort((a, b) => b.s - a.s)[0]; if (v.s >= top.s - 4) return v.t; } // 差不多就少换人
   return top.team;
@@ -350,7 +352,7 @@ function balancedTeam(pool, foes, scoreOf, opt) {
 // 评价现有队伍：现在的等级 now、都练到上限 rate，以及每一只的作用
 function reviewTeam(team, foes, cap) {
   const base = team.map(m => ({ ...atFull(m.p, m.lv, cap), src: m.p })), rate = winRate(base, foes);
-  return { rate, now: winRate(team, foes), members: base.map((m, i) => ({ ...memberScore(m, foes), help: base.length > 1 ? rate - winRate(base.filter((_, k) => k !== i), foes) : 0, at: m })) };
+  return { rate, now: winRate(team, foes), members: base.map((m, i) => ({ ...memberScore(m, foes), at: m })) };
 }
 
 // 不在盒子里、但很适合打这些对手的宝可梦
@@ -445,9 +447,11 @@ function whyEach(team, srcs, foes, leaders = []) {
     const s = srcs.map(p => memberScore({ p: stageAt(p, cap), lv: cap }, fs).score);
     later[s.indexOf(Math.max(...s))].push(l[1].replace(/^\d+ |^\S+ /, ""));
   }
+  // 少了谁都会少一个能上场的，所以只看比队里最不要紧的那只多掉多少
+  const lose = team.map((_, i) => team.length > 1 ? rate - winRate(team.filter((_, k) => k !== i), foes) : 0), least = Math.min(...lose);
   return team.map((m, i) => ({
     best: foes.filter((_, k) => D[i][k] > 0 && D.every(d => d[k] <= D[i][k])).map(f => f.p.name),
-    beats: D[i].filter(x => x > 0).length, drop: team.length > 1 ? rate - winRate(team.filter((_, k) => k !== i), foes) : 0, later: later[i]
+    beats: D[i].filter(x => x > 0).length, drop: lose[i] - least, later: later[i]
   }));
 }
 const longWord = n => n >= 80 ? "值得长期养" : n >= 50 ? "够用" : "过渡用";

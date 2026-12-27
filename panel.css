@@ -135,3 +135,4 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 .trip{list-style:none;margin:6px 0 0;padding:0}.trip li{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:13.5px}
 .trip span{flex:0 0 42%;overflow-wrap:anywhere}.trip b{width:42px;text-align:right}.trip i{flex:1;height:6px;border-radius:3px;background:linear-gradient(currentColor,currentColor) 0/var(--w) 100% no-repeat,var(--line)}
 .trip small{display:block;color:var(--mute);font-size:12px}
+.more-gives .swaprow{padding:4px 0}.more-gives .main{flex:1}
