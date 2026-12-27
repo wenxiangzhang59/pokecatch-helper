@@ -663,13 +663,13 @@ function leaguePass(team, l) {
 }
 // 开着游戏挂联盟，从第 from 个打到冠军要多久。赢了接着打下一个、上限跟着放开；输了退回第一个。随机打很多遍取中间那次
 // top：打到过第几个（决定等级上限）；swap：伙伴练到上限后换成谁
-function leagueRun(team, list, from, top, { rate = 1, boost = () => 1, buddy = null, swap = null, runs = 24, limit = 48 * 3600000 } = {}) {
-  const region = list[0][0], ends = [], swaps = [], pass = leagueRun.memo ||= new Map(); if (pass.size > 5e4) pass.clear();
+function* runSteps(team, list, from, top, { rate = 1, boost = () => 1, buddy = null, swap = null, runs = 24, limit = 48 * 3600000 } = {}) {
+  const region = list[0][0], ends = [], swaps = [], pass = runSteps.memo ||= new Map(); if (pass.size > 5e4) pass.clear();
   for (let q = 0; q < runs; q++) {
     const rnd = rng(q * 104729 + 71); let t = team.map(m => ({ ...m, got: (m.xp || 0) / 100 * xpNeed(m.lv) })), at = from, open = Math.max(top, from), ms = 0, who = buddy, swapped = false, sig = "", now, win;
     while (at < list.length && ms < limit) {
       const cap = capOf(list[open]), key = at + region + t.map(m => m.src.id + "." + m.lv).join();
-      if (key !== sig) { sig = key; const fit = t.map(m => ({ p: m.src, lv: m.lv })); win = winRate(fit, foesOf(list[at]), SIM.scan) / 100; now = pass.get(key);
+      if (key !== sig) { sig = key; if (!pass.has(key)) yield ""; const fit = t.map(m => ({ p: m.src, lv: m.lv })); win = winRate(fit, foesOf(list[at]), SIM.scan) / 100; now = pass.get(key);
         if (!now) { const lost = { n: 0, kos: 0 }, x = leaguePass(fit, list[at]); segRate(fit, foesOf(list[at]).segs[0], 60, lost); const k = lost.n ? lost.kos / lost.n : x.men.kos, a = Math.min(1, k / x.men.kos), b = Math.max(0, k - x.men.kos) / x.boss.kos;
           pass.set(key, now = { win: { xp: x.men.xp + x.boss.xp, kos: x.men.kos + x.boss.kos, steps: x.men.steps + x.boss.steps }, lose: { xp: a * x.men.xp + b * x.boss.xp, kos: k, steps: 6 + a * x.men.steps + b * x.boss.steps } }); } }
       if (swap && !swapped && (t.find(m => m.src.id === who)?.lv ?? 0) >= cap) { who = swap; swapped = true; swaps.push(ms); }
@@ -688,29 +688,42 @@ function leagueRun(team, list, from, top, { rate = 1, boost = () => 1, buddy = n
 }
 // 切走挂联盟：在当前房间练到有把握，回来打赢，停在下一个房间再挂。每个对手各要挂多久
 // want：几成把握（大于 100 是练到上限）。out：现在就走的话，挂多久、回来打谁
-function leagueAway(team, list, from, top, want, { rate = 1, boost = () => 1, buddy = null, relay = true } = {}) {
-  const at = (t, l) => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foesOf(l), SIM.mid), train = (t, room, open, foe, off) => {
-    const cap = capOf(list[open]), log = awayPlan(t, 0, 0, cap, list[room], { rate, boost: ms => boost(off + ms), buddy }), hit = want > 100 ? null : log.find(x => at(x.team, foe) >= want), end = hit || log[log.length - 1];
-    return { ms: end.ms, team: end.team, rate: at(end.team, foe), ok: !!hit || want > 100 };
+const leagueAway = (...a) => drain(awaySteps(...a));
+function* awaySteps(team, list, from, top, want, { rate = 1, boost = () => 1, buddy = null, relay = true } = {}) {
+  const at = (t, l) => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foesOf(l), SIM.mid);
+  const train = function* (t, room, open, foe, off) {
+    const cap = capOf(list[open]), log = awayPlan(t, 0, 0, cap, list[room], { rate, boost: ms => boost(off + ms), buddy }); let hit = null;
+    if (want <= 100) for (const x of log) { yield ""; if (at(x.team, foe) >= want) { hit = x; break; } }
+    const end = hit || log[log.length - 1]; return { ms: end.ms, team: end.team, rate: at(end.team, foe), ok: !!hit || want > 100 };
   };
   const steps = []; let t = team, off = 0, room = from; // room：切走时人在哪个房间。打赢上一个要等的，才会走到下一个
   for (let k = from; k < list.length; k++) {
-    let s = train(t, room, Math.max(room, top), list[k], off); if (!s.ok && room < k) s = train(t, k, Math.max(k, top), list[k], off); // 前面房间的上限不够，得先走到这里再挂
+    yield `算切走要挂多久（${k - from + 1}/${list.length - from}）`;
+    let s = yield* train(t, room, Math.max(room, top), list[k], off); if (!s.ok && room < k) s = yield* train(t, k, Math.max(k, top), list[k], off); // 前面房间的上限不够，得先走到这里再挂
     if (s.ms) room = k + 1; steps.push({ k, ms: s.ms, rate: s.rate, ok: s.ok || s.rate >= Math.min(want, 90) }); t = s.team; off += s.ms; }
-  const next = steps.find(s => s.ms > 0), out = next ? { ...train(team, from, Math.max(from, top), list[next.k], 0), k: next.k } : null; if (out) delete out.team;
+  const next = steps.find(s => s.ms > 0), out = next ? { ...(yield* train(team, from, Math.max(from, top), list[next.k], 0)), k: next.k } : null; if (out) delete out.team;
   if (out && relay && buddy && team.some(m => m.src.id === buddy)) { // 走开期间要不要回来换一次伙伴：省得到 5 分钟才提
-    const cap = capOf(list[Math.max(from, top)]), reach = t => want > 100 ? t.every(m => m.lv >= cap) : at(t, list[next.k]) >= want, p = relayPlan(team, [0, 0, cap, list[from]], { rate, boost }, reach, { buddy }), s = p.swaps[0], ms = endOfLog(p.log, reach);
+    const cap = capOf(list[Math.max(from, top)]), reach = t => want > 100 ? t.every(m => m.lv >= cap) : at(t, list[next.k]) >= want, p = yield* relaySteps(team, [0, 0, cap, list[from]], { rate, boost }, reach, { buddy }), s = p.swaps[0], ms = endOfLog(p.log, reach);
     if (s && s.ms < ms - 5 * 60000 && out.ms - ms >= 5 * 60000) out.swap = { ms: s.ms, to: s.to, end: ms };
   }
   return { steps, total: off, out };
 }
 // 联盟里该设谁当伙伴、要不要中途换。“变强”和“挂机提醒”都用它
-function leaguePlan(team, list, from, top, opt, { buddy = null, relay = true } = {}) {
-  const run = o => leagueRun(team, list, from, top, { ...opt, ...o }), cap = capOf(list[Math.max(from, top)]), better = (a, b) => a - b >= Math.max(5 * 60000, a * 0.08);
-  const cand = team.filter(m => m.lv < 100), ids = [...new Set(cand.map(m => m.src.id))], mine = ids.includes(buddy) ? buddy : null, now = { ...run({ buddy: mine }), buddy: mine };
-  const others = ids.filter(id => id !== mine).map(id => ({ ...run({ buddy: id }), buddy: id })).sort((a, b) => a.ms - b.ms || a.buddy - b.buddy), best = others[0];
-  const relayOf = x => { if (!relay || !x.buddy || x.ms === Infinity) return null; const s = ids.filter(id => id !== x.buddy).map(id => ({ ...run({ buddy: x.buddy, swap: id }), to: id })).sort((a, b) => a.ms - b.ms || a.to - b.to)[0]; return s && s.swapAt !== null && s.swapAt < s.ms - 5 * 60000 && better(x.ms, s.ms) ? s : null; };
-  let swap = relayOf(now); if (swap && swap.swapAt < 5 * 60000) swap = null; // 马上就换，不如直接说现在换
+// 名字带 Steps 的是同一套算法拆成小步：每算完一小步停一下，好让界面报进度。一口气算完用 drain，两种走法答案一样
+const drain = g => { let x; do x = g.next(); while (!x.done); return x.value; };
+const leaguePlan = (...a) => drain(leagueSteps(...a));
+function* leagueSteps(team, list, from, top, opt, { buddy = null, relay = true } = {}) {
+  const run = o => runSteps(team, list, from, top, { ...opt, ...o }), cap = capOf(list[Math.max(from, top)]), better = (a, b) => a - b >= Math.max(5 * 60000, a * 0.08);
+  const cand = team.filter(m => m.lv < 100), ids = [...new Set(cand.map(m => m.src.id))], mine = ids.includes(buddy) ? buddy : null, rest = ids.filter(id => id !== mine), all = 1 + rest.length + (relay && mine ? rest.length : 0), name = id => byId.get(id).name; let no = 1;
+  yield `把整个联盟打很多遍（1/${all}）`;
+  const now = { ...(yield* run({ buddy: mine })), buddy: mine }, others = [];
+  for (const id of rest) { yield `试试让${name(id)}当伙伴（${++no}/${all}）`; others.push({ ...(yield* run({ buddy: id })), buddy: id }); }
+  others.sort((a, b) => a.ms - b.ms || a.buddy - b.buddy); const best = others[0]; let swap = null;
+  if (relay && mine && now.ms < Infinity) { // 中途换一次伙伴
+    const tries = []; for (const id of rest) { yield `试试中途换成${name(id)}（${++no}/${all}）`; tries.push({ ...(yield* run({ buddy: mine, swap: id })), to: id }); }
+    const t = tries.sort((a, b) => a.ms - b.ms || a.to - b.to)[0]; if (t && t.swapAt !== null && t.swapAt < t.ms - 5 * 60000 && better(now.ms, t.ms)) swap = t;
+  }
+  if (swap && swap.swapAt < 5 * 60000) swap = null; // 马上就换，不如直接说现在换
   const base = swap ? swap.ms : now.ms, move = best && best.ms < Infinity && (!mine || base === Infinity || better(base, best.ms)) ? { ...best, m: team.find(m => m.src.id === best.buddy), saves: base < Infinity && better(base, best.ms), base } : null;
   return { now, swap, move, cap };
 }
@@ -759,21 +772,29 @@ function bestBuddy(team, args, opt, reach) {
 // relay 为 false 时一直用同一只（没开换伙伴提醒，就不能指望你会回来换）
 // 每一只先当伙伴、练满再换下一只，各要多久。多换一次算多花 3 分钟，差不多时少折腾
 const endOfLog = (log, reach) => (log.find(x => reach(x.team)) || log[log.length - 1]).ms;
-function buddyRank(team, args, opt, reach, { relay = true } = {}) {
-  const list = team.filter(m => m.lv < args[2]).map(m => { const r = relayPlan(team, args, opt, reach, { buddy: m.src.id, relay }), ms = endOfLog(r.log, reach); return { m, ms, cost: ms + 180000 * r.swaps.filter(s => s.ms < ms).length }; }).sort((a, b) => a.cost - b.cost || a.m.src.id - b.m.src.id);
+function* rankSteps(team, args, opt, reach, { relay = true } = {}) {
+  const list = [];
+  for (const m of team.filter(m => m.lv < args[2])) {
+    yield `试试让${m.src.name}当伙伴`;
+    const r = yield* relaySteps(team, args, opt, reach, { buddy: m.src.id, relay }), ms = endOfLog(r.log, reach); list.push({ m, ms, cost: ms + 180000 * r.swaps.filter(s => s.ms < ms).length });
+  }
+  list.sort((a, b) => a.cost - b.cost || a.m.src.id - b.m.src.id); yield "比较哪只当伙伴最快";
   return { list, none: endOfLog(awayPlan(team, ...args, { ...opt, buddy: null }), reach) };
 }
 // 现在该设谁当伙伴，“变强”和“挂机提醒”都用它。已经有伙伴的，省不到 5 分钟或 8% 就不折腾
-function buddyPlan(team, args, opt, reach, { buddy = null, bench = null, relay = true } = {}) {
-  const run = o => { const r = relayPlan(team, args, opt, reach, { relay, deep: true, ...o }); return { ...r, ms: endOfLog(r.log, reach) }; };
-  const now = run({ buddy, bench }), pick = now.ms ? buddyRank(team, args, opt, reach, { relay }).list[0] : null;
-  const alive = buddy && (bench || team.some(m => m.src.id === buddy && m.lv < args[2])), best = pick && pick.m.src.id !== buddy ? run({ buddy: pick.m.src.id }) : null;
+const buddyPlan = (...a) => drain(buddySteps(...a));
+function* buddySteps(team, args, opt, reach, { buddy = null, bench = null, relay = true } = {}) {
+  const run = function* (o) { const r = yield* relaySteps(team, args, opt, reach, { relay, deep: true, ...o }); return { ...r, ms: endOfLog(r.log, reach) }; };
+  yield "按现在的伙伴算";
+  const now = yield* run({ buddy, bench }), pick = now.ms ? (yield* rankSteps(team, args, opt, reach, { relay })).list[0] : null;
+  const alive = buddy && (bench || team.some(m => m.src.id === buddy && m.lv < args[2])), best = pick && pick.m.src.id !== buddy ? yield* run({ buddy: pick.m.src.id }) : null;
   const saves = !!best && now.ms - best.ms >= Math.max(5 * 60000, now.ms * 0.08);
   return { now, move: best && (saves || !alive) ? { ...best, m: pick.m, saves } : null };
 }
-function relayPlan(team, args, opt, reach, { buddy = null, bench = null, relay = true, deep = false } = {}) {
+function* relaySteps(team, args, opt, reach, { buddy = null, bench = null, relay = true, deep = false } = {}) {
   const cap = args[2], log = [], swaps = []; let t = team, off = 0, who = buddy, side = bench;
   for (let k = 0; k < 8; k++) {
+    yield "";
     const seg = awayPlan(t, ...args, { ...opt, boost: ms => (opt.boost || (() => 1))(off + ms), buddy: who, bench: side }), goal = seg.findIndex(x => reach(x.team));
     let full = who === null ? -1 : seg.findIndex(x => side ? x.bench.lv >= cap : x.team.find(m => m.src.id === who).lv >= cap);
     if (full >= 0 && seg[full].ms < 15 * 60000) { full = seg.findIndex(x => x.ms >= 15 * 60000); if (full < 0) full = seg.length - 1; }
@@ -782,7 +803,7 @@ function relayPlan(team, args, opt, reach, { buddy = null, bench = null, relay =
     if (cut === seg.length - 1 && !(relay && full === cut)) break;
     t = seg[cut].team; off += seg[cut].ms; const o = { ...opt, boost: ms => (opt.boost || (() => 1))(off + ms) };
     if (deep) { // 换成谁：和“现在该设谁”同一个挑法，这样到时候重新算，答案不会变
-      const c = buddyRank(t, args, o, reach, { relay }), next = c.list[0]; if (!next) break;
+      const c = yield* rankSteps(t, args, o, reach, { relay }), next = c.list[0]; if (!next) break;
       if (c.none >= 10 * 60000 && c.none - next.ms >= 3 * 60000) { swaps.push({ ms: off, from: who, to: next.m.src.id, lv: next.m.lv }); who = next.m.src.id; } else who = null;
     } else {
       const next = bestBuddy(t, args, o, reach); if (!next) break;
