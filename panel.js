@@ -150,14 +150,14 @@ function collectGame() {
     rows.forEach((r, i) => r.sort((a, b) => a[1].left - b[1].left).forEach(([e], j) => pos.set(e, { row: i + 1, col: j + 1, solo: r.length === 1 && rows.every(x => x.length === 1) })));
     return pos;
   };
-  const cellAt = place(".ot-cell");
+  const cellAt = place(".ot-cell.ot-sp");
   const offersIn = (scope, not = "") => { const at = place(scope + ".ot-tile" + not); return all(scope + ".ot-tile" + not).filter(e => !e.matches(".own, .done")).map((e, i) => ({
     at: i + 1, pos: at.get(e), get: side(e.querySelector(".ot-box.get")), give: side(e.querySelector(".ot-box.give")), can: !e.classList.contains("off") && !e.querySelector(".ot-box.give.missing"), wait: e.classList.contains("wait"), who: txt(e.querySelector(".ot-who"))
   })).filter(o => o.get); };
   const offers = offersIn("", ":not(.ot-dr-list *)");
   // 点开某一只后弹出的抽屉：拿不同的宝可梦换这一只
   const dr = all(".ot-dr-list")[0], drawer = dr ? { get: side(dr.parentElement.querySelector(".mvd-head .ot-box.get")), offers: offersIn(".ot-dr-list ") } : null;
-  const species = all(".ot-cell").map((e, i) => ({ at: i + 1, pos: cellAt.get(e), get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
+  const picking = all(".ot-pickdlg").length > 0, species = all(".ot-cell.ot-sp").map((e, i) => ({ at: i + 1, pos: cellAt.get(e), get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
   // 果子：右上角正在生效的倒计时，以及背包里的数量
   const arena = document.querySelector("#arena");
   const buffs = { seen: !!arena && vis(arena) && !document.body.classList.contains("titled"), on: [...document.querySelectorAll("#buff-stack .buff-pill")].map(e => ({ key: e.dataset.k, name: e.getAttribute("aria-label") || "", t: txt(e.querySelector("b")) })),
@@ -172,7 +172,7 @@ function collectGame() {
   // 商店页：每件商品开没开、已有几个、没开的话写着什么条件
   const goods = all("#shop-grid .sh-item[data-id]"), selling = goods.some(e => e.classList.contains("sh-sell"));
   const shop = goods.length ? { selling, list: Object.fromEntries(goods.map(e => [e.dataset.id, { open: !e.classList.contains("locked"), n: /\d/.test(txt(e.querySelector(".have, .sh-owned b"))) ? +txt(e.querySelector(".have, .sh-owned b")).replace(/\D/g, "") : null, why: txt(e.querySelector(".sh-find, .sh-lock")) }])) } : null;
-  return { page, buddySeen, pcBuddy, money, bag, shop, buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species, drawer };
+  return { page, buddySeen, pcBuddy, money, bag, shop, buffs, title: chap ? txt(chap.querySelector("small")) + " " + txt(chap.querySelector("b")) : "", titleLv: txt(chap?.querySelector(".ac-lvl")), mons, team, wild, offers, species, drawer, picking };
 }
 // 读之前先看游戏停在哪一页，不对就在按钮下面说清楚该去哪
 const PAGE = {
@@ -883,7 +883,8 @@ $("#readTrade").onclick = async () => {
   const make = (o, i) => { const p = mon(o.get); return p && !p.legend && { p, q: mon(o.give), o, can: o.can, wait: o.wait, note: o.note, unknown: !!o.get.unknown, at: o.at ?? i }; };
   let rows = g.offers.map(make).filter(Boolean);
   if (!rows.length) rows = g.species.map(make).filter(Boolean);
-  if (!rows.length && g.page.id) return warn("#readTrade", el("b", { textContent: "没看到挂单" }), el("p", { textContent: "可能还在加载，或者筛选后一个都没有。等一下再点一次。" }));
+  if (!rows.length && g.picking) return warn("#readTrade", el("b", { textContent: "游戏正开着选宝可梦的窗口" }), el("p", { textContent: "那里列的是你能要的种类，不是别人的挂单。先关掉它，回到公告板再点一次。" }));
+  if (!rows.length && g.page.id) return warn("#readTrade", el("b", { textContent: "没看到挂单" }), el("p", { textContent: "如果停在“我的交换”，先切到公告板。也可能还在加载，或者筛选后一个都没有。等一下再点一次。" }));
   if (!rows.length) rows = [...(await readText() || new Map()).keys()].map(id => byId.get(id)).filter(p => !p.legend).map((p, i) => ({ p, o: { get: {} }, can: true, at: i }));
   if (!rows.length) return;
   const seen = new Set();
@@ -1239,7 +1240,7 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   rebuildBox();
   pend = (await chrome.storage.session?.get("pend"))?.pend || pend; drawPend();
   thumbs = (await chrome.storage.local.get("thumbs")).thumbs || {};
-  $("#ver").textContent = `小参谋 ${chrome.runtime.getManifest().version}，按游戏 v0.6.332 适配`;
+  $("#ver").textContent = `小参谋 ${chrome.runtime.getManifest().version}，按游戏 v0.6.342 适配`;
   state.berries ??= [{ id: "exp", key: "pinap-berry", name: "经验果子（凰梨果）", end: 0 }, { id: "coin", key: "lansat-berry", name: "金币果子（兰萨果）", end: 0 }];
   for (const b of state.berries) b.key ??= { exp: "pinap-berry", coin: "lansat-berry" }[b.id]; // 旧版本存下的数据补上编号
   state.berries.filter(b => !b.key).forEach(b => chrome.alarms.clear("berry:" + b.id)); // 手动添加的果子已不再支持
