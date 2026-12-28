@@ -34,8 +34,8 @@ function dexTile(p, note, kind) {
   return el("button", { className: kind || "", onclick: () => { dexTop = scrollY; showDex(p); } }, pic(p), el("span", { textContent: p.name }), badges(p.types), note ? el("small", { textContent: note }) : null);
 }
 const dexTiles = rows => el("div", { className: "dexgrid" }, rows.map(r => dexTile(...r)));
-// ---- 按地区翻：一章一折，打开才画 ----
-let dexRegion = null; const dexOpen = new Set(); // 看哪个地区（空着就是正在打的）；打开着的章节，点进去再返回还在
+// ---- 按地区翻：上面一排章节数字，下面只画选中的那一章 ----
+let dexRegion = null, dexChap = 0; // 看哪个地区、哪一章；空着就是正在打的
 const chapterNow = () => (LEADERS.filter(l => l[0] === state.region)[state.leader] || [])[3] || 0;
 // 某个地区每一章有哪些野生：{章: [{p, ms, sort, any, when}]}，抓得快的在前
 let wildMemo = { key: "", by: null };
@@ -50,19 +50,17 @@ function drawRegion(out) {
   const bosses = no => LEADERS.filter(l => l[0] === region && l[3] === no), nameOfBoss = l => l[1].replace(/^\d+ /, "");
   const body = no => {
     const ls = bosses(no), ws = wild[no] || [];
-    return [...ls.flatMap(l => [el("h3", { textContent: `${nameOfBoss(l)}的宝可梦` }), dexTiles(foesOf(l).filter((f, i, a) => a.findIndex(x => x.p === f.p) === i).map(f => [f.p, `Lv.${f.lv}`, "boss"]))]),
-      ws.length ? el("h3", { textContent: "野生的，快抓到的在前" }) : el("p", { className: "hint", textContent: "这一章没有固定出现的野生宝可梦。" }),
+    return [...ls.flatMap(l => [el("h3", { textContent: ls.length > 1 ? `${nameOfBoss(l)}的队伍` : "守关的队伍" }), dexTiles(foesOf(l).filter((f, i, a) => a.findIndex(x => x.p === f.p) === i).map(f => [f.p, `Lv.${f.lv}`, "boss"]))]),
+      ws.length ? el("h3", { textContent: "野生的，写着平均多久能抓到" }) : el("p", { className: "hint", textContent: "这一章没有野生宝可梦。" }),
       ws.length ? dexTiles(ws.map(x => [x.p, [longText(x.ms), x.any ? "" : x.when[0] ? onlyWhen(x.when[0][0]) : "", have.has(x.p.id) ? "✓ 你有" : kin.has(x.p.family) ? "✓ 有同家族的" : ""].filter(Boolean).join("\n"), kin.has(x.p.family) ? "own" : ""])) : null].filter(Boolean);
   };
-  const fold = no => {
-    const ls = bosses(no), ws = wild[no] || [], miss = ws.filter(x => !kin.has(x.p.family)).length, key = `${region}${no}`, box = el("div"), fill = () => { if (!box.firstChild) box.append(...body(no)); };
-    const d = el("details", { className: "fold chap", open: no === now ? !dexOpen.has("-" + key) : dexOpen.has(key) }, el("summary", {}, el("b", { textContent: `第${no}章` }), ls.length ? ` 守关 ${ls.map(nameOfBoss).join("、")}` : "", el("small", { textContent: !ws.length ? "没有野生" : miss ? `野生 ${ws.length} 种，${miss} 种你还没有` : `野生 ${ws.length} 种，都有了` })), box);
-    if (d.open) fill(); d.ontoggle = () => { if (d.open) fill(); const k = no === now ? "-" + key : key; (d.open !== (no === now)) ? dexOpen.add(k) : dexOpen.delete(k); }; return d;
-  };
-  const pick = el("select", { id: "dexRegion", onchange: e => { dexRegion = e.target.value === state.region ? null : e.target.value; drawDexPick(); } }, REGIONS.map(r => el("option", { value: r, textContent: r + (r === state.region ? "（正在打）" : ""), selected: r === region })));
-  const all = Array.from({ length: CHAPTERS[region] }, (_, i) => i + 1);
-  out.replaceChildren(...[el("label", { className: "pickRegion" }, "地区 ", pick), now ? el("h2", { textContent: "本章节" }) : null, now ? fold(now) : null, el("h2", { textContent: now ? "其他章节" : "每一章" }), ...all.filter(n => n !== now).map(fold),
-    el("p", { className: "hint", textContent: "时间是在那一章里一直挂着，平均多久能抓到一只。写着“只有晚上”这类的，是碰上那种时候要挂多久。点图看详情。" })].filter(Boolean));
+  const total = CHAPTERS[region], no = dexChap || now || 1, ls = bosses(no);
+  const chip = n => { const miss = (wild[n] || []).filter(x => !kin.has(x.p.family)).length;
+    return el("button", { className: (n === no ? "on" : "") + (miss ? " miss" : ""), title: miss ? `还有 ${miss} 种你没有` : "", ariaPressed: String(n === no), textContent: n, onclick: () => { dexChap = n; drawDexPick(); $("#dexChaps .on").focus(); } }); };
+  const pick = el("select", { id: "dexRegion", onchange: e => { dexRegion = e.target.value === state.region ? null : e.target.value; dexChap = 0; drawDexPick(); } }, REGIONS.map(r => el("option", { value: r, textContent: r + (r === state.region ? "（正在打）" : ""), selected: r === region })));
+  out.replaceChildren(el("div", { className: "pickRegion" }, pick, el("small", { textContent: "带圆点的章节，还有你没有的" })),
+    el("div", { id: "dexChaps" }, Array.from({ length: total }, (_, i) => chip(i + 1))),
+    el("h2", { id: "chapName" }, `第${no}章${ls.length ? ` ${ls.map(nameOfBoss).join("、")}` : ""}`, no === now ? el("span", { className: "tag have-yes", textContent: "正在打" }) : null), ...body(no));
 }
 // 不知道名字时：按“这一地区每一章”和“我有的”列出来点
 function drawDexPick() {
