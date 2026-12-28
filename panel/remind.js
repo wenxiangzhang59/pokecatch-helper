@@ -95,14 +95,15 @@ function* awayNowSteps(team, buddyId = state.buddy) {
   const g = leagueAt(), now = Math.min(Date.now(), state.teamAt || Date.now());
   return yield* awaySteps(team, g.list, g.at, leagueTop(), state.afkGoal === "full" ? 101 : +state.afkGoal, { rate: state.xpRate, boost: expBerry(now), buddy: buddyId, relay: buddyOn() });
 }
-const awayText = s => !s ? "已经打过" : !s.ms ? s.ok ? "现在就能打" : "练满也难" : `${spanOf(s.ms)}${s.ok ? "" : "，也难"}`;
+// 一段接一段地挂：前面挂过了，后面写“再挂”；前面练的等级已经够打它，就是“不用再挂”
+const awayText = (steps, k) => { const s = steps.find(s => s.k === k), first = !steps.some(x => x.k < k && x.ms); return !s ? ["已经打过"] : [!s.ms ? s.ok ? first ? "现在就能打" : "不用再挂" : "练满也难" : `${first ? "先挂" : "再挂"} ${spanOf(s.ms)}${s.ok ? "" : "，也难"}`, s.rate >= 0 ? `到时约 ${s.rate}%` : ""]; };
 const leagueName = l => l[1].replace(/^(\S+) (.+)$/, "$2");
 // 每个对手的把握。a、b：[{src|p, lv}]，b 是优化后
 function leagueBox(a, b, { list: ls, at }, away = null) {
   const rates = t => t && t.length ? ls.map(l => winRate(t.map(m => ({ p: m.p || m.src, lv: m.lv })), foesOf(l))) : null, x = rates(a), y = b && rates(b), all = r => r && Math.round(r.reduce((v, n) => v * n / 100, 100));
-  const cell = v => el("td", { className: v === null ? "" : toneOf(v), textContent: v === null ? "—" : `${v}%` }), row = (n, i, u, w) => el("tr", {}, el("th", { textContent: n }), cell(u), b ? cell(w) : null, away ? el("td", { className: "wait", textContent: i < 0 ? `共约 ${spanOf(away.total)}` : awayText(away.steps.find(s => s.k === i)) }) : null);
-  return el("div", { className: "road league" }, el("b", { textContent: "整个联盟，每一个的通关率" }), el("small", { textContent: "按现在的等级马上去打。含门口四个训练家，每个对手之间会回血" }),
-    el("table", { className: "cmp" }, b ? el("tr", {}, el("th"), el("th", { textContent: "现在" }), el("th", { textContent: "优化后" })) : away ? el("tr", {}, el("th"), el("th", { textContent: "现在" }), el("th", { textContent: "切走要挂" })) : null, ls.map((l, i) => row(leagueName(l) + (i === at ? "（正在打）" : ""), i, x && x[i], y && y[i])), row("从头一口气打完", -1, all(x), all(y))));
+  const cell = v => el("td", { className: v === null ? "" : toneOf(v), textContent: v === null ? "—" : `${v}%` }), row = (n, i, u, w) => el("tr", {}, el("th", { textContent: n }), cell(u), b ? cell(w) : null, away ? el("td", { className: "wait", }, i < 0 ? `共挂约 ${spanOf(away.total)}` : (([t, sub]) => [t, sub && el("small", { textContent: sub })])(awayText(away.steps, i))) : null);
+  return el("div", { className: "road league" }, el("b", { textContent: "整个联盟，每一个的通关率" }), el("small", { textContent: (away ? "左边是现在这队马上去打。右边是一段接一段地挂，等级接着涨，轮到它时还要再挂多久。" : "按现在的等级马上去打。") + "含门口四个训练家，每个对手之间会回血" }),
+    el("table", { className: "cmp" }, b ? el("tr", {}, el("th"), el("th", { textContent: "现在" }), el("th", { textContent: "优化后" })) : away ? el("tr", {}, el("th"), el("th", { textContent: "现在去打" }), el("th", { textContent: "切走挂，从上往下" })) : null, ls.map((l, i) => row(leagueName(l) + (i === at ? "（正在打）" : ""), i, x && x[i], y && y[i])), row("从头一口气打完", -1, all(x), all(y))));
 }
 const GOAL_TEXT = { 90: "练到有 90% 把握", 70: "练到有 70% 把握", full: "全部练满" };
 const OPEN_WHY = "一直开着更快：不用等练够，边练边试，输了也有经验，多打几次就过了。";
