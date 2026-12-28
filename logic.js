@@ -8,9 +8,9 @@ for (const [a, b, lv] of LEVEL_EVO) { const q = byId.get(b); q.from = a; q.minLv
 for (const k in ITEM_EVO) { const [a, b] = k.split(">").map(Number), q = byId.get(b); q.from = a; q.item = ITEM_EVO[k]; q.trade = q.item === "link-cable"; q.minLv = byId.get(a).minLv; }
 DEX.forEach(p => { p.next = DEX.filter(q => q.from === p.id); p.party = EVO_PARTY[p.id] || 0; p.when = EVO_WHEN[p.id] || ""; });
 // 守关对手里的 Mega：只当对手用，不进图鉴列表。n 是招式表里的第几个
-DEX.forEach((p, i) => { p.n = i; });
+DEX.forEach((p, i) => { p.n = p.u = i; });
 const megaFoe = new Map(), foeOf = id => megaFoe.get(id) || byId.get(id);
-MEGA_FOES.forEach(([id, base, name, types, stats], i) => megaFoe.set(id, { ...byId.get(base), id, base, name, types, stats, bst: stats.reduce((x, y) => x + y, 0), next: [], from: 0, mega: true, n: DEX.length + i }));
+MEGA_FOES.forEach(([id, base, name, types, stats], i) => megaFoe.set(id, { ...byId.get(base), id, base, name, types, stats, bst: stats.reduce((x, y) => x + y, 0), next: [], from: 0, mega: true, n: DEX.length + i, u: DEX.length + i }));
 // 有的要和另一只在同一支队伍里才进化。手上有没有那一只由页面告诉它，没说就当有
 let hasMate = () => true;
 const mateOk = q => !q.party || hasMate(q.party);
@@ -35,13 +35,24 @@ function defenses(p) {
 }
 const strongVs = p => TYPES.map((_, t) => t).filter(t => p.types.some(a => EFF[a][t] > 1));
 
+// 自己养过的：进阶每级六项能力都 ×1.15、升级要的经验 ×1.5；口味喜欢的能力加、讨厌的减（血不受影响）。对手没有这些，所以给自己那只单独做一份，进化以后还在
+// t：口味给 攻击、防御、特攻、特防、速度 各加百分之几，没有就是 null。u 是缓存用的编号，key 是传给后台计算时用的名字
+const mineMemo = new Map(), keyOf = p => p.key || p.id, byKey = k => { if (typeof k === "number") return byId.get(k); const [id, r, t] = k.split("|"); return mineOf(byId.get(+id), +r, t ? t.split(",").map(Number) : null); }, needOf = (p, lv) => xpNeed(lv) * 1.5 ** (p.rank || 0);
+let mineNo = 2000;
+function mineOf(p, r, t) {
+  r = Math.min(5, Math.max(0, Math.floor(r || 0))); if (!p || p.key || !r && !t) return p;
+  const key = `${p.id}|${r}|${t ? t.join() : ""}`; let q = mineMemo.get(key); if (q) return q;
+  q = Object.create(p); mineMemo.set(key, q); const mul = [1, ...(t || [0, 0, 0, 0, 0]).map(x => 1 + x / 100)].map(x => x * 1.15 ** r);
+  for (const [k, v] of Object.entries({ rank: r, taste: t, key, u: mineNo++, mul })) Object.defineProperty(q, k, { value: v });
+  Object.defineProperty(q, "next", { value: p.next.map(x => mineOf(x, r, t)) }); return q;
+}
 // 能力值、伤害、血量、招式都照游戏的公式
 const statMemo = new Map(), dmgMemo = new Map();
 function stat(p, lv, i) {
-  const k = p.id * 1000 + lv * 8 + i; let v = statMemo.get(k);
+  const k = p.u * 1000 + lv * 8 + i, up = p.mul ? p.mul[i] : 1; let v = statMemo.get(k);
   if (v === undefined) {
     const base = Math.floor(2 * p.stats[i] * lv / 100);
-    v = i ? base + 5 : p.id === 292 ? 1 : Math.floor((base + lv + 10) * Math.min(2.5, 1 + 1.5 * lv / 100) * 1.1);
+    v = i ? Math.floor((base + 5) * up) : p.id === 292 ? 1 : Math.floor(Math.floor((base + lv + 10) * up) * Math.min(2.5, 1 + 1.5 * lv / 100) * 1.1);
     statMemo.set(k, v);
   }
   return v;
@@ -49,7 +60,7 @@ function stat(p, lv, i) {
 // a 打 b 一下：和游戏一样，从学会的招式里挑“威力×命中”打它最疼的。v 平均伤害（算上命中），d 打中时的伤害（还没乘 0.85–1 的浮动），ac 命中，ph 是不是物理，e 克制倍数，fx 附带的异常状态
 // alt：更准的另一招，稳能打倒时游戏会改用它
 function bestHit(a, la, b, lb) {
-  const key = ((a.n * 101 + la) * 800 + b.n) * 101 + lb; let o = dmgMemo.get(key);
+  const key = ((a.u * 101 + la) * 1e5 + b.u) * 101 + lb; let o = dmgMemo.get(key);
   if (o !== undefined) return o;
   const me = a.id === 132 && b.id !== 132 ? b : a; // 百变怪出手时用对方的能力和招式
   const phys = stat(me, la, 1) / stat(b, lb, 2), spec = stat(me, la, 3) / stat(b, lb, 4), lvPart = 2 * la / 5 + 2, gap = Math.pow(1.06, la - lb); let by = null, alt = null; const all = [];
@@ -82,6 +93,7 @@ function segsOf(l, boss) {
     for (const c of code.split(",").filter(Boolean)) {
       if (c === "L") { LEAGUE_MEN[l[0]][leagueOf(l).indexOf(l)].split("/").forEach((t, k) => { const at = pool.length; t.split(".").forEach(id => { pool.push({ p: byId.get(+id), lv: ace - 6 + k, hp: 1, hit: 0.9 }); count++; }); slots.push({ team: pool.slice(at).map((_, x) => at + x) }); }); men += 4; }
       else if (c[0] === "r") { const [w, t, lo, hi] = c.slice(1).split(".").map(Number); if (w) add(w, crowd(lo, hi, 0.85, true), 1, 1); if (t) add(t, crowd(lo, hi, 0.9, false), 1, 1 + most); wild += w; men += t; nth++; }
+      else if (c[0] === "s") { const [id, lv] = c.slice(1).split(".").map(Number); pool.push({ p: byId.get(id), lv, hp: 4.5, hit: 1 }); count++; slots.push({ team: [pool.length - 1], two: false, all: true, gate: true }); } // 路中间拦路的：六只一起上；输了不算失败，全队回满血接着走
       else { const [team, pw = 1] = c.slice(1).split("*"); const at = pool.length; for (const m of team.split("_")) { const [id, lv] = m.split(".").map(Number); pool.push({ p: byId.get(id), lv, hp: +pw, hit: 0.9 * pw }); count++; } slots.push({ team: pool.slice(at).map((_, x) => at + x) }); men++; }
     }
     out.push({ pool, slots, count: Math.round(count), wild, men, seq: [] });
@@ -128,9 +140,9 @@ function routeFoes(l, at, nth, lo, hi, wild, maxId, n = 14) {
 function roadRun(seg, k) {
   if (seg.seq[k]) return seg.seq[k];
   const r = rng(k * 104729 + 71), out = [];
-  for (const { team, from, a, b, two, all } of seg.slots) { // 一项是一场：对手有哪几只、是不是双打（训练家带两只以上时三成）
+  for (const { team, from, a, b, two, all, gate } of seg.slots) { // 一项是一场：对手有哪几只、是不是双打（训练家带两只以上时三成）
     const foes = team || Array.from({ length: a + (b > a ? Math.floor(r() * (b - a + 1)) : 0) }, () => from[0] + Math.floor(r() * (from[1] - from[0])));
-    out.push({ foes, two: two ?? (foes.length > 1 && r() < 0.3), all });
+    out.push({ foes, two: two ?? (foes.length > 1 && r() < 0.3), all, gate });
   }
   return seg.seq[k] = out;
 }
@@ -200,7 +212,7 @@ const least = (x, f) => Math.round(Math.max(1, Math.floor(x * 0.85)) * f), castO
 // D 打中时的伤害、AC 命中、PH 物理、FX/FP 附带状态、TV 双打时挑目标用、LO 最少打多少；A 开头是更准的另一招
 const F64 = ["D", "AC", "AD", "AA", "FP", "TV", "LO", "LA"], U8 = ["PH", "AP", "FX", "HOT"], ROW = [["IN", Float64Array], ["OUT", Float64Array], ["VAL", Float64Array], ["WK", Uint8Array]];
 function rowOf(seg, m) { // 自己这一只对这一段里每个可能的对手：前一半是自己打对手，后一半是对手打自己
-  const key = m.p.id * 101 + m.lv, all = seg.rows ||= new Map(); let o = all.get(key); if (o) return o;
+  const key = m.p.u * 101 + m.lv, all = seg.rows ||= new Map(); let o = all.get(key); if (o) return o;
   if (all.size > 4000) all.clear();
   const P = seg.pool.length, me = unitOf(m), foe = seg.units ||= seg.pool.map(unitOf), kinds = seg.kinds ||= seg.pool.map(castOf), mine = castOf(m); o = { me, CAST: new Array(2 * P) };
   for (const n of F64) o[n] = new Float64Array(2 * P); for (const n of U8) o[n] = new Uint8Array(2 * P); for (const [n, T] of ROW) o[n] = new T(P);
@@ -279,6 +291,7 @@ function segRate(team, seg, n, lost = null, need = 0) {
           if (down) field(false);
         }
       }
+      if (left && run[g].gate) { got += left; if (!alive) { alive = T; for (let i = 0; i < T; i++) { hp[i] = HP[i]; st[i] = nn[i] = bit[i] = ms[i] = 0; } } continue; }
       if (left) { all = Infinity; break; }
     }
     if (got === all) wins++; else if (lost && q < (lost.cap || Infinity)) { lost.n++; lost.kos += got; }
@@ -290,7 +303,7 @@ const segsFor = foes => foes.segs || [{ pool: foes, slots: [{ team: foes.map((_,
 // 通关率：整章每一段都要撑住（回血点之间不回血），最后一段后面就是守关战
 function winRate(team, foes, n = SIM.full) {
   if (!team.length) return 0;
-  const t = [...team].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv), key = foes.memo && n + "|" + t.map(m => m.p.id + "." + m.lv).join(); let v = key && foes.memo.get(key);
+  const t = [...team].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv), key = foes.memo && n + "|" + t.map(m => keyOf(m.p) + "." + m.lv).join(); let v = key && foes.memo.get(key);
   if (v === undefined || v === null || v === "") {
     v = 1; const segs = segsFor(foes); for (let k = segs.length - 1; k >= 0 && v > 0.004; k--) v *= segRate(t, segs[k], n); // 最后一段最难，先算它
     v = Math.round(v * 100); if (key) { if (foes.memo.size > 2e5) foes.memo.clear(); foes.memo.set(key, v); }
@@ -300,7 +313,7 @@ function winRate(team, foes, n = SIM.full) {
 // 通关率到没到 want。和 winRate(…) >= want 的答案一样，只是明显到不了的不打满
 function reaches(team, foes, n, want) {
   if (want > 100 || !team.length) return false; if (want <= 0) return true;
-  const t = [...team].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv), id = t.map(m => m.p.id + "." + m.lv).join(), key = foes.memo && n + "|" + id, no = key && "<" + want + "|" + key; if (key) { const v = foes.memo.get(key); if (v !== undefined) return v >= want; if (foes.memo.has(no)) return false; }
+  const t = [...team].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv), id = t.map(m => keyOf(m.p) + "." + m.lv).join(), key = foes.memo && n + "|" + id, no = key && "<" + want + "|" + key; if (key) { const v = foes.memo.get(key); if (v !== undefined) return v >= want; if (foes.memo.has(no)) return false; }
   const goal = (want - 0.5 - 1e-9) / 100, segs = segsFor(foes); let v = 1; const fail = () => { if (key) foes.memo.set(no, 1); return false; };
   for (let k = segs.length - 1; k >= 0; k--) { const x = segRate(t, segs[k], n, null, goal / v); if (x < 0) return fail(); v *= x; if (v < goal) return fail(); }
   v = Math.round(v * 100); if (key) foes.memo.set(key, v); return v >= want;
@@ -490,7 +503,7 @@ function stageAt(p, cap) {
 const atFull = (src, lv, cap) => { const l = Math.max(cap, lv || 0); return { p: stageAt(src, l), src, lv: l }; };
 // ---------- 长期培养价值 ----------
 // 从 p 一路进化到 f 的路线，按等级取当时能用的形态（交换进化也算）
-function pathTo(p, f) { const r = []; for (let x = f; x; x = byId.get(x.from)) { r.unshift(x); if (x === p) break; } return r; }
+function pathTo(p, f) { const r = []; for (let x = f; x; x = byId.get(x.from)) { r.unshift(x); if (x.id === p.id) { r[0] = p; break; } } return r; }
 const onPath = (path, lv) => path.filter((x, i) => !i || x.minLv <= lv).pop();
 // 沿最好的进化路线，对一组守关战的加权平均实力分
 function lineAvg(p, leaders) {
@@ -572,7 +585,7 @@ function fundXp(need, items, money, badges) { // 凑够 need 经验：先用自�
 // 给定每只要练到几级，算出最省的喂法。神奇糖果等级越高越值，所以先用经验糖果和金币；
 // 实在不够，才用最少的几颗，而且只用在最费经验的那几级（先喂经验糖果，最后才用它）
 function settle(t, goal, items, money, badges, cap) {
-  const steps = t.map((m, i) => { const a = []; for (let l = m.lv; l < goal[i]; l++) a.push(xpNeed(l) - (l === m.lv ? m.xp : 0)); return a; }), rare = t.map(() => 0);
+  const steps = t.map((m, i) => { const a = []; for (let l = m.lv; l < goal[i]; l++) a.push(needOf(m.src, l) - (l === m.lv ? m.xp : 0)); return a; }), rare = t.map(() => 0);
   for (let r = 0; ; r++) {
     const left = { ...items }, buy = {}, use = t.map(() => ({})); let pay = 0, cost = 40000 * r, ok = true; const got = t.map(() => 0);
     const by = t.map((_, i) => ({ i, need: steps[i].slice(0, steps[i].length - rare[i]).reduce((a, b) => a + b, 0) })).filter(x => x.need > 0).sort((a, b) => b.need - a.need);
@@ -584,7 +597,7 @@ function settle(t, goal, items, money, badges, cap) {
     }
     if (ok) {
       const team = t.map((m, i) => { // 和游戏一样：升级扣掉这一级的经验，到上限多的就没了
-        let lv = m.lv, xp = m.xp + got[i]; while (lv < cap && xp >= xpNeed(lv)) { xp -= xpNeed(lv); lv++; }
+        let lv = m.lv, xp = m.xp + got[i]; while (lv < cap && xp >= needOf(m.src, lv)) { xp -= needOf(m.src, lv); lv++; }
         const mid = lv; if (rare[i]) { lv = Math.min(cap, lv + rare[i]); xp = 0; use[i][RARE] = rare[i]; }
         return { ...m, lv, mid, xp: lv >= cap ? 0 : xp, use: { ...use[i] }, p: stageAt(m.base, lv) };
       });
@@ -605,11 +618,11 @@ function evoOpen(k, regions = [], shop = null) {
 // lead：先把这些道具进化做了，再花剩下的 [[第几只, 进化成谁]]
 function spendOn(team, foes, cap, res, lead = []) {
   // base：已经用道具进化到的形态；起点的等级和经验不变，每一步都从头重新分配糖果
-  let t0 = team.map(m => ({ src: m.src, base: m.src, lv: m.lv, xp: (m.xp || 0) / 100 * xpNeed(m.lv), evo: [] })), goal = team.map(m => m.lv), evoItems = { ...res.items }, evoPay = 0;
+  let t0 = team.map(m => ({ src: m.src, base: m.src, lv: m.lv, xp: (m.xp || 0) / 100 * needOf(m.src, m.lv), evo: [] })), goal = team.map(m => m.lv), evoItems = { ...res.items }, evoPay = 0;
   const evoBuy = {}, fit = a => a.map(m => ({ p: m.p, lv: m.lv }));
   // 战力：对眼前和接下来几场的对手有多占优。通关率到顶以后，靠它继续分出高下
   const rivals = [...foes, ...(res.ahead || [])], memo = new Map(), soft = m => {
-    const k = m.p.id * 101 + m.lv; if (!memo.has(k)) { const v = rivals.map(f => edge(m.p, m.lv, f)); memo.set(k, 20 * (0.6 * v.reduce((a, b) => a + b, 0) / v.length + 0.4 * Math.max(...v))); } return memo.get(k);
+    const k = m.p.u * 101 + m.lv; if (!memo.has(k)) { const v = rivals.map(f => edge(m.p, m.lv, f)); memo.set(k, 20 * (0.6 * v.reduce((a, b) => a + b, 0) / v.length + 0.4 * Math.max(...v))); } return memo.get(k);
   };
   const power = f => f.reduce((s, m) => s + soft(m), 0) / f.length, val = f => winRate(f, foes, SIM.scan * 2) + 0.5 * power(f), money = res.money || 0;
   for (const [i, q] of lead) {
@@ -741,9 +754,9 @@ function leaguePass(team, l) {
 function* runSteps(team, list, from, top, { rate = 1, boost = () => 1, buddy = null, swap = null, runs = 24, limit = 48 * 3600000 } = {}) {
   const region = list[0][0], ends = [], swaps = [], pass = runSteps.memo ||= new Map(); if (pass.size > 5e4) pass.clear();
   for (let q = 0; q < runs; q++) {
-    const rnd = rng(q * 104729 + 71); let t = team.map(m => ({ ...m, got: (m.xp || 0) / 100 * xpNeed(m.lv) })), at = from, open = Math.max(top, from), ms = 0, who = buddy, swapped = false, sig = "", now, win;
+    const rnd = rng(q * 104729 + 71); let t = team.map(m => ({ ...m, got: (m.xp || 0) / 100 * needOf(m.src, m.lv) })), at = from, open = Math.max(top, from), ms = 0, who = buddy, swapped = false, sig = "", now, win;
     while (at < list.length && ms < limit) {
-      const cap = capOf(list[open]), key = SIM.scan + "|" + at + region + t.map(m => m.src.id + "." + m.lv).join();
+      const cap = capOf(list[open]), key = SIM.scan + "|" + at + region + t.map(m => keyOf(m.src) + "." + m.lv).join();
       if (key !== sig) { sig = key; now = pass.get(key);
         if (!now) { yield ""; const fit = t.map(m => ({ p: m.src, lv: m.lv })), lost = { n: 0, kos: 0, cap: 60 }, x = leaguePass(fit, list[at]), p = Math.round(segRate([...fit].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv), foesOf(list[at]).segs[0], SIM.scan, lost) * 100) / 100, k = lost.n ? lost.kos / lost.n : x.men.kos, a = Math.min(1, k / x.men.kos), b = Math.max(0, k - x.men.kos) / x.boss.kos;
           pass.set(key, now = { p, win: { xp: x.men.xp + x.boss.xp, kos: x.men.kos + x.boss.kos, steps: x.men.steps + x.boss.steps }, lose: { xp: a * x.men.xp + b * x.boss.xp, kos: k, steps: 6 + a * x.men.steps + b * x.boss.steps } }); }
@@ -752,8 +765,8 @@ function* runSteps(team, list, from, top, { rate = 1, boost = () => 1, buddy = n
       const ok = rnd() < win, one = ok ? now.win : now.lose, xp = one.xp * rate * boost(ms), kos = one.kos; ms += one.steps * AWAY.stepMs;
       t = t.map(m => {
         if (m.lv >= cap) return m; let { lv, got } = m; const mine = m.src.id === who;
-        got += xp * (mine ? BUDDY_XP : 1) + (mine ? kos * rate / buddyGoal(m.src.id, lv) * 3 * (0.8 * Math.pow(lv, 2.4) + 10) / (REGION_XP[region] || 1) : 0);
-        while (lv < cap && got >= xpNeed(lv)) { got -= xpNeed(lv); lv++; } return { ...m, lv, got: lv >= cap ? 0 : got };
+        got += (xp * (mine ? BUDDY_XP : 1) + (mine ? kos * rate / buddyGoal(m.src.id, lv) * 3 * (0.8 * Math.pow(lv, 2.4) + 10) / (REGION_XP[region] || 1) : 0));
+        while (lv < cap && got >= needOf(m.src, lv)) { got -= needOf(m.src, lv); lv++; } return { ...m, lv, got: lv >= cap ? 0 : got };
       });
       if (ok) { at++; open = Math.max(open, Math.min(at, list.length - 1)); } else at = 0;
     }
@@ -766,7 +779,7 @@ function* runSteps(team, list, from, top, { rate = 1, boost = () => 1, buddy = n
 const berryBoost = b => ms => b && b.end > b.from + ms ? 1.25 : 1;
 function runJob({ team, league, from, top, rate, berry, buddy, swap, cap }) {
   const was = { ...SIM }, fix = { ...capFix }; setSim(true); capFix.l = cap ? LEADERS[cap.i] : null; capFix.lv = cap ? cap.lv : 0;
-  try { return drain(runSteps(team.map(([id, lv, xp]) => ({ src: byId.get(id), lv, xp })), leagueOf(LEADERS[league]), from, top, { rate, boost: berryBoost(berry), buddy, swap })); } finally { Object.assign(SIM, was); Object.assign(capFix, fix); }
+  try { return drain(runSteps(team.map(([id, lv, xp]) => ({ src: byKey(id), lv, xp })), leagueOf(LEADERS[league]), from, top, { rate, boost: berryBoost(berry), buddy, swap })); } finally { Object.assign(SIM, was); Object.assign(capFix, fix); }
 }
 // 一次要算好几份：先看算过没有，剩下的交出去（yield 出 jobs）。没人接的话就在这里一份份算，答案一样
 const jobDone = new Map(), jobKey = j => JSON.stringify(j);
@@ -804,7 +817,7 @@ function* awaySteps(team, list, from, top, aim, { rate = 1, boost = () => 1, bud
 const drain = g => { let x; do { x = g.next(); if (drain.ask && x.value?.jobs && !x.done) throw { jobs: x.value.jobs }; } while (!x.done); return x.value; }; // drain.ask：页面能把活交给后台时，先停下来让它去算
 function* leagueSteps(team, list, from, top, opt, { buddy = null, relay = true } = {}) {
   const cap = capOf(list[Math.max(from, top)]), better = (a, b) => a - b >= Math.max(5 * 60000, a * 0.08), cf = capFix.l ? { i: LEADERS.indexOf(capFix.l), lv: capFix.lv } : null;
-  const job = o => ({ team: team.map(m => [m.src.id, m.lv, m.xp || 0]), league: LEADERS.indexOf(list[0]), from, top, rate: opt.rate ?? 1, berry: opt.berry || null, buddy: null, swap: null, cap: cf, ...o });
+  const job = o => ({ team: team.map(m => [keyOf(m.src), m.lv, m.xp || 0]), league: LEADERS.indexOf(list[0]), from, top, rate: opt.rate ?? 1, berry: opt.berry || null, buddy: null, swap: null, cap: cf, ...o });
   const cand = team.filter(m => m.lv < 100), ids = [...new Set(cand.map(m => m.src.id))], mine = ids.includes(buddy) ? buddy : null, rest = ids.filter(id => id !== mine);
   const [first, ...more] = yield* runMany([mine, ...rest].map(id => job({ buddy: id })), "把整个联盟打很多遍，试每一只当伙伴"), now = { ...first, buddy: mine }, others = more.map((x, k) => ({ ...x, buddy: rest[k] }));
   others.sort((a, b) => a.ms - b.ms || a.buddy - b.buddy); const best = others[0]; let swap = null;
@@ -844,7 +857,7 @@ function roadPace(team, lo, hi, region) {
 // 一路挂下去，每次有谁升级就记一笔：[{ms, team, bench}]。team：[{src, lv, xp 百分比}]；boost(ms)：那时的经验果子倍数
 // buddy：伙伴的编号；bench：伙伴不在队里时传它，它只拿打倒奖励
 function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit = 72 * 3600000, buddy = null, bench = null } = {}) {
-  const land = Array.isArray(region) ? region[0] : region, wrap = m => ({ ...m, got: m.lv >= cap ? 0 : (m.xp || 0) / 100 * xpNeed(m.lv) }), out = m => ({ ...m, xp: m.lv >= cap ? 0 : m.got / xpNeed(m.lv) * 100 });
+  const land = Array.isArray(region) ? region[0] : region, wrap = m => ({ ...m, got: m.lv >= cap ? 0 : (m.xp || 0) / 100 * needOf(m.src, m.lv) }), out = m => ({ ...m, xp: m.lv >= cap ? 0 : m.got / needOf(m.src, m.lv) * 100 });
   let t = [...team, ...(bench ? [bench] : [])].map(wrap), pace = null; const n = team.length, log = [{ ms: 0, team, bench }], tick = 60000, who = bench ? n : team.findIndex(m => m.src.id === buddy);
   for (let ms = tick; ms <= limit && t.some(m => m.lv < cap); ms += tick) {
     if (!pace) { const p = roadPace(t.slice(0, n).map(m => ({ p: m.src, lv: m.lv })), lo, hi, region), k = rate * tick / 3600000; pace = { xp: p.xp * k, kos: p.kos * k }; }
@@ -853,7 +866,7 @@ function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit 
       if (m.lv >= cap) return m; let { lv, got } = m;
       if (i < n) got += pace.xp * boost(ms) * (i === who ? BUDDY_XP : 1);
       if (i === who) got += pace.kos / buddyGoal(m.src.id, lv) * 3 * (0.8 * Math.pow(lv, 2.4) + 10) / (REGION_XP[land] || 1);
-      while (lv < cap && got >= xpNeed(lv)) { got -= xpNeed(lv); lv++; up = true; } return { ...m, lv, got: lv >= cap ? 0 : got };
+      while (lv < cap && got >= needOf(m.src, lv)) { got -= needOf(m.src, lv); lv++; up = true; } return { ...m, lv, got: lv >= cap ? 0 : got };
     });
     if (up) { pace = null; log.push({ ms, team: t.slice(0, n).map(out), bench: bench && out(t[n]) }); }
   }
@@ -919,7 +932,7 @@ function* relaySteps(team, args, opt, reach, { buddy = null, bench = null, relay
   return { log, swaps };
 }
 // 从 a 到 b 一共涨了多少经验
-const xpGained = (a, b) => { let s = b.xp / 100 * xpNeed(b.lv) - a.xp / 100 * xpNeed(a.lv); for (let l = a.lv; l < b.lv; l++) s += xpNeed(l); return s; };
+const xpGained = (a, b) => { let s = b.xp / 100 * needOf(a.src, b.lv) - a.xp / 100 * needOf(a.src, a.lv); for (let l = a.lv; l < b.lv; l++) s += needOf(a.src, l); return s; };
 
 // 交换价值（0–100 左右）及理由
 function tradeValue(p, box, giving = false, unseen = false) {

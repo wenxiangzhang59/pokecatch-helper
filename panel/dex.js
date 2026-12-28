@@ -2,7 +2,7 @@
 hasMate = id => id in state.box || state.team.some(m => m.id === id);
 // 在哪里抓：现在去得了的排前面，按出现率从高到低
 const farChapter = () => { const l = LEADERS.filter(x => x[0] === state.region); return l.length ? (l[Math.max(state.leader, farLeader())] || [, , , CHAPTERS[state.region]])[3] : 0; };
-const roadTeam = () => state.team.filter(m => m.lv).map(m => ({ p: byId.get(m.id), lv: m.lv }));
+const roadTeam = () => state.team.filter(m => m.lv).map(m => ({ p: mineSrc(m), lv: m.lv }));
 const longText = ms => ms === Infinity ? "说不准" : ms < 5 * 60000 ? "几分钟" : ms < 3600000 ? `约 ${Math.round(ms / 300000) * 5} 分钟` : ms < 48 * 3600000 ? `约 ${ms < 6 * 3600000 ? Math.round(ms / 1800000) / 2 : Math.round(ms / 3600000)} 小时` : `约 ${Math.round(ms / 86400000)} 天`;
 const rareWhen = t => /晚上|白天/.test(t) ? 2 : /天$/.test(t) ? 4 : 8, onlyWhen = t => /^只有|没有$/.test(t) ? t : `只有${t}`;
 // 在这一章抓一只要多久：ms 平均多久；sort 排序用，只有某种时候才出现的往后放
@@ -44,7 +44,7 @@ const chapterNow = () => (LEADERS.filter(l => l[0] === state.region)[state.leade
 // 某个地区每一章有哪些野生：{章: [{p, ms, sort, any, when}]}，抓得快的在前
 let wildMemo = { key: "", by: null };
 function wildByChapter(region) {
-  const team = roadTeam(), key = region + team.map(m => `${m.p.id}:${m.lv}`).join(); if (wildMemo.key === key) return wildMemo.by;
+  const team = roadTeam(), key = region + team.map(m => `${keyOf(m.p)}:${m.lv}`).join(); if (wildMemo.key === key) return wildMemo.by;
   const by = {}; for (const p of DEX) for (const x of whereChapters(p, team, state.region)) if (x.region === region) (by[x.chapter] ??= []).push({ ...catchRow(x), p });
   for (const a of Object.values(by)) a.sort((x, y) => x.sort - y.sort || x.p.id - y.p.id); wildMemo = { key, by }; return by;
 }

@@ -75,7 +75,7 @@ function planTeam() {
   const others = keep6 || by === "now" ? [] : [...(by === "mix" ? [] : [back(balancedTeam(all99, foes, longOf, opt).team)]), ...(by === "long" ? [] : [back(longTeam(all99, longOf, opt))])];
   const prize = by === "region" ? localOf : longOf, some = cur.length && !keep6 ? [ideal, ...others].filter(t => t.length).flatMap(t => partSwaps(cur, t.filter(m => !m.unk || cur.includes(m)), prize, opt.oneLegend)) : [];
   const teams = [...(ideal.length ? [ideal] : []), ...others, ...(keep6 ? [] : [0, 2, 5, 10, 99].map(k => back(recommend(pool(k), foes, opt)?.team || [])))].filter(t => t.every(m => !m.unk));
-  const longAvg = ms => ms.reduce((a, m) => a + longOf(m.src), 0) / ms.length, memo = new Map(), quick = ms => { const k = ms.map(m => `${(m.p || m.src).id}:${m.lv}`).join(); if (!memo.has(k)) memo.set(k, grade(ms, SIM.mid)); return memo.get(k); };
+  const longAvg = ms => ms.reduce((a, m) => a + longOf(m.src), 0) / ms.length, memo = new Map(), quick = ms => { const k = ms.map(m => `${keyOf(m.p || m.src)}:${m.lv}`).join(); if (!memo.has(k)) memo.set(k, grade(ms, SIM.mid)); return memo.get(k); };
   const rule = { current: cur, fence: before && aim.keep.length ? t => fallOf(before, quick(t), aim.keep) : null,
     ...(by === "region" ? { now: 0.5, goal: t => 0.7 * quick(t).avg + 0.3 * quick(t).min } : by === "long" ? { now: 0.3, goal: longAvg } : by === "mix" ? { now: 1, goal: t => 0.5 * longAvg(t) + 0.3 * quick(t).full } : {}) };
   const money = state.budget ?? state.money ?? 0, res = { items: candy === "all" ? state.items : { ...state.items, [RARE]: 0, ...(candy === "none" ? Object.fromEntries(Object.keys(CANDY).map(k => [k, 0])) : {}) }, money, badges: candy === "none" ? -1 : badgesNow(), regions: REGIONS.slice(0, genNow()), shop: shopNow(), max: !state.thrift, ahead: left.slice(1, 4).flatMap(foesOf) };
@@ -83,10 +83,10 @@ function planTeam() {
   const same = () => ({ ...rule, current: r.same ? cur : [] });
   if (!state.thrift) { const x = boostPlan([r.start], foes, cap, { ...res, max: false }, same()); if (x.rate >= Math.min(97, r.rate - 2)) enough = x; } // 只为过这一章要花多少
   else if (r.spent > 0) for (const f of [0, 0.25, 0.5, 0.75]) { const x = boostPlan([r.start], foes, cap, { ...res, money: Math.round(r.spent * f) }, same()); if (x.rate >= r.rate - 2) { r = x; break; } }
-  const after = grade(r.team), up = r.start.filter(m => cur.length && !opt.current.includes(m.src.id)), later = target.filter(m => !r.team.some(x => x.src === m.src));
+  const after = grade(r.team), up = r.start.filter(m => cur.length && !opt.current.includes(m.src.id)), later = target.filter(m => !r.team.some(x => x.src.id === m.src.id));
   // 选了不换人，也算一下换了会怎样：都按练满比
   let swap = null;
-  if (keep6) { const best = recommend(all99, foes, opt), rate = best ? winRate(best.team, foes) : 0, ins = best ? best.team.filter(m => !cur.some(c => c.src === m.src)) : []; swap = { rate, ins, win: ins.length > 0 && rate - Math.max(after.full, before.full) >= 3 }; }
+  if (keep6) { const best = recommend(all99, foes, opt), rate = best ? winRate(best.team, foes) : 0, ins = best ? best.team.filter(m => !cur.some(c => c.src.id === m.src.id)) : []; swap = { rate, ins, win: ins.length > 0 && rate - Math.max(after.full, before.full) >= 3 }; }
   planTeam.last = { r, res, cap, target: target.map(m => m.src.id), before, after };
   return { ...goal, by, opt, own, cur, keep6, candy, r, res, money, enough, before, after, up, later, target, idealGrade, swap, prize,
     evoNow: r.start.filter(m => stageAt(m.src, m.lv) !== m.src), fed: r.team.filter(m => Object.keys(m.use).length), low: r.team.filter(m => m.lv < cap) };
@@ -160,7 +160,7 @@ function buddyStep({ r, lg, cap, foes, cur, later, low, after, fed, up, evoNow }
   let time = null, nodes = null;
   // 设谁当伙伴：还过不了就选能最快过关的；已经够了就给以后要换上的那只（不上场也能练）
   if (state.region !== "自定义") {
-    const team = r.team.map(m => ({ src: m.p, lv: m.lv, xp: m.xp ? m.xp / xpNeed(m.lv) * 100 : 0 })), wait = later.filter(m => !m.unk && m.lv < cap), want = goalNum();
+    const team = r.team.map(m => ({ src: m.p, lv: m.lv, xp: m.xp ? m.xp / needOf(m.p, m.lv) * 100 : 0 })), wait = later.filter(m => !m.unk && m.lv < cap), want = goalNum();
     const mine = r.team.find(m => m.src.id === state.buddy), mineId = mine ? mine.p.id : state.buddy; // 刚进化的也认得是同一只
     let who = null, text = "", keep = false;
     if (lg) {
@@ -181,7 +181,7 @@ function buddyStep({ r, lg, cap, foes, cur, later, low, after, fed, up, evoNow }
     } else if (low.length && (after.now < want || !wait.length)) {
       const { plan, buddy, bench, args, opt, endOf } = buddyFor(team, foes, cap, mineId), go = plan.move || plan.now, end = endOf(go.log), alone = endOf(awayPlan(team, ...args, { ...opt, buddy, bench }));
       if (end && (plan.move || buddy)) {
-        keep = !plan.move; const src = plan.move ? plan.move.m.src : byId.get(buddy), lv = (team.find(m => m.src === src) || state.box && { lv: state.box[src.id] }).lv, goal = want > 100 ? "全队练满" : `练到 ${want}%`;
+        keep = !plan.move; const src = plan.move ? plan.move.m.src : byId.get(buddy), lv = (team.find(m => m.src.id === src.id) || state.box && { lv: state.box[src.id] }).lv, goal = want > 100 ? "全队练满" : `练到 ${want}%`;
         who = { src, lv }; text = (keep ? `现在就是它，接着用。${goal}：${alone - end >= 5 * 60000 ? `一直不换约 ${spanOf(alone)}，按时换约 ${spanOf(end)}` : `约 ${spanOf(end)}`}。` : `${goal}：${plan.move.saves ? `约 ${spanOf(endOf(plan.now.log))} → ${spanOf(end)}` : `约 ${spanOf(end)}`}。`)
           + swapText(go, end) + (keep ? "" : `队里的伙伴战斗经验 +30%，${koText(src.id, lv)}。`);
       }
@@ -238,7 +238,7 @@ function drawPlan(d) {
   if (low.length) step(after.now >= 95 ? "打怪练级（可以不练）" : "剩下的靠打怪练", el("p", { textContent: `${low.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。全部练到 Lv.${cap}，这一章约 ${after.full}%。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
   // 目标里还没换上的：写清楚替谁、差几级、要多少金币
   if (later.length && cur.length) {
-    const cost = m => { if (m.unk) return 0; let need = 0; for (let l = m.lv; l < cap; l++) need += xpNeed(l); return need ? fundXp(Math.ceil(need), {}, Infinity, badgesNow()).pay : 0; };
+    const cost = m => { if (m.unk) return 0; let need = 0; for (let l = m.lv; l < cap; l++) need += needOf(m.src, l); return need ? fundXp(Math.ceil(need), {}, Infinity, badgesNow()).pay : 0; };
     step(`以后再换上，共 ${later.length} 只`,
       el("p", { textContent: `它们更适合“${byName(by)}”，但现在等级不够，换了不划算。有空再练，练好了再换。都换好、练满以后：这一章约 ${idealGrade.full}%${idealGrade.avg !== null ? `，打通${state.region}平均 ${idealGrade.avg}%` : ""}，长期 ${idealGrade.long} 分。` }),
       list(swapSome(r.team, target, later, prize).pairs.map(([o, m]) => row(m.src, m.src.name + (m.unk ? "" : ` Lv.${m.lv}`), `${o ? `以后替下${o.p.name}。` : ""}${m.unk ? "没读到等级" : m.lv < cap ? `到 Lv.${cap} 还差 ${cap - m.lv} 级，全靠买糖果约 ${yen(cost(m))} 金币` : "等级已经够了"}`))));

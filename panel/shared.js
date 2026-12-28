@@ -73,9 +73,11 @@ $("#readChapter").onclick = () => readHere();
 function roadBox(team, foes, note = "") {
   if (!foes.segs) return null;
   const rs = segRates(team, foes), low = Math.min(...rs.map(s => s.rate));
+  const gate = [...new Set(rs.flatMap(s => s.slots.filter(x => x.gate).map(x => s.pool[x.team[0]].p.name)))];
   const text = (s, k) => [s.wild && `${s.wild} 场野生`, s.men && `${s.men} 个训练家`, s.gym && `${s.gym} 个道馆训练家`, s.boss && foeName()].filter(Boolean).join(" → ");
   return el("div", { className: "road" }, el("b", { textContent: "这一章要走的路" }), el("small", { textContent: note + (rs.length > 1 ? "每段之间会回血，段内不回血" : "中间没有回血点，要一口气打完") }),
     el("ol", {}, rs.map((s, k) => el("li", { className: s.rate === low && low < 95 ? "hard" : "" }, el("span", {}, text(s, k), s.count ? el("small", { textContent: `，路上约 ${s.count} 只` }) : null), el("b", { className: toneOf(s.rate), textContent: `${s.rate}%` })))),
+    gate.length ? el("p", { className: "hint", textContent: `路中间会有${gate.join("、")}拦路，六只一起上。输给它不算失败：全队回满血，接着往前走。` }) : null,
     low < 95 ? el("p", { className: "hint", textContent: (rs.length > 1 ? "标出来的是最难的一段。" : "") + "倒光了会从这一章开头重来，页面开着就会自动再试。" }) : null);
 }
 const foeName = () => state.region === "自定义" ? (state.title || "自定义对手") : LEADERS.filter(l => l[0] === state.region)[state.leader][1].replace(/^\d+ /, "");
@@ -95,10 +97,11 @@ function reason(m, foes) {
 const capFor = foes => state.region === "自定义" ? Math.max(...foes.map(f => f.lv)) : capOf(leadersLeft()[0]);
 // 我有哪些、现在几级：每种取等级最高、能用的那一只，队伍里的以队伍读到的为准。所有页面都从这里取
 // unk：没读到等级。current：队伍，按位置
+const mineSrc = m => mineOf(byId.get(m.id), m.rank, m.taste), ownPower = m => (m.lv || 1) * 1.15 ** (m.rank || 0); // 同一种有好几只时，比等级和进阶
 function myMons(cap) {
   const own = new Map(); for (const [id, lv] of Object.entries(state.box)) own.set(+id, { src: byId.get(+id), lv: lv || 1, xp: 0, unk: !lv });
-  for (const m of Object.values(state.mons)) { const o = own.get(m.id); if (o && !m.lock && (m.lv || 0) >= o.lv) o.xp = m.xp || 0; }
-  const current = state.team.map(m => { const lv = m.lv || state.box[m.id]; return { src: byId.get(m.id), lv: lv || cap, xp: m.xp || 0, unk: !lv }; });
+  for (const m of Object.values(state.mons)) { const o = own.get(m.id), v = ownPower(m); if (o && !m.lock && m.lv && v > (o.v || 0)) Object.assign(o, { src: mineSrc(m), lv: m.lv, xp: m.xp || 0, unk: false, v }); }
+  const current = state.team.map(m => { const lv = m.lv || state.box[m.id]; return { src: mineSrc(m), lv: lv || cap, xp: m.xp || 0, unk: !lv }; });
   for (const id of new Set(state.team.map(m => m.id))) own.set(id, current.filter(m => m.src.id === id).reduce((a, b) => b.lv > a.lv ? b : a));
   for (const m of [...own.values(), ...current]) if (m.lv >= cap) m.xp = 0;
   return { own, current, mine: oneEach([...own.values()], cap, new Set(state.team.map(m => m.id))) };

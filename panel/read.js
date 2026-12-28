@@ -65,7 +65,9 @@ function collectSave(evoItems) {
     if (!z && !Array.isArray(s?.mons)) return null;
     // 省空间的写法：每一只是 [编号, 图鉴号, 等级, 经验, 地区第几个, 地点, 时间, 其余]
     const mons = z ? (z.m || []).map(a => Array.isArray(a) ? { uid: a[0], id: a[1], level: a[2], xp: a[3], reg: a[4] == null ? undefined : z.r?.[a[4]], ...(a[7] || {}) } : a) : s.mons;
-    const slim = (m, out) => m && m.id && m.uid && !m.lent ? { uid: String(m.uid), id: m.id, lv: num(m.level), raw: num(m.xp), rank: num(+m.rank), shiny: !!m.shiny, reg: m.reg === "kanto2" ? "johto" : m.reg || "kanto", out } : null;
+    // 口味给攻、防、特攻、特防、速度各加减百分之几，和游戏同一个式子
+    const TK = ["atk", "def", "spa", "spd", "spe"], tasteOf = t => { if (!t || !TK.includes(t.h)) return null; const v = TK.map(k => { const b = Math.min(25, Math.max(0, num(+t.up?.[k]))) / 25; return Math.round(20 * (0.6 * (1 - (1 - b) ** 2) + 0.4 * b)) - (k === t.h ? 20 : 0); }); return v.some(x => x) ? v : null; };
+    const slim = (m, out) => m && m.id && m.uid && !m.lent ? { uid: String(m.uid), id: m.id, lv: num(m.level), raw: num(m.xp), rank: num(+m.rank), taste: tasteOf(m.taste), shiny: !!m.shiny, reg: m.reg === "kanto2" ? "johto" : m.reg || "kanto", out } : null;
     const list = [...mons.map(m => slim(m, false)), ...(s.pension?.mons || []).map(x => slim(x?.mon, true)), ...(s.under?.slots || []).flatMap(x => x?.mons || []).map(m => slim(m, true)),
       ...[s.tradeOut, ...(s.worldOuts || []), ...(s.mktOut || [])].map(x => slim(x?.mon, true))].filter(Boolean);
     if (!list.length) return null;
@@ -122,10 +124,10 @@ const chapKey = () => leagueAt() ? `${state.region}|联盟` : `${state.region}|$
 function takeSave(g, s) {
   const onSide = m => !s.link || (s.link.side === "from" ? m.reg !== s.link.to : m.reg === s.link.to), at = parseChapter(g.title), reg = at?.region || state.region;
   const pct = m => m.lv >= 100 ? 0 : Math.min(99, Math.max(0, m.raw / (xpNeed(m.lv) * (REGION_XP[reg] || 1) * 1.5 ** m.rank) * 100)), mons = {};
-  for (const m of s.mons) { const id = baseId(m.id); if (id && m.lv) mons[m.uid] = { id, lv: m.lv, lock: !onSide(m) ? "region" : m.out ? "out" : "", shiny: m.shiny, xp: pct(m) }; }
+  for (const m of s.mons) { const id = baseId(m.id); if (id && m.lv) mons[m.uid] = { id, lv: m.lv, lock: !onSide(m) ? "region" : m.out ? "out" : "", shiny: m.shiny, xp: pct(m), ...(m.rank ? { rank: m.rank } : {}), ...(m.taste ? { taste: m.taste } : {}) }; }
   if (!Object.keys(mons).length) return;
   g.saved = { all: Object.keys(mons).length, ok: Object.values(mons).filter(m => !m.lock).length };
-  state.mons = mons; state.team = s.team.map(u => mons[u]).filter(Boolean).slice(0, 6).map(m => ({ id: m.id, lv: m.lv, xp: m.xp })); state.teamAt = Date.now();
+  state.mons = mons; state.team = s.team.map(u => mons[u]).filter(Boolean).slice(0, 6).map(({ id, lv, xp, rank, taste }) => ({ id, lv, xp, ...(rank ? { rank } : {}), ...(taste ? { taste } : {}) })); state.teamAt = Date.now();
   state.buddy = mons[s.buddy]?.id ?? null;
   if (s.money !== null) state.money = s.money;
   state.items = Object.fromEntries([...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)].map(k => [k, s.items[k] || 0])); state.itemsAt = Date.now(); state.found = s.found; state.autoOff = s.autoSwitch === false; state.dex = s.dex || [];
