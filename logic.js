@@ -815,6 +815,10 @@ function* leagueSteps(team, list, from, top, opt, { buddy = null, relay = true }
   const base = swap ? swap.ms : now.ms, move = best && best.ms < Infinity && (!mine || base === Infinity || better(base, best.ms)) ? { ...best, m: team.find(m => m.src.id === best.buddy), saves: base < Infinity && better(base, best.ms), base } : null;
   return { now, swap, move, cap };
 }
+// 路上的一只平均要打几下
+function roadHits(team, lv) {
+  const foes = roadFoes(lv); return foes.reduce((n, p) => { const best = team.reduce((a, m) => { const v = edge(m.p, m.lv, { p, lv }); return !a || v > a.v ? { v, m } : a; }, null).m; return n + Math.ceil(stat(p, lv, 0) / damage(best.p, best.lv, p, lv)); }, 0) / foes.length;
+}
 function roadPace(team, lo, hi, region) {
   if (Array.isArray(region)) { const { men } = leaguePass(team, region), h = 3600000 / AWAY.stepMs / men.steps; return { xp: men.xp * h, kos: men.kos * h }; } // 联盟：切走时只在这个房间反复打四个训练家
   const lv = Math.max(2, Math.round((lo + hi) / 2)), foes = roadFoes(lv); let hits = 0, worth = 0;
@@ -951,15 +955,25 @@ function whereWild(p) {
   return whereMemo.get(p.id) || [];
 }
 // 玩家只能选打哪一章，不能选走哪条路，所以按章合起来：这一章遇到的野生里，大约百分之几是它。每条路按会遇到几场野生来占比重
-// 返回 [{region, chapter, no, any, when: [[条件, 多出来的百分比]]}]，any 是什么时候都有的那部分
-function whereChapters(p) {
+// 返回 [{region, chapter, no, any, when: [[条件, 多出来的百分比]], pace}]，any 是什么时候都有的那部分；pace：每小时遇到几只野生
+// 打赢一只野生自动投 1 球，抓到的机会是 捕获参数 × 0.6 ÷ 255（最多六成），传说是 3 ÷ 255。挂机补算也一样抓
+const catchOdds = p => p.legend ? 3 / 255 : Math.min(0.6, p.rate * 0.6 / 255);
+// 野外遇到的有三成已经进化过，进化型难抓一些；抓到哪种都算
+function lineOdds(p, lv) { const line = [p]; for (let q; line.length < 3 && (q = line[line.length - 1].next.find(q => !q.item && q.minLv <= lv));) line.push(q); const w = [70, 25, 5].slice(0, line.length), all = w.reduce((a, b) => a + b, 0); return line.reduce((a, q, k) => a + catchOdds(q) * w[k] / all, 0); }
+// 平均多久能抓到一只：share 是它占野生的百分比
+const catchMs = (x, share) => share > 0 && x.pace > 0 ? 3600000 / (x.pace * share / 100 * x.odds) : Infinity;
+// team：在这个地区能上场的队伍，用来估一只要打几下；没有就按两下算
+function whereChapters(p, team = null, region = "") {
   const out = new Map(); for (const x of whereWild(p)) out.set(x.no, { region: x.region, chapter: x.chapter, no: x.no, any: 0, when: {} });
   for (const o of out.values()) {
     const at = WHERE.places.filter(x => x[0] === o.no).map(x => x[2]), w = {}; // 第几份清单 → 占多少
     const runs = (((ROAD[o.region] || [])[o.chapter - 1]) || "").split(/[/,]/).filter(c => c[0] === "r"), codes = (((ROAD_AT[o.region] || [])[o.chapter - 1]) || "").split(",");
     runs.forEach((c, k) => { const n = +c.slice(1).split(".")[0], i = (codes[k] || "").split(":")[0]; if (/^\d+$/.test(i)) w[i] = (w[i] || 0) + n; else if (i === "~") at.forEach(j => { w[j] = (w[j] || 0) + n / at.length; }); });
     for (const j of at) w[j] ||= 0.5; // 写着有这条路、但没排到野生的，也留一点
-    const sum = Object.values(w).reduce((x, y) => x + y, 0);
+    const sum = Object.values(w).reduce((x, y) => x + y, 0), most = Math.min(2, Math.floor((o.chapter - 1) / 2) + 1);
+    let wild = 0, kos = 0, lo = 100, hi = 2; for (const c of runs) { const [a, b, x, y] = c.slice(1).split(".").map(Number); wild += a; kos += a + b * (1 + most) / 2; lo = Math.min(lo, x); hi = Math.max(hi, y); }
+    const lv = Math.round((lo + hi) / 2), hits = team?.length && region === o.region ? roadHits(team, lv) : 2;
+    o.pace = wild && wild / (kos * (2 * hits + 0.5) + 20.3 + wild * 0.6) * 3600000 / AWAY.stepMs; o.odds = lineOdds(p, lv);
     for (const j in w) for (const m of WHERE.lists[j].split(",")) {
       const [, id, pct, on, off, sea] = m.match(/^(\d+):(\d+)([A-Z]*)(?:-([A-Z]+))?(?:~(\d+))?$/); if (+id !== p.id) continue;
       const t = whenText(on, off, sea), v = pct * w[j] / sum; if (t) o.when[t] = (o.when[t] || 0) + v; else o.any += v;
