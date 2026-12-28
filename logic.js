@@ -950,6 +950,24 @@ function whereWild(p) {
   }
   return whereMemo.get(p.id) || [];
 }
+// 玩家只能选打哪一章，不能选走哪条路，所以按章合起来：这一章遇到的野生里，大约百分之几是它。每条路按会遇到几场野生来占比重
+// 返回 [{region, chapter, no, any, when: [[条件, 多出来的百分比]]}]，any 是什么时候都有的那部分
+function whereChapters(p) {
+  const out = new Map(); for (const x of whereWild(p)) out.set(x.no, { region: x.region, chapter: x.chapter, no: x.no, any: 0, when: {} });
+  for (const o of out.values()) {
+    const at = WHERE.places.filter(x => x[0] === o.no).map(x => x[2]), w = {}; // 第几份清单 → 占多少
+    const runs = (((ROAD[o.region] || [])[o.chapter - 1]) || "").split(/[/,]/).filter(c => c[0] === "r"), codes = (((ROAD_AT[o.region] || [])[o.chapter - 1]) || "").split(",");
+    runs.forEach((c, k) => { const n = +c.slice(1).split(".")[0], i = (codes[k] || "").split(":")[0]; if (/^\d+$/.test(i)) w[i] = (w[i] || 0) + n; else if (i === "~") at.forEach(j => { w[j] = (w[j] || 0) + n / at.length; }); });
+    for (const j of at) w[j] ||= 0.5; // 写着有这条路、但没排到野生的，也留一点
+    const sum = Object.values(w).reduce((x, y) => x + y, 0);
+    for (const j in w) for (const m of WHERE.lists[j].split(",")) {
+      const [, id, pct, on, off, sea] = m.match(/^(\d+):(\d+)([A-Z]*)(?:-([A-Z]+))?(?:~(\d+))?$/); if (+id !== p.id) continue;
+      const t = whenText(on, off, sea), v = pct * w[j] / sum; if (t) o.when[t] = (o.when[t] || 0) + v; else o.any += v;
+    }
+    o.when = Object.entries(o.when).sort((x, y) => y[1] - x[1]);
+  }
+  return [...out.values()];
+}
 // 不是普通野外的来路，翻成一句话
 const whereOther = p => (WHERE.other[p.id] || []).map(t => t === "蜜" ? "神奥的甜甜蜜树，每天换地方" : t === "鱼" ? "丰缘第4、5、7章和神奥第3章的几处水边，每天只藏在其中一处，出现率约 1%" : t === "蛋" ? `培育屋生蛋：把${p.id === 489 ? "玛纳霏" : p.next.map(q => q.name).join("或")}放进去` : t[0] === "狩" ? `卡洛斯第18章 朋友狩猎：轮到${t.slice(1).split("/").join("、")}属性那天` : t);
 // 自己哪里都抓不到的，往前找能抓到的那一只
