@@ -984,8 +984,11 @@ function whereChapters(p, team = null, region = "") {
 }
 // 不是普通野外的来路，翻成一句话
 const whereOther = p => (WHERE.other[p.id] || []).map(t => t === "蜜" ? "神奥的甜甜蜜树，每天换地方" : t === "鱼" ? "丰缘第4、5、7章和神奥第3章的几处水边，每天只藏在其中一处，出现率约 1%" : t === "蛋" ? `培育屋生蛋：把${p.id === 489 ? "玛纳霏" : p.next.map(q => q.name).join("或")}放进去` : t[0] === "狩" ? `卡洛斯第18章 朋友狩猎：轮到${t.slice(1).split("/").join("、")}属性那天` : t);
-// 自己哪里都抓不到的，往前找能抓到的那一只
-function whereRoot(p) { let q = p; while (!whereWild(q).length && !whereOther(q).length && q.from) q = byId.get(q.from); return q; }
+// 自己在野外遇不到的，往前找能遇到的那一只；一家都遇不到，就找最近的一个有别的来路的
+function whereRoot(p) {
+  const line = []; for (let q = p; q; q = byId.get(q.from)) line.push(q);
+  return line.find(q => whereWild(q).length) || line.find(q => whereOther(q).length) || line[line.length - 1];
+}
 
 // 从文字里找宝可梦名字（最长优先，避免“超梦”被认成别的）
 const NAME_INDEX = new Map();

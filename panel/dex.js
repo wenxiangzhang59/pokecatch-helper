@@ -8,7 +8,7 @@ const rareWhen = t => /晚上|白天/.test(t) ? 2 : /天$/.test(t) ? 4 : 8, only
 // 在这一章抓一只要多久：ms 平均多久；sort 排序用，只有某种时候才出现的往后放
 const catchRow = x => { const [t, v] = x.when[0] || ["", 0], ms = catchMs(x, x.any || v); return { ...x, ms, sort: x.any ? ms : ms * rareWhen(t) }; };
 function whereNode(p) {
-  const src = whereRoot(p), wild = whereWild(src), other = whereOther(src), far = farChapter();
+  const src = whereRoot(p), wild = whereWild(src), self = src === p ? [] : whereOther(p), other = whereOther(src).filter(t => !self.includes(t)), far = farChapter();
   const rank = x => x.region !== state.region ? 2 : x.chapter <= far ? 0 : 1;
   // 一章一行，抓到得快的在前。只有某种时候才出现的，写的是碰上那种时候要多久；排序时按难碰上的程度往后放
   const rows = whereChapters(src, roadTeam(), state.region).map(x => { return { ...catchRow(x), rank: rank(x), title: LEADERS.find(l => l[0] === x.region && l[3] === x.chapter)?.[1].replace(/^\d+ /, "") || "" }; }).sort((a, b) => a.sort - b.sort || a.no - b.no);
@@ -20,10 +20,14 @@ function whereNode(p) {
   const block = ([name, xs]) => { const li = a => el("ul", { className: "spots" }, a.map(line)), cut = xs.length > 6 ? 5 : xs.length;
     return el("div", { className: "zone" }, el("h3", { textContent: name }), li(xs.slice(0, cut)), cut < xs.length ? el("details", {}, el("summary", { textContent: `还有 ${xs.length - cut} 章，要更久` }), li(xs.slice(cut))) : null); };
   const mine = groups.filter(g => g[0].startsWith(state.region)), here = mine[0]?.[1][0].rank === 0, main = here ? mine.slice(0, 1) : mine.length ? mine : groups, rest = groups.slice(main.length), need = evoNeeds(src, p), path = pathTo(src, p).slice(1);
+  // 自己也能抓，但先抓前身再练要快得多的，提一句
+  const quick = q => { const c = whereChapters(q, roadTeam(), state.region).map(catchRow).filter(x => x.any).sort((a, b) => a.ms - b.ms); return (c.find(x => rank(x) === 0) || c[0]); };
+  let early = null; if (wild.length) { const own = quick(src); for (let q = byId.get(src.from); q; q = byId.get(q.from)) { const x = quick(q); if (x && rank(x) <= (own ? rank(own) : 2) && x.ms < (own ? own.ms : Infinity) / 2 && (!early || x.ms < early.x.ms)) early = { q, x }; } }
   return el("div", { id: "where" }, ...[el("h2", { textContent: "在哪里抓" }),
-    src !== p && el("p", {}, `${p.name}没有固定能抓到的地方。先弄到`, el("a", { href: "#", textContent: src.name, onclick: e => { e.preventDefault(); showDex(src); } }), `，再${path.map(q => q.item ? `用${EVO_ITEMS[q.item][0]}进化成${q.name}` : q.party ? `进化成${q.name}` : `练到 Lv.${q.minLv} 进化成${q.name}`).join("，再")}。${need ? need + "。" : ""}`),
+    early && el("p", { id: "early" }, "先抓", el("a", { href: "#", textContent: early.q.name, onclick: e => { e.preventDefault(); showDex(early.q); } }), `再养成它更好抓：${early.x.region}第${early.x.chapter}章，${longText(early.x.ms)}。`),
+    src !== p && el("p", {}, `${p.name}在野外直接遇不到。先弄到`, el("a", { href: "#", textContent: src.name, onclick: e => { e.preventDefault(); showDex(src); } }), `，再${path.map(q => q.item ? `用${EVO_ITEMS[q.item][0]}进化成${q.name}` : q.party ? `进化成${q.name}` : `练到 Lv.${q.minLv} 进化成${q.name}`).join("，再")}。${need ? need + "。" : ""}`),
     src !== p && el("p", { className: "hint", textContent: `${src.name}在这些章节：` }),
-    ...main.map(block), other.length && el("ul", { className: "spots" }, other.map(t => el("li", {}, el("span", { textContent: t })))),
+    ...main.map(block), self.length && el("p", { className: "hint", textContent: `${p.name}本身：${self.join("；")}` }), other.length && el("ul", { className: "spots" }, other.map(t => el("li", {}, el("span", { textContent: t })))),
     rest.length && el("details", { className: "elsewhere" }, el("summary", { textContent: `${rest.map(g => g[0]).join("、")}（${rest.reduce((a, g) => a + g[1].length, 0)} 章）` }), ...rest.map(block)),
     wild.length ? el("p", { className: "hint", textContent: `时间是一直在那一章里挂着，平均多久能抓到一只${src.next.length ? "（抓到它的进化型也算）" : ""}。打赢会自动投球，打倒一次约 ${Math.max(1, Math.round(catchOdds(src) * 100))}% 抓到。运气有好有坏，等两三倍时间也正常。照游戏 v0.6.35 的规则估算，别的地区要先开放才能去。` }) : null].filter(Boolean));
 }
