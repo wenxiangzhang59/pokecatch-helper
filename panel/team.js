@@ -15,7 +15,7 @@ function drawGrowOpts() {
     mix: "提高现在打这一章的通关率，同时保住三样：练满后的通关率、往后各场的平均、长期分。拿不准就选它。",
     long: "只看长期分，放到全部六个地区挑最值得一直养的。这一章可能会变难。"
   }[by];
-  $(`#growSwap [value="${state.keepSix ? 0 : 1}"]`).checked = true; $(`#growCandy [value="${state.candy}"]`).checked = true;
+  markAim(); $(`#growSwap [value="${state.keepSix ? 0 : 1}"]`).checked = true; $(`#growCandy [value="${state.candy}"]`).checked = true;
 }
 // 换选项：已经有结果就直接重算下半页，没有就等你点
 const regrow = () => { drawGrowOpts(); renderRes(); if ($("#growOut h2")) runPlan(); };
@@ -93,6 +93,17 @@ function planTeam() {
 }
 
 // ---- 上半页：现在的阵容怎么样 ----
+// 三个评分，和下面“看重”的几种一一对应；现在选的那种会描边
+function gradeRow(g, left) {
+  const cell = (aims, name, n, note) => { const d = el("div", { className: "gcell" }, el("span", { className: `grade ${toneOf(n)}`, textContent: grade(n) }), el("b", { textContent: name }), el("small", { textContent: note })); d.dataset.aims = aims; return d; };
+  const row = el("div", { className: "grades" }, cell("now mix", "过这一章", g.full, `练满约 ${g.full}%`), left.length > 1 ? cell("region mix", `打通${state.region}`, g.avg, `${left.length} 场平均 ${g.avg}%`) : null, cell("long mix", "长期培养", g.long, `平均 ${g.long} 分`)); markAim(row); return row;
+}
+const markAim = (box = document) => { const by = goByNow(); box.querySelectorAll(".gcell").forEach(c => c.classList.toggle("aim", c.dataset.aims.split(" ").includes(by))); };
+// 剩下的每一场：trips 是几支队伍的成绩，一列一支
+function tripTable(left, heads, cols) {
+  return el("table", { className: "cmp", id: cols.length > 1 && heads[1] === "调整后" ? "tripCmp" : "tripNow" }, el("tr", {}, el("th"), ...heads.map(t => el("th", { textContent: t }))),
+    left.map((l, k) => el("tr", {}, el("th", {}, `第${l[3]}章 ${l[1].replace(/^\d+ /, "")}${k ? "" : "（正在打）"}`, cols[cols.length - 1][k] < 60 && mostly(l) ? el("small", { textContent: `对手多是${mostly(l)}系` }) : null), ...cols.map(c => el("td", { className: toneOf(c[k]), textContent: `${c[k]}%` })))));
+}
 function drawNow() {
   const { lg, cap, foes, left, name } = teamGoal(), { current } = myMons(cap), team = asTeam(current), srcs = current.map(m => m.src), g = gradeTeam(team, foes, cap, left);
   const mems = team.map(m => { const at = { ...atFull(m.p, m.lv, cap), src: m.p }; return { ...memberScore(at, foes), at }; });
@@ -103,18 +114,18 @@ function drawNow() {
   const notes = [open.length ? `没有谁占得了${open.join("、")}的便宜，要靠几只接力。` : "对手每一只都有占优的。",
     left.length > 1 ? risky.length ? `往后最难的是${g.hard.name}，约 ${g.min}%；不到六成的有 ${risky.length} 场。` : "往后每一场，练满了都有六成以上。" : null,
     longOf(low) >= 75 ? "每一只都值得一直养。" : `最不值得久养的是${low.name}（长期 ${longOf(low)} 分）。`];
-  const road = left.length > 1 ? el("details", { className: "fold" }, el("summary", { textContent: "往后每一场的把握" }), el("p", { className: "hint", textContent: "用现在这六只，每一场都练到当时的等级上限再打。" }),
-    el("ol", { className: "trip" }, g.trip.map((x, k) => el("li", {}, el("span", {}, x.name + (k ? "" : "（正在打）"), x.rate < 60 && mostly(left[k]) ? el("small", { textContent: `对手多是${mostly(left[k])}系` }) : null), el("i", { className: toneOf(x.rate), style: `--w:${x.rate}%` }), el("b", { className: toneOf(x.rate), textContent: `${x.rate}%` }))))) : null;
+  const road = left.length > 1 ? el("details", { className: "fold", id: "tripFold", open: true }, el("summary", { textContent: `${state.region}剩下每一场的通关率` }), tripTable(left, lg ? ["现在去打", "练满再打"] : ["练满再打"], [...(lg ? [left.map((l, k) => k ? winRate(team.map(m => ({ p: m.p, lv: m.lv })), foesOf(l), SIM.mid) : g.now)] : []), g.trip.map(x => x.rate)]), el("p", { className: "hint", textContent: "练满：每一场都练到当时的等级上限再打。" })) : null;
   $("#nowOut").replaceChildren(...[
     el("h2", { textContent: "现在的阵容" }),
-    el("div", { className: "score" }, el("span", { className: `grade ${toneOf(g.full)}`, textContent: grade(g.full) }), el("div", {}, el("b", { textContent: say }), el("p", { textContent: `打${name}：现在约 ${g.now}%，都练到 Lv.${cap} 约 ${g.full}%。` }))),
+    el("div", { className: "score" }, el("div", {}, el("b", { textContent: say }), el("p", { textContent: `打${name}：现在约 ${g.now}%，都练到 Lv.${cap} 约 ${g.full}%。` }))),
+    gradeRow(g, left),
     el("ul", { className: "tips" }, notes.filter(Boolean).map(t => el("li", { textContent: t }))), fresh ? null : el("p", { className: "hint", textContent: STALE }), autoNote(),
     el("details", { className: "fold", id: "eachMon" }, el("summary", { textContent: "每一只的作用" }), list(team.map((m, i) => {
       const x = mems[i], later = [...new Set(why[i].later)];
       return item(m.p, m.p.name, [`Lv.${m.lv}`, x.at.p !== m.p ? `，练上去会进化成${x.at.p.name}。${needTag(m.p, x.at.p)}` : "", later.length ? el("span", { className: "because", textContent: `往后打${later.slice(0, 2).join("、")}${later.length > 2 ? ` 等 ${later.length} 场` : ""}靠它。` }) : ""], points(x.score, m.p),
         reason(x.at, foes), el("p", { textContent: `这一章对 ${x.beats}/${foes.length} 只对手占优。` + (why[i].drop >= 8 ? "队里这一章特别靠它。" : "") }), longNode(m.p));
     })), el("p", { className: "hint", textContent: "“本章”看单只对这组对手的表现；写着地区名的，看这个地区还没打的守关战；“长期”看全部六个地区。后两个按最终能养成的样子算，没算地区锁定和异色。" })),
-    el("details", { className: "fold" }, el("summary", { textContent: lg ? "整个联盟的把握" : "这一章要走的路" }), lg ? leagueBox(current, null, lg) : roadBox(team, foes, "按现在的等级马上去打。") || el("p", { className: "hint", textContent: "自定义的对手没有路线。" })), road
+    lg ? null : el("details", { className: "fold" }, el("summary", { textContent: "这一章要走的路" }), roadBox(team, foes, "按现在的等级马上去打。") || el("p", { className: "hint", textContent: "自定义的对手没有路线。" })), road
   ].filter(Boolean));
 }
 
@@ -130,6 +141,13 @@ function compareTable({ by, lg, cap, before: a, after: b, left, name }) {
   return el("table", { className: "cmp", id: "cmp" }, el("tr", {}, el("th"), el("th", { textContent: "现在" }), el("th", { textContent: "调整后" })),
     row("now", `${lg ? `打${name}` : "这一章"}，马上打`, of("now"), b.now, "%"), row("full", `${lg ? `打${name}` : "这一章"}，练满 Lv.${cap}`, of("full"), b.full, "%"),
     left.length > 1 ? row("avg", `打通${state.region}，剩 ${left.length} 场平均`, of("avg"), b.avg, "%") : null, left.length > 1 ? row("min", "其中最难的一场", of("min"), b.min, "%") : null, row("long", "平均长期分", of("long"), b.long, ""));
+}
+// 调整前后，剩下每一场练满再打的通关率。喂糖果只是练得快，练满以后是一样的
+function tripDiff({ before: a, after: b, left, up }) {
+  if (left.length < 2 || !a) return null;
+  if (!up.length && a.trip.every((x, k) => x.rate === b.trip[k].rate)) return el("p", { className: "hint", id: "tripSame", textContent: "阵容没变，练满以后每一场的通关率和上面“现在的阵容”里一样。糖果只是让你更快练满。" });
+  const n = b.trip.filter((x, k) => x.rate > a.trip[k].rate + SLACK).length, m = b.trip.filter((x, k) => x.rate < a.trip[k].rate - SLACK).length;
+  return el("details", { className: "fold", open: true }, el("summary", { textContent: `${state.region}剩下每一场，练满再打：${n || m ? [n && `${n} 场更好`, m && `${m} 场更难`].filter(Boolean).join("，") : "都差不多"}` }), tripTable(left, ["现在", "调整后"], [a.trip.map(x => x.rate), b.trip.map(x => x.rate)]));
 }
 // 一句话结论，放在最上面
 function planSay({ before: a, after: b, up, evoNow, fed, low, by }) {
@@ -148,7 +166,11 @@ function buddyStep({ r, lg, cap, foes, cur, later, low, after, fed, up, evoNow }
     if (lg) {
       const g = leagueNow(team, mineId), was = cur.length ? leagueNow(cur.map(m => ({ src: m.src, lv: m.lv, xp: m.xp }))).now.ms : null, go = g.move || g.now, say = ms => ms === null ? "—" : ms < Infinity ? `约 ${spanOf(ms)}` : "48 小时也打不完", best = g.move ? g.move.ms : g.now.ms;
       const aw = awayNow(team, g.now.buddy), aw0 = cur.length ? awayNow(cur.map(m => ({ src: m.src, lv: m.lv, xp: m.xp }))) : null, hard = x => x.steps.some(s => !s.ok), tot = x => hard(x) ? "光练级过不了全部" : `约 ${spanOf(x.total)}`;
-      time = el("div", { className: "note" }, el("p", {}, "一直开着，打完整个联盟：", el("b", { textContent: was !== null && was !== g.now.ms ? `${say(was)} → ${say(g.now.ms)}` : say(g.now.ms) }), "。"), el("p", {}, `切走挂，${GOAL_TEXT[state.afkGoal]}再回来打，一共要挂：`, el("b", { textContent: aw0 && tot(aw0) !== tot(aw) ? `${tot(aw0)} → ${tot(aw)}` : tot(aw) }), "。和“提醒”页是同一个算法。"), g.now.ms < aw.total ? el("p", { textContent: OPEN_WHY }) : null);
+      // 模拟是一级一级跳着看的，差几分钟不算变化
+      const near = (a, b) => Math.abs(a - b) < Math.max(10 * 60000, a * 0.05), t0 = was, t1 = g.now.ms, w0 = aw0 && !hard(aw0) ? aw0.total : null, w1 = hard(aw) ? null : aw.total;
+      const diff = (a, b, f) => a === null || a === b ? [el("b", { textContent: f(b) })] : a < Infinity && b < Infinity && near(a, b) ? [el("b", { textContent: f(b) }), "，和调整前差不多"] : [el("b", { textContent: `${f(a)} → ${f(b)}` })], slower = (t0 < Infinity && t0 !== null && t1 > t0 && !near(t0, t1)) || (w0 !== null && w1 > w0 && !near(w0, w1));
+      time = el("div", { className: "note", id: "lgTime" }, el("p", {}, "一直开着，打完整个联盟：", ...diff(t0, t1, say), "。"), el("p", {}, `切走挂，${GOAL_TEXT[state.afkGoal]}再回来打，一共要挂：`, ...(w0 !== null && w1 !== null ? diff(w0, w1, x => `约 ${spanOf(x)}`) : [el("b", { textContent: aw0 && tot(aw0) !== tot(aw) ? `${tot(aw0)} → ${tot(aw)}` : tot(aw) })]), "。和“提醒”页是同一个算法。"),
+        slower ? el("p", { textContent: up.length ? "变久是因为换上的等级低，要先练起来。" : "变久是因为进化以后要练到的强度不一样。" }) : null, g.now.ms < aw.total ? el("p", { textContent: OPEN_WHY }) : null);
       if (best < Infinity && go.buddy) {
         keep = !g.move; const m = team.find(x => x.src.id === go.buddy); who = { src: m.src, lv: m.lv };
         text = keep ? `现在就是它，接着用。${g.swap ? `一直不换约 ${spanOf(g.now.ms)}打完联盟，按时换约 ${spanOf(g.swap.ms)}：约 ${spanOf(g.swap.swapAt)}后它练到上限，换成${byId.get(g.swap.to).name}。` : `约 ${spanOf(g.now.ms)}打完联盟。`}` : `打完联盟：${g.move.saves ? `约 ${spanOf(g.move.base)} → ${spanOf(g.move.ms)}` : `约 ${spanOf(g.move.ms)}`}。队里的伙伴战斗经验 +30%，${koText(m.src.id, m.lv)}。`;
@@ -228,7 +250,7 @@ function drawPlan(d) {
   $("#growOut").replaceChildren(...[
     el("h2", { textContent: changed ? "调整后的阵容" : keep6 || candy === "none" ? "照你选的，没有别的要做" : "不用调整" }), el("p", { id: "planSay", textContent: planSay(d) }),
     changed || !cur.length ? el("div", { className: "lineup" }, r.team.map(m => card(m.p, m.lv, cur.length && !opt.current.includes(m.src.id) ? "换上" : m.p !== m.src ? "进化" : m.lv !== old(m).lv ? "升级" : null, old(m).lv))) : null,
-    compareTable(d), warnFull ? el("p", { className: "note", id: "warnFull", textContent: warnFull }) : null,
+    compareTable(d), tripDiff(d), warnFull ? el("p", { className: "note", id: "warnFull", textContent: warnFull }) : null,
     changed && low.length ? el("p", { className: "hint", textContent: "“马上打”是换人、进化、喂完糖果就去，不算之后打怪练的级。" }) : null,
     swap ? el("p", { id: "swapSay", className: "note" }, swap.win ? ["要是愿意换，练满后约能到 ", el("b", { textContent: `${swap.rate}%` }), `：换上${swap.ins.map(m => m.src.name).join("、")}。想看怎么换，上面选“可以换”。`] : "这一章换人也不会更好，用现在的六只就行。") : null,
     ...steps, tips.length ? el("ul", { className: "tips" }, tips.map(t => el("li", { textContent: t }))) : null,
