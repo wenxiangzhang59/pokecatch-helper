@@ -177,7 +177,7 @@ const secondFor = by => by === "region" ? { label: `${state.region}剩下的平�
   : by === "long" || by === "mix" ? { label: "平均长期", unit: " 分", of: t => t.reduce((a, m) => a + longOf(m.src), 0) / t.length } : null;
 // 联盟里拿哪一个当目标：从正在打的往后，第一个还没有九成把握的
 function leagueAim({ list: ls, at }) {
-  const t = myMons(capFor(currentFoes())).current.map(m => ({ p: m.src, lv: m.lv })), k = ls.findIndex((l, i) => i >= at && winRate(t, foesOf(l), SIM.mid) < Math.min(90, +state.afkGoal || 90));
+  const t = myMons(capFor(currentFoes())).current.map(m => ({ p: m.src, lv: m.lv })), k = ls.findIndex((l, i) => i >= at && winRate(t, foesOf(l), SIM.mid) < Math.min(90, goalNum()));
   return foesOf(ls[k < 0 ? ls.length - 1 : k]);
 }
 // 某只（按等级上限内能进化到的形态）打当前对手有多强

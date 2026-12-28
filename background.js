@@ -8,11 +8,12 @@ chrome.action.onClicked.addListener((tab) => {
 // ---------- 到点提醒：只弹通知，不碰游戏 ----------
 // 什么时候该叫，全由这里照存下来的数据排；页面只管存数据。每件事只叫一次，叫过的记在 told 里
 const KEYS = ["notify", "afk", "afkMute", "afkOff", "buddyMute", "berries", "berryOff", "ahead"];
+const worth = a => a.rate >= Math.min(45, (a.want || 50) - 5); // 和 panel/remind.js 的 worthIt 一样
 function plans({ notify = true, afk, afkMute, afkOff, buddyMute, berries, berryOff, ahead = 5 }) {
   const out = [], H = 3600000;
   if (afk?.end) out.push({ name: "afk", key: `afk|${afk.end}`, at: afk.end, late: 12 * H, on: notify && !afkOff && !afkMute,
-    title: afk.rate >= 70 ? `可以回来打${afk.boss}了` : "挂机到点了，回来看看",
-    message: (afk.rate ? `估计通关率约 ${afk.rate}%。` : "") + (afk.rate >= 70 ? "让游戏停在冒险画面并且看得见，会自己打。" : "先回来收经验，再到小参谋重新算一次。") + (afk.kind === "league" ? "一直开着挂的话不用管。" : "") });
+    title: worth(afk) ? `可以回来打${afk.boss}了` : "挂机到点了，回来看看",
+    message: (afk.rate ? `估计通关率约 ${afk.rate}%。` : "") + (worth(afk) ? "让游戏停在冒险画面并且看得见，会自己打。" : "先回来收经验，再到小参谋重新算一次。") + (afk.kind === "league" ? "一直开着挂的话不用管。" : "") });
   (afk?.swaps || []).forEach((s, k) => out.push({ name: "buddy:" + k, key: `buddy|${s.at}|${s.to}`, at: s.at, late: 12 * H, on: notify && !afkOff && !buddyMute, // 伙伴练满了，该换下一只
     title: `该换伙伴了：换成${s.toName}`,
     message: `${s.fromName}应该练满了。在游戏里点开${s.toName}的详情，点爱心球图标。换好后回小参谋点“换好了，重新算”${s.save ? `，能提前约 ${s.save} 分钟通关` : ""}。` }));

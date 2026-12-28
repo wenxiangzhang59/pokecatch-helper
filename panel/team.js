@@ -109,7 +109,7 @@ function drawNow() {
   const mems = team.map(m => { const at = { ...atFull(m.p, m.lv, cap), src: m.p }; return { ...memberScore(at, foes), at }; });
   const why = whyEach(mems.map(m => m.at), srcs, foes, left.slice(1).filter((_, k) => g.trip[k + 1].rate >= 60)); // 打不过的那几场，不说靠谁
   drawNow.last = g;
-  const say = g.now >= 75 ? "现在就能过" : g.full >= 75 ? "阵容够用，差的是等级" : g.full >= 50 ? "练满也只是一半一半" : "这一章靠这六只很难过";
+  const say = g.now >= 75 ? "现在就能过" : g.now >= TRY ? "现在就可以去试" : g.full >= 75 ? "阵容够用，差的是等级" : g.full >= 50 ? "练满能试，要多打几次" : "这一章靠这六只很难过";
   const open = [...new Set(foes.map(f => f.p.name))].filter(n => !why.some(w => w.best.includes(n))), low = srcs.reduce((a, b) => longOf(b) < longOf(a) ? b : a), risky = g.trip.slice(1).filter(x => x.rate < 60);
   const notes = [open.length ? `没有谁占得了${open.join("、")}的便宜，要靠几只接力。` : "对手每一只都有占优的。",
     left.length > 1 ? risky.length ? `往后最难的是${g.hard.name}，约 ${g.min}%；不到六成的有 ${risky.length} 场。` : "往后每一场，练满了都有六成以上。" : null,
@@ -117,7 +117,7 @@ function drawNow() {
   const road = left.length > 1 ? el("details", { className: "fold", id: "tripFold", open: true }, el("summary", { textContent: `${state.region}剩下每一场的通关率` }), tripTable(left, lg ? ["现在去打", "练满再打"] : ["练满再打"], [...(lg ? [left.map((l, k) => k ? winRate(team.map(m => ({ p: m.p, lv: m.lv })), foesOf(l), SIM.mid) : g.now)] : []), g.trip.map(x => x.rate)]), el("p", { className: "hint", textContent: "练满：每一场都练到当时的等级上限再打。" })) : null;
   $("#nowOut").replaceChildren(...[
     el("h2", { textContent: "现在的阵容" }),
-    el("div", { className: "score" }, el("div", {}, el("b", { textContent: say }), el("p", { textContent: `打${name}：现在约 ${g.now}%，都练到 Lv.${cap} 约 ${g.full}%。` }))),
+    el("div", { className: "score" }, el("div", {}, el("b", { textContent: say }), el("p", { textContent: `打${name}：现在约 ${g.now}%，都练到 Lv.${cap} 约 ${g.full}%。${lg ? "" : retryText(g.now)}` }))),
     gradeRow(g, left),
     el("ul", { className: "tips" }, notes.filter(Boolean).map(t => el("li", { textContent: t }))), fresh ? null : el("p", { className: "hint", textContent: STALE }), autoNote(),
     el("details", { className: "fold", id: "eachMon" }, el("summary", { textContent: "每一只的作用" }), list(team.map((m, i) => {
@@ -150,17 +150,17 @@ function tripDiff({ before: a, after: b, left, up }) {
   return el("details", { className: "fold", open: true }, el("summary", { textContent: `${state.region}剩下每一场，练满再打：${n || m ? [n && `${n} 场更好`, m && `${m} 场更难`].filter(Boolean).join("，") : "都差不多"}` }), tripTable(left, ["现在", "调整后"], [a.trip.map(x => x.rate), b.trip.map(x => x.rate)]));
 }
 // 一句话结论，放在最上面
-function planSay({ before: a, after: b, up, evoNow, fed, low, by }) {
+function planSay({ lg, before: a, after: b, up, evoNow, fed, low, by }) {
   if (!up.length && !evoNow.length && !fed.length) return low.length ? `不用换人，继续练级就行：练满约 ${b.full}%。` : "现在的队伍就很好，不用动。";
   const lead = by === "long" ? `平均长期分 ${a && a.long !== b.long ? `${a.long} → ` : ""}${b.long}。` : by === "region" && b.avg !== null ? `打通${state.region}平均 ${a && a.avg !== b.avg ? `${a.avg}% → ` : ""}${b.avg}%。` : "";
-  return lead + (b.now >= 75 ? `照下面做完就能去打，约 ${b.now}%。` : b.full >= 75 && low.length ? `照下面做完约 ${b.now}%，还要练级，练满约 ${b.full}%。` : `照下面做完约 ${b.now}%${b.full > b.now ? `，练满约 ${b.full}%` : ""}，还是不稳。`);
+  return lead + (b.now >= 75 ? `照下面做完就能去打，约 ${b.now}%。` : b.now >= TRY ? `照下面做完就可以去试，约 ${b.now}%${b.full > b.now + SLACK ? `，练满约 ${b.full}%` : ""}。${lg ? "" : retryText(b.now)}` : b.full >= 75 && low.length ? `照下面做完约 ${b.now}%，还要练级，练满约 ${b.full}%。` : `照下面做完约 ${b.now}%${b.full > b.now ? `，练满约 ${b.full}%` : ""}，还是不稳。`);
 }
 // 设谁当伙伴，和“提醒”页同一套算法。返回 {nodes: 这一步的内容, time: 联盟要挂多久}
 function buddyStep({ r, lg, cap, foes, cur, later, low, after, fed, up, evoNow }) {
   let time = null, nodes = null;
   // 设谁当伙伴：还过不了就选能最快过关的；已经够了就给以后要换上的那只（不上场也能练）
   if (state.region !== "自定义") {
-    const team = r.team.map(m => ({ src: m.p, lv: m.lv, xp: m.xp ? m.xp / xpNeed(m.lv) * 100 : 0 })), wait = later.filter(m => !m.unk && m.lv < cap), want = state.afkGoal === "full" ? 101 : +state.afkGoal;
+    const team = r.team.map(m => ({ src: m.p, lv: m.lv, xp: m.xp ? m.xp / xpNeed(m.lv) * 100 : 0 })), wait = later.filter(m => !m.unk && m.lv < cap), want = goalNum();
     const mine = r.team.find(m => m.src.id === state.buddy), mineId = mine ? mine.p.id : state.buddy; // 刚进化的也认得是同一只
     let who = null, text = "", keep = false;
     if (lg) {
@@ -169,7 +169,7 @@ function buddyStep({ r, lg, cap, foes, cur, later, low, after, fed, up, evoNow }
       // 模拟是一级一级跳着看的，差几分钟不算变化
       const near = (a, b) => Math.abs(a - b) < Math.max(10 * 60000, a * 0.05), t0 = was, t1 = g.now.ms, w0 = aw0 && !hard(aw0) ? aw0.total : null, w1 = hard(aw) ? null : aw.total;
       const diff = (a, b, f) => a === null || a === b ? [el("b", { textContent: f(b) })] : a < Infinity && b < Infinity && near(a, b) ? [el("b", { textContent: f(b) }), "，和调整前差不多"] : [el("b", { textContent: `${f(a)} → ${f(b)}` })], slower = (t0 < Infinity && t0 !== null && t1 > t0 && !near(t0, t1)) || (w0 !== null && w1 > w0 && !near(w0, w1));
-      time = el("div", { className: "note", id: "lgTime" }, el("p", {}, "一直开着，打完整个联盟：", ...diff(t0, t1, say), "。"), el("p", {}, `切走挂，${GOAL_TEXT[state.afkGoal]}再回来打，一共要挂：`, ...(w0 !== null && w1 !== null ? diff(w0, w1, x => `约 ${spanOf(x)}`) : [el("b", { textContent: aw0 && tot(aw0) !== tot(aw) ? `${tot(aw0)} → ${tot(aw)}` : tot(aw) })]), "。和“提醒”页是同一个算法。"),
+      time = el("div", { className: "note", id: "lgTime" }, el("p", {}, "一直开着，打完整个联盟：", ...diff(t0, t1, say), "。"), el("p", {}, `切走挂，${goalText()}再回来打，一共要挂：`, ...(w0 !== null && w1 !== null ? diff(w0, w1, x => `约 ${spanOf(x)}`) : [el("b", { textContent: aw0 && tot(aw0) !== tot(aw) ? `${tot(aw0)} → ${tot(aw)}` : tot(aw) })]), "。和“提醒”页是同一个算法。"),
         slower ? el("p", { textContent: up.length ? "变久是因为换上的等级低，要先练起来。" : "变久是因为进化以后要练到的强度不一样。" }) : null, g.now.ms < aw.total ? el("p", { textContent: OPEN_WHY }) : null);
       if (best < Infinity && go.buddy) {
         keep = !g.move; const m = team.find(x => x.src.id === go.buddy); who = { src: m.src, lv: m.lv };

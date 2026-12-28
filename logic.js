@@ -815,6 +815,14 @@ function* leagueSteps(team, list, from, top, opt, { buddy = null, relay = true }
   const base = swap ? swap.ms : now.ms, move = best && best.ms < Infinity && (!mine || base === Infinity || better(base, best.ms)) ? { ...best, m: team.find(m => m.src.id === best.buddy), saves: base < Infinity && better(base, best.ms), base } : null;
   return { now, swap, move, cap };
 }
+// 从头打一趟这一章（联盟是打一个房间）要多少毫秒：开最快速度，走一步 1.12 秒
+function tripMs(team, l) {
+  const boss = foesOf(l), last = boss.reduce((n, f) => { const b = team.reduce((a, m) => { const v = edge(m.p, m.lv, f); return !a || v > a.v ? { v, m } : a; }, null).m; return n + 2 * Math.ceil(stat(f.p, f.lv, 0) * (f.hp || 1) / damage(b.p, b.lv, f.p, f.lv)) + 0.5; }, 1);
+  if (leagueOf(l)) { const x = leaguePass(team, l); return (x.men.steps + x.boss.steps) * AWAY.stepMs; }
+  const runs = (((ROAD[l[0]] || [])[l[3] - 1]) || "").split(/[/,]/).filter(c => c[0] === "r").map(c => c.slice(1).split(".").map(Number)); if (!runs.length) return last * AWAY.stepMs;
+  const most = Math.min(2, Math.floor((l[3] - 1) / 2) + 1), wild = runs.reduce((a, r) => a + r[0], 0), kos = runs.reduce((a, r) => a + r[0] + r[1] * (1 + most) / 2, 0), lv = Math.round((Math.min(...runs.map(r => r[2])) + Math.max(...runs.map(r => r[3]))) / 2);
+  return (kos * (2 * roadHits(team, lv) + 0.5) + 20.3 + wild * 0.6 + last) * AWAY.stepMs;
+}
 // 路上的一只平均要打几下
 function roadHits(team, lv) {
   const foes = roadFoes(lv); return foes.reduce((n, p) => { const best = team.reduce((a, m) => { const v = edge(m.p, m.lv, { p, lv }); return !a || v > a.v ? { v, m } : a; }, null).m; return n + Math.ceil(stat(p, lv, 0) / damage(best.p, best.lv, p, lv)); }, 0) / foes.length;

@@ -37,6 +37,7 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   setSim(state.slow); $(`#slowBy [value="${+state.slow}"]`).checked = true;
   $("#tSort").value = state.tSort; setTradeView(state.tView); $("#tSil").checked = state.tSil;
   if (state.tab === "grow") state.tab = "team"; if (state.tab === "box") { state.tab = "dex"; state.dexView = "mine"; } // 2.6 起变强并进队伍，盒子并进速查
+  if (state.afkGoal === "70") state.afkGoal = "50"; // 2.8.1 起“可以试”从 70% 改成 50%
   fillLeaders(); renderFoes();
   switchTab(state.tab && Object.keys(state.box).length ? state.tab : "guide"); // 没用过的人先看指引
 })();

@@ -74,7 +74,7 @@ const buddyFor = (...a) => precise(() => drain(buddyForSteps(...a)));
 // 选“快一点”时，伙伴和联盟也用准的算，免得两页答案不一样
 const precise = f => { const was = { ...SIM }; setSim(true); try { return f(); } finally { Object.assign(SIM, was); } };
 function* buddyForSteps(team, foes, cap, buddyId = state.buddy) {
-  const now = Math.min(Date.now(), state.teamAt || Date.now()), args = [...roadBand(cap), cap, state.region], opt = { rate: state.xpRate, boost: expBerry(now) }, want = state.afkGoal === "full" ? 101 : +state.afkGoal;
+  const now = Math.min(Date.now(), state.teamAt || Date.now()), args = [...roadBand(cap), cap, state.region], opt = { rate: state.xpRate, boost: expBerry(now) }, want = goalNum();
   const at = (t, n = SIM.full) => reaches(t.map(m => ({ p: m.src, lv: m.lv })), foes, n, want), reach = t => at(t, SIM.mid); // 粗算，挑伙伴用
   // 现在的伙伴：在队里，或者在盒子里（只拿打倒奖励）
   const inTeam = team.some(m => m.src.id === buddyId), mine = !inTeam && buddyId && myMons(cap).own.get(buddyId), bench = mine && !mine.unk && mine.lv < cap ? { src: mine.src, lv: mine.lv, xp: mine.xp } : null, buddy = inTeam || bench ? buddyId : null;
@@ -93,7 +93,7 @@ function* leagueNowSteps(team, buddyId = state.buddy) {
 const awayNow = (...a) => precise(() => drain(awayNowSteps(...a)));
 function* awayNowSteps(team, buddyId = state.buddy) {
   const g = leagueAt(), now = Math.min(Date.now(), state.teamAt || Date.now());
-  return yield* awaySteps(team, g.list, g.at, leagueTop(), state.afkGoal === "full" ? 101 : +state.afkGoal, { rate: state.xpRate, boost: expBerry(now), buddy: buddyId, relay: buddyOn() });
+  return yield* awaySteps(team, g.list, g.at, leagueTop(), goalNum(), { rate: state.xpRate, boost: expBerry(now), buddy: buddyId, relay: buddyOn() });
 }
 // 一段接一段地挂：前面挂过了，后面写“再挂”；前面练的等级已经够打它，就是“不用再挂”
 const awayText = (steps, k) => { const s = steps.find(s => s.k === k), first = !steps.some(x => x.k < k && x.ms); return !s ? ["已经打过"] : [!s.ms ? s.ok ? first ? "现在就能打" : "不用再挂" : "练满也难" : `${first ? "先挂" : "再挂"} ${spanOf(s.ms)}${s.ok ? "" : "，也难"}`, s.rate >= 0 ? `到时约 ${s.rate}%` : ""]; };
@@ -105,7 +105,20 @@ function leagueBox(a, b, { list: ls, at }, away = null) {
   return el("div", { className: "road league" }, el("b", { textContent: "整个联盟，每一个的通关率" }), el("small", { textContent: (away ? "左边是现在这队马上去打。右边是一段接一段地挂，等级接着涨，轮到它时还要再挂多久。" : "按现在的等级马上去打。") + "含门口四个训练家，每个对手之间会回血" }),
     el("table", { className: "cmp" }, b ? el("tr", {}, el("th"), el("th", { textContent: "现在" }), el("th", { textContent: "优化后" })) : away ? el("tr", {}, el("th"), el("th", { textContent: "现在去打" }), el("th", { textContent: "切走挂，从上往下" })) : null, ls.map((l, i) => row(leagueName(l) + (i === at ? "（正在打）" : ""), i, x && x[i], y && y[i])), row("从头一口气打完", -1, all(x), all(y))));
 }
-const GOAL_TEXT = { 90: "练到有 90% 把握", 70: "练到有 70% 把握", full: "全部练满" };
+// 到了这个数就写“可以去打”：平时四成半（选 50% 时算出来可能是 48、49），自己定得更低就跟着放低
+const TRY = 45, worthIt = a => a.rate >= Math.min(TRY, (a.want || 50) - 5), retryText = (n, min = TRY) => n >= min && n < 90 ? `没过会自动重来，连打三次约 ${Math.min(99, Math.round(100 - 100 * (1 - n / 100) ** 3))}% 能过一次。` : "";
+const goalNum = () => state.afkGoal === "full" ? 101 : +state.afkGoal, goalText = () => state.afkGoal === "full" ? "全部练满" : `练到有 ${state.afkGoal}% 把握`;
+// 打一趟要守多久、按这个把握平均要守多久：有的章节一趟几分钟，有的十几分钟，值得等的把握不一样
+function goalHint() {
+  const t = myMons(capFor(currentFoes())).current, l = state.region !== "自定义" && LEADERS.filter(x => x[0] === state.region)[state.leader], n = goalNum(), short = ms => ms < 90000 ? "1 分钟" : `${Math.round(ms / 60000)} 分钟`;
+  if (n > 100) return "六只都到等级上限再叫你。";
+  const one = t.length && l ? tripMs(t.map(m => ({ p: m.src, lv: Math.max(m.lv, Math.min(capOf(l), l[2].reduce((a, x) => Math.max(a, x[1]), 0) - 2)) })), l) : 0, all = one / (n / 100);
+  return `${one ? leagueAt() ? `这一个房间打一趟约 ${short(one)}。` : `这一章从头打一趟约 ${short(one)}，${n}% 的把握平均要打 ${+(100 / n).toFixed(1)} 趟，在屏幕前守约 ${short(all)}。` : ""}${leagueAt() ? n < 90 ? "联盟输了要退回第一个重打，想一口气打完就选 90%。" : "" : "没过会自动重来。"}`;
+}
+function drawGoal() {
+  const own = state.goalOwn || !["90", "50", "full"].includes(state.afkGoal); $(`#afkGoal [value="${own ? "own" : state.afkGoal}"]`).checked = true;
+  $("#goalOwn").hidden = !own; if (own && document.activeElement !== $("#goalPct")) $("#goalPct").value = state.afkGoal; $("#goalHint").textContent = goalHint();
+}
 const OPEN_WHY = "一直开着更快：不用等练够，边练边试，输了也有经验，多打几次就过了。";
 const LEAGUE_HOW = first => `要开着游戏挂：停在冒险画面、一直看得见、开最快速度，并把设置里的“黑屏时间”关掉。赢一个会自动打下一个，输了退回${first}自动重来，等级不会掉。`;
 function* planLeague() {
@@ -114,7 +127,7 @@ function* planLeague() {
   const tip = move ? { id: move.m.src.id, lv: move.m.lv, why: ok ? move.saves ? `更快：约 ${spanOf(move.base)} → ${spanOf(move.ms)}。` : `最划算：约 ${spanOf(move.ms)}。` : `更好：约 ${spanOf(move.ms)}能打完。`, next: "" } : null;
   yield* warmLeague(team, g.list);
   const away = yield* awayNowSteps(team, n.buddy), o = away.out, ms = o ? Math.min(o.ms, AWAY.maxMs) : 0, foe = o && leagueName(g.list[o.k]), use = o && o.swap && o.swap.ms < ms - 5 * 60000 ? o.swap : null; // 换伙伴的提醒按切走挂算；一直开着的另写一句
-  state.afk = { from, end: ms ? from + ms : 0, need: o ? o.ms : 0, open: ok ? { at: from + n.ms, lo: n.lo < Infinity ? from + n.lo : 0, hi: n.hi < Infinity ? from + n.hi : 0, need: n.ms, swap: swap ? { at: from + swap.swapAt, name: nameId(swap.to), save: n.ms - swap.ms } : null } : null, away: { steps: away.steps, total: away.total }, goal: foe, long: !!o && o.ms > AWAY.maxMs, title: state.title, key: chapKey(), boss: foe || `${state.region}联盟`, last: leagueName(g.list.at(-1)),
+  state.afk = { want: goalNum(), from, end: ms ? from + ms : 0, need: o ? o.ms : 0, open: ok ? { at: from + n.ms, lo: n.lo < Infinity ? from + n.lo : 0, hi: n.hi < Infinity ? from + n.hi : 0, need: n.ms, swap: swap ? { at: from + swap.swapAt, name: nameId(swap.to), save: n.ms - swap.ms } : null } : null, away: { steps: away.steps, total: away.total }, goal: foe, long: !!o && o.ms > AWAY.maxMs, title: state.title, key: chapKey(), boss: foe || `${state.region}联盟`, last: leagueName(g.list.at(-1)),
     start: 0, rate: o && o.ms <= AWAY.maxMs ? o.rate : 0, top: 0, kind: "league", cap: g.cap, at: g.at, room: leagueName(g.list[g.at]), stuckAt: g.at === leagueTop() && !away.steps[0].ms && away.steps[0].ok && g.at < g.list.length - 1,
     team: slim(team), then: slim(team), snap: false, buddy: n.buddy, tip, early: use ? from + use.end : 0, swaps: use ? [{ at: from + use.ms, from: n.buddy, to: use.to, fromName: nameId(n.buddy), toName: nameId(use.to), save: Math.round((o.ms - use.end) / 60000) }] : [] };
 }
@@ -158,7 +171,7 @@ function* planRoad() {
   const most = AWAY.maxMs, end = alone[alone.length - 1], best = hit || end, ms = Math.min(best.ms, most), then = alone.filter(x => x.ms <= ms).pop();
   const tip = best.ms && move ? { id: move.m.src.id, lv: move.m.lv, why: move.saves ? `更快：约 ${spanOf(swapped)} → ${spanOf(endOf(move.log))}。` : `最划算：约 ${spanOf(endOf(move.log))}。`, next: swapText(move, endOf(move.log)) } : null;
   const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp }));
-  state.afk = { from: now, end: ms ? now + ms : 0, need: best.ms, title: state.title, key: chapKey(), boss: foeName(), start, rate: rateOf(then.team), top: rateOf(end.team), kind: !best.ms ? (start >= want || state.afkGoal === "full" && start >= 70 ? "ready" : "stuck") : !hit && state.afkGoal !== "full" ? "stuck" : best.ms > most ? "long" : hit ? "hit" : state.afkGoal === "full" && end.team.every(m => m.lv >= cap) ? "full" : "stuck",
+  state.afk = { want, from: now, end: ms ? now + ms : 0, need: best.ms, title: state.title, key: chapKey(), boss: foeName(), start, rate: rateOf(then.team), top: rateOf(end.team), kind: !best.ms ? (start >= want || state.afkGoal === "full" && start >= Math.min(TRY, want - 5) ? "ready" : "stuck") : !hit && state.afkGoal !== "full" ? "stuck" : best.ms > most ? "long" : hit ? "hit" : state.afkGoal === "full" && end.team.every(m => m.lv >= cap) ? "full" : "stuck",
     cap, team: slim(team), then: slim(then.team), snap: true, buddy, tip,
     early: worth ? now + swapped : 0, swaps: worth ? [{ at: now + first.ms, from: first.from, to: first.to, fromName: byId.get(first.from).name, toName: byId.get(first.to).name, save: Math.round((endOf(alone) - swapped) / 60000) }] : [] };
 }
@@ -172,7 +185,7 @@ function freshAfk() {
 const openLine = a => el("div", { className: "time none" }, el("span", { className: "what", textContent: "打完联盟" }), el("div", {}, el("b", { textContent: `约 ${clockOf(a.open.at)}` }), el("p", { textContent: `一直开着、游戏没被盖住时看这个。大约还要 ${spanOf(a.open.need)}${a.open.lo && a.open.hi ? `（${clockOf(a.open.lo)} 到 ${clockOf(a.open.hi)}）` : ""}。不弹通知。${a.open.need < a.need ? OPEN_WHY : ""}${a.open.swap ? `约 ${clockOf(a.open.swap.at)}把伙伴换成${a.open.swap.name}，能省约 ${spanOf(a.open.swap.save)}。` : ""}` })));
 // 两个时间分两行写：该换伙伴、回来通关，各自倒计时。不用换也写出来，免得分不清
 function afkTimes(a) {
-  const s = a.swaps?.[0], due = s && s.at <= Date.now(), lg = a.kind === "league", goal = lg ? a.long || a.rate < 70 ? "回来收经验" : `回来打${a.goal}` : a.kind === "long" ? "回来收经验" : a.rate >= 70 ? `回来打${a.boss}` : "回来看看";
+  const s = a.swaps?.[0], due = s && s.at <= Date.now(), lg = a.kind === "league", goal = lg ? a.long || !worthIt(a) ? "回来收经验" : `回来打${a.goal}` : a.kind === "long" ? "回来收经验" : worthIt(a) ? `回来打${a.boss}` : "回来看看";
   const line = (name, at, note, cls = "", ...more) => el("div", { className: "time " + cls }, el("span", { className: "what", textContent: name }), el("div", {}, el("b", { textContent: at ? clockOf(at) : buddyOn() && !a.tip ? "不用换" : "—" }), at && at > Date.now() ? Object.assign(el("small", { className: "left" }), { at }) : null, el("p", { textContent: note }), ...more));
   const gain = s ? `按时换能省约 ${spanOf(s.save * 60000)}，${a.kind === "long" || a.long ? "能更快练到" : `提前到约 ${clockOf(a.early)}`}。` : "";
   const none = !buddyOn() ? "换伙伴的提醒关着。" : !a.buddy ? a.tip ? "还不知道你现在的伙伴是谁，先看下面的建议。" : "没有伙伴，也不用设。" : a.tip ? `现在是${byId.get(a.buddy).name}。有更快的，看下面。` : lg ? `回来之前一直用${byId.get(a.buddy).name}就行。` : `一直用${byId.get(a.buddy).name}就行。`;
@@ -183,18 +196,18 @@ function afkTimes(a) {
 }
 function renderAfk() {
   if (planAfk.busy) return drawBuddy();
-  const a = state.afk, out = $("#afkOut"); $(`#afkGoal [value="${state.afkGoal}"]`).checked = true;
+  const a = state.afk, out = $("#afkOut"); drawGoal();
   drawBuddy(); if (!a) return out.replaceChildren();
   const lead = `${a.boss}：现在 ${a.start}%`, ups = a.team.map((m, i) => a.then[i].lv > m.lv ? `${byId.get(m.id).name} ${m.lv}→${a.then[i].lv}` : null).filter(Boolean), over = a.end && a.end <= Date.now();
   const stay = "让游戏停在冒险画面，并且一直看得见（可以缩小放旁边，别切标签、别最小化、别被别的窗口整个挡住），走到馆主面前会自己打。";
   const lg = a.kind === "league" && leagueAt();
-  const say = lg ? over ? [a.rate >= 70 ? `可以回来打${a.goal}了` : "到时间了，回来收经验", [a.rate >= 70 ? `让游戏露出来，它会自己打。赢了会自动进下一个房间：想接着挂就这时切走，再点上面的按钮算下一个要挂多久。` : "先等它补算完，再点上面的按钮重新算。"]]
+  const say = lg ? over ? [worthIt(a) ? `可以回来打${a.goal}了` : "到时间了，回来收经验", [worthIt(a) ? `让游戏露出来，它会自己打。赢了会自动进下一个房间：想接着挂就这时切走，再点上面的按钮算下一个要挂多久。` : "先等它补算完，再点上面的按钮重新算。"]]
     : [a.end ? "" : a.open ? "现在就能一路打完，不用挂" : "照现在这支队伍，很难打完", [a.stuckAt && a.end ? `走之前最好先开着打赢${a.room}，等级上限会放开，经验也更多。赢了再切走。` : "", a.open ? LEAGUE_HOW(leagueName(lg.list[0])).replace("要开着游戏挂：", "一直开着挂：") : `一直开着挂 48 小时，多半也打不到${a.last}。先去“队伍”页看看换谁、进化谁。`, a.end ? `切走挂：只在${a.room}那里打门口的训练家练级，不打本人，所以要回来推。` : ""]]
-    : a.kind === "ready" ? ["现在就能打，不用挂机", [`${lead}。${stay}`]]
+    : a.kind === "ready" ? ["现在就能打，不用挂机", [`${lead}。${retryText(a.start, 20)}${stay}`]]
     : !a.end ? ["光练级打不过", [`${lead}，六只都已经到上限 Lv.${a.cap} 了。去“队伍”页看看换谁、进化谁。`]]
-    : over ? ["到时间了，回去看看", [`${a.boss}：估计已经练到 ${a.rate}%。${a.rate >= 70 ? stay : ""}`, "先在游戏里等它补算完经验，再点上面的按钮重新算，就知道练得够不够。"]]
-    : [`大约 ${spanOf(a.end - a.from)}后回来（${clockOf(a.end)}）`, [`${lead}，到时约 ${a.rate}%。`,
-      a.kind === "long" ? `要练到你选的程度约需 ${spanOf(a.need)}，但游戏一次最多补算 8 小时，所以到 8 小时先叫你回来收一次。` : a.kind === "stuck" && a.top >= 70 ? `练满也只到 ${a.top}%，没有你选的那么稳，但可以试：没过会从这一章开头自动再来。想更稳就去“队伍”页看看换谁。` : a.kind === "stuck" ? `光练级不够：全部练到上限 Lv.${a.cap} 也只有 ${a.top}%。先去“队伍”页看看换谁、进化谁，会快得多。${a.need > AWAY.maxMs ? "真要挂的话，游戏一次最多补算 8 小时，到时叫你。" : ""}` : a.kind === "full" ? `六只那时都到上限 Lv.${a.cap}。` : "",
+    : over ? ["到时间了，回去看看", [`${a.boss}：估计已经练到 ${a.rate}%。${worthIt(a) ? stay : ""}`, "先在游戏里等它补算完经验，再点上面的按钮重新算，就知道练得够不够。"]]
+    : [`大约 ${spanOf(a.end - a.from)}后回来（${clockOf(a.end)}）`, [`${lead}，到时约 ${a.rate}%。${retryText(a.rate, 20)}`,
+      a.kind === "long" ? `要练到你选的程度约需 ${spanOf(a.need)}，但游戏一次最多补算 8 小时，所以到 8 小时先叫你回来收一次。` : a.kind === "stuck" && a.top >= TRY ? `练满也只到 ${a.top}%，没有你选的那么稳，但可以试。想更稳就去“队伍”页看看换谁。` : a.kind === "stuck" ? `光练级不够：全部练到上限 Lv.${a.cap} 也只有 ${a.top}%。先去“队伍”页看看换谁、进化谁，会快得多。${a.need > AWAY.maxMs ? "真要挂的话，游戏一次最多补算 8 小时，到时叫你。" : ""}` : a.kind === "full" ? `六只那时都到上限 Lv.${a.cap}。` : "",
       ups.length ? `升级：${ups.join("，")}。` : ""]];
   out.replaceChildren(el("div", { className: "afk" + (over || a.kind === "ready" ? " now" : "") }, a.doneAt ? el("p", { className: "done", textContent: `✓ ${clockOf(a.doneAt)} 算好的，用了 ${a.sec} 秒` }) : null, autoNote(), a.end && !over ? afkTimes(a) : el("b", { textContent: say[0] }), lg && !a.end && a.open ? el("div", { className: "times" }, openLine(a)) : null, say[1].filter(Boolean).map(t => el("p", { textContent: t })),
     el("p", { className: "hint", textContent: `按 ${clockOf(a.from)} 读到的队伍算：${a.team.map(m => byId.get(m.id).name + m.lv).join("、")}。换了人要重新算。` }),
@@ -223,7 +236,10 @@ function tickAfk() {
   if (a.end <= Date.now() || a.swaps?.[0]?.at <= Date.now() && !document.querySelector("#afkOut .time.due")) return renderAfk();
   left.forEach(n => { n.textContent = `还有 ${spanOf(n.at - Date.now())}`; });
 }
-$("#afkGoal").onchange = e => { state.afkGoal = e.target.value; staleTeam(); save(); if (state.afk || planAfk.busy) $("#goAfk").click(); };
+const newGoal = v => { state.afkGoal = v; drawGoal(); staleTeam(); save(); if (state.afk || planAfk.busy) $("#goAfk").click(); };
+$("#afkGoal").onchange = e => { const own = e.target.value === "own", v = own ? String(state.goalLast || (state.afkGoal === "full" ? 65 : state.afkGoal)) : e.target.value; state.goalOwn = own; newGoal(v); if (own) $("#goalPct").select(); };
+$("#goalPct").oninput = e => { const n = Math.round(+e.target.value); if (n >= 20 && n <= 99) { state.afkGoal = String(n); $("#goalHint").textContent = goalHint(); } };
+$("#goalPct").onchange = e => { const n = Math.max(20, Math.min(99, Math.round(+e.target.value) || 65)); e.target.value = n; state.goalLast = n; newGoal(String(n)); };
 // 挂机回来读到队伍：换了章节就取消；还是这一章就拿实际涨的经验校准速度
 function backFromAfk() {
   const a = state.afk; if (!a) return;
