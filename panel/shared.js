@@ -87,7 +87,7 @@ function whyLines(team, foes, cap) {
   if (w.hp >= 1.3 || w.hurt >= 1.15) out.push(`${foeName()}的宝可梦比平常强：血约 ${+w.hp.toFixed(1)} 倍${w.hurt >= 1.15 ? `，打人疼约 ${+w.hurt.toFixed(1)} 倍` : ""}${foes.length < 6 && w.hp >= 1.8 ? "（只带几只的，每只会更厚）" : ""}。`);
   if (f.v < 0) out.push(`最难对付的是${f.f.p.name}：队里最拿手的${f.best.name}要打约 ${f.hit} 下，它约 ${f.die} 下就能打倒${f.best.name}。`);
   if (w.scared.length >= Math.min(2, n)) out.push(`队里怕对手招式的有 ${w.scared.length} 只：${names(w.scared)}。`);
-  for (const m of team) for (const q of m.p.next) if (!q.item && q.minLv <= cap && (q.when || !mateOk(q))) { const x = winRate(team.map(t => t === m ? { p: q, lv: t.lv } : t), foes); out.push(`${m.p.name}还没进化成${q.name}：${evoNeed(q)}${x >= winRate(team, foes) + 3 ? `。进化后练满约 ${x}%` : ""}。`); }
+  for (const m of team) for (const q of m.p.next) if (!q.item && q.minLv <= m.lv) { const x = winRate(team.map(t => t === m ? { p: q, lv: t.lv } : t), foes); out.push(`${m.p.name}还没进化成${q.name}：${evoNeed(q) || "等级已经够了，现在就能进化"}${x >= winRate(team, foes) + 3 ? `。进化后练满约 ${x}%` : ""}。`); }
   return out;
 }
 const foeName = () => state.region === "自定义" ? (state.title || "自定义对手") : LEADERS.filter(l => l[0] === state.region)[state.leader][1].replace(/^\d+ /, "");

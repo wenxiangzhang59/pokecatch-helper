@@ -112,7 +112,7 @@ const TRY = 45, worthIt = a => a.rate >= Math.min(TRY, (a.want || 50) - 5), retr
 // 从头打一趟要多久（按快到等级上限时算）。联盟输了退回第一个，所以打第 k 个的一趟，是从第一个一路打到他；自定义对手没有路线，是 0
 function tripNow(k = null) {
   const t = myMons(capFor(currentFoes())).current, lg = leagueAt(), ls = LEADERS.filter(x => x[0] === state.region); if (!t.length || state.region === "自定义" || !ls[state.leader]) return 0;
-  const one = l => tripMs(t.map(m => ({ p: m.src, lv: Math.max(m.lv, Math.min(capOf(l), l[2].reduce((a, x) => Math.max(a, x[1]), 0) - 2)) })), l);
+  const one = l => tripMs(asFit(t.map(m => ({ src: m.src, from: m.lv, lv: Math.max(m.lv, Math.min(capOf(l), l[2].reduce((a, x) => Math.max(a, x[1]), 0) - 2)) }))), l);
   return lg ? lg.list.slice(0, (k ?? lg.at) + 1).reduce((a, l) => a + one(l), 0) : one(ls[state.leader]);
 }
 // 建议的把握：让平均在屏幕前守的时间不超过约 5 分钟，最低 40%、最高 90%。k：联盟里第几个，不写就是正在打的
@@ -133,13 +133,15 @@ function drawGoal() {
 }
 const OPEN_WHY = "一直开着更快：不用等练够，边练边试，输了也有经验，多打几次就过了。";
 const LEAGUE_HOW = first => `要开着游戏挂：停在冒险画面、一直看得见、开最快速度，并把设置里的“黑屏时间”关掉。赢一个会自动打下一个，输了退回${first}自动重来，等级不会掉。`;
+// 记进提醒里的队伍：以后要靠它认出换没换人，所以会影响能力的都要带上。只有这一处写法
+const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp, rank: m.src.rank, taste: m.src.taste, mega: m.src.mg || 0 }));
 function* planLeague() {
   const seen = myMons(capFor(currentFoes())).current, team = seen.map(m => ({ src: m.src, lv: m.lv, xp: m.xp })), g = yield* leagueNowSteps(team), { now: n, swap, move, from } = g, ok = n.ms < Infinity;
-  const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp, rank: m.src.rank, taste: m.src.taste })), nameId = id => byId.get(id).name;
+  const nameId = id => byId.get(id).name;
   const tip = move ? { id: move.m.src.id, lv: move.m.lv, why: ok ? move.saves ? `更快：约 ${spanOf(move.base)} → ${spanOf(move.ms)}。` : `最划算：约 ${spanOf(move.ms)}。` : `更好：约 ${spanOf(move.ms)}能打完。`, next: "" } : null;
   yield* warmLeague(team, g.list);
   const away = yield* awayNowSteps(team, n.buddy), o = away.out, ms = o ? Math.min(o.ms, AWAY.maxMs) : 0, foe = o && leagueName(g.list[o.k]), use = o && o.swap && o.swap.ms < ms - 5 * 60000 ? o.swap : null; // 换伙伴的提醒按切走挂算；一直开着的另写一句
-  state.afk = { want: goalNum(o ? o.k : g.at), ready: !away.steps[0].ms && away.steps[0].ok ? away.steps[0].rate : 0, from, end: ms ? from + ms : 0, need: o ? o.ms : 0, open: ok ? { at: from + n.ms, lo: n.lo < Infinity ? from + n.lo : 0, hi: n.hi < Infinity ? from + n.hi : 0, need: n.ms, swap: swap ? { at: from + swap.swapAt, name: nameId(swap.to), save: n.ms - swap.ms } : null } : null, away: { steps: away.steps, total: away.total }, goal: foe, long: !!o && o.ms > AWAY.maxMs, title: state.title, key: chapKey(), boss: foe || `${state.region}联盟`, last: leagueName(g.list.at(-1)),
+  state.afk = { asked: state.buddy || null, want: goalNum(o ? o.k : g.at), ready: !away.steps[0].ms && away.steps[0].ok ? away.steps[0].rate : 0, from, end: ms ? from + ms : 0, need: o ? o.ms : 0, open: ok ? { at: from + n.ms, lo: n.lo < Infinity ? from + n.lo : 0, hi: n.hi < Infinity ? from + n.hi : 0, need: n.ms, swap: swap ? { at: from + swap.swapAt, name: nameId(swap.to), save: n.ms - swap.ms } : null } : null, away: { steps: away.steps, total: away.total }, goal: foe, long: !!o && o.ms > AWAY.maxMs, title: state.title, key: chapKey(), boss: foe || `${state.region}联盟`, last: leagueName(g.list.at(-1)),
     start: 0, rate: o && o.ms <= AWAY.maxMs ? o.rate : 0, top: 0, kind: "league", cap: g.cap, at: g.at, room: leagueName(g.list[g.at]), stuckAt: g.at === leagueTop() && !away.steps[0].ms && away.steps[0].ok && g.at < g.list.length - 1,
     team: slim(team), then: slim(team), snap: false, buddy: n.buddy, tip, early: use ? from + use.end : 0, swaps: use ? [{ at: from + use.ms, from: n.buddy, to: use.to, fromName: nameId(n.buddy), toName: nameId(use.to), save: Math.round((o.ms - use.end) / 60000) }] : [] };
 }
@@ -182,12 +184,11 @@ function* planRoad() {
   yield "看看练到几级能过"; const hit = alone[firstReach(alone, t => reaches(asFit(t), foes, SIM.full, want))] || null;
   const most = AWAY.maxMs, end = alone[alone.length - 1], best = hit || end, ms = Math.min(best.ms, most), then = alone.filter(x => x.ms <= ms).pop();
   const tip = best.ms && move ? { id: move.m.src.id, lv: move.m.lv, why: move.saves ? `更快：约 ${spanOf(swapped)} → ${spanOf(endOf(move.log))}。` : `最划算：约 ${spanOf(endOf(move.log))}。`, next: swapText(move, endOf(move.log)) } : null;
-  const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp, rank: m.src.rank, taste: m.src.taste, mega: m.src.mg || 0 }));
   // 过不了的话，写清楚为什么
   let why = null; if (!hit && rateOf(end.team) < 60) { yield "看看难在哪里"; why = whyLines(asFit(end.team), foes, cap); }
   // 不提换伙伴，但它中途会练满：写明几点满，免得以为漏了
   const full = !worth && !tip && buddy && team.some(m => m.src.id === buddy && m.lv < cap) ? alone.find(x => x.ms > 0 && x.ms < ms && x.team.find(m => m.src.id === buddy)?.lv >= cap) : null;
-  state.afk = { why, evo: then.team.filter(m => formOf(m) !== m.src).map(m => [m.src.id, formOf(m).id]), fullAt: full ? now + full.ms : 0, want, from: now, end: ms ? now + ms : 0, need: best.ms, title: state.title, key: chapKey(), boss: foeName(), start, rate: rateOf(then.team), top: rateOf(end.team), kind: !best.ms ? (start >= want || state.afkGoal === "full" && start >= Math.min(TRY, want - 5) ? "ready" : "stuck") : !hit && state.afkGoal !== "full" ? "stuck" : best.ms > most ? "long" : hit ? "hit" : state.afkGoal === "full" && end.team.every(m => m.lv >= cap) ? "full" : "stuck",
+  state.afk = { asked: state.buddy || null, why, evo: then.team.filter(m => formOf(m) !== m.src).map(m => [m.src.id, formOf(m).id]), fullAt: full ? now + full.ms : 0, want, from: now, end: ms ? now + ms : 0, need: best.ms, title: state.title, key: chapKey(), boss: foeName(), start, rate: rateOf(then.team), top: rateOf(end.team), kind: !best.ms ? (start >= want || state.afkGoal === "full" && start >= Math.min(TRY, want - 5) ? "ready" : "stuck") : !hit && state.afkGoal !== "full" ? "stuck" : best.ms > most ? "long" : hit ? "hit" : state.afkGoal === "full" && end.team.every(m => m.lv >= cap) ? "full" : "stuck",
     cap, team: slim(team), then: slim(then.team), snap: true, buddy, tip,
     early: worth ? now + swapped : 0, swaps: worth ? [{ at: now + first.ms, from: first.from, to: first.to, fromName: byId.get(first.from).name, toName: byId.get(first.to).name, save: Math.round((endOf(alone) - swapped) / 60000) }] : [] };
 }
@@ -197,7 +198,7 @@ const buddyFull = a => { const cap = a.cap ?? capFor(currentFoes()), was = a.tea
 function freshAfk() {
   const a = state.afk; if (!a || !state.team.length || a.key !== chapKey()) return;
   const ids = t => t.map(m => m.id * 10 + (m.mega ? 1 + m.mega % 10 : 0)).sort((x, y) => x - y).join(), lvs = t => t.map(m => `${keyOf(mineSrc(m))}:${m.lv}`).sort().join();
-  if (a.end > Date.now() && (a.buddy || null) !== (state.buddy || null) || ids(a.team) !== ids(state.team) || (!a.end && lvs(a.team) !== lvs(state.team)) || buddyFull(a)) planAfk();
+  if (a.end > Date.now() && (a.asked ?? a.buddy ?? null) !== (state.buddy || null) || ids(a.team) !== ids(state.team) || (!a.end && lvs(a.team) !== lvs(state.team)) || buddyFull(a)) planAfk();
 }
 // 联盟一直开着挂的话，什么时候打完。只写出来，不弹通知
 const openLine = a => el("div", { className: "time none" }, el("span", { className: "what", textContent: "打完联盟" }), el("div", {}, el("b", { textContent: `约 ${clockOf(a.open.at)}` }), el("p", { textContent: `一直开着、游戏没被盖住时看这个。大约还要 ${spanOf(a.open.need)}${a.open.lo && a.open.hi ? `（${clockOf(a.open.lo)} 到 ${clockOf(a.open.hi)}）` : ""}。不弹通知。${a.open.need < a.need ? OPEN_WHY : ""}${a.open.swap ? `约 ${clockOf(a.open.swap.at)}把伙伴换成${a.open.swap.name}，能省约 ${spanOf(a.open.swap.save)}。` : ""}` })));

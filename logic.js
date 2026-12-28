@@ -463,7 +463,7 @@ function balancedTeam(pool, foes, scoreOf, opt) {
 // 一支队伍的成绩单。整个插件只有这一处给队伍打分，“现在的阵容”和“调整后”都用它，所以数字一定对得上
 // now：现在的等级打这一章；full：都练满再打；trip / avg / min：这个地区剩下每一场、平均、最难的一场；long：平均长期分
 function gradeTeam(ms, foes, cap, leaders, runs) {
-  const now = winRate(ms.map(m => ({ p: m.p, lv: m.lv })), foes, runs), full = ms.every(m => m.lv >= cap) ? now : Math.max(now, winRate(ms.map(m => atFull(m.p, m.lv, cap)), foes, runs));
+  const now = winRate(ms.map(m => ({ p: m.p, lv: m.lv })), foes, runs), full = ms.every(m => m.lv >= cap && stageAt(m.p, cap) === m.p) ? now : Math.max(now, winRate(ms.map(m => atFull(m.p, m.lv, cap)), foes, runs));
   const trip = tour(ms.map(m => m.p), leaders).map((x, k) => foesOf(leaders[k]) === foes ? { ...x, rate: full } : x), avg = a => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
   const hard = trip.length ? trip.reduce((a, b) => b.rate < a.rate ? b : a) : null;
   return { now, full, trip, avg: trip.length ? avg(trip.map(x => x.rate)) : null, min: hard && hard.rate, hard, long: avg(ms.map(m => longRow(m.p)[0])) };

@@ -162,7 +162,10 @@ function drawNow() {
   drawNow.last = g;
   const say = g.now >= 75 ? "现在就能过" : g.now >= TRY ? "有机会，但还不稳" : g.full >= 75 ? "阵容够用，差的是等级" : g.full >= 50 ? "练满有机会，但还不稳" : "这一章靠这六只很难过";
   const open = [...new Set(foes.map(f => f.p.name))].filter(n => !why.some(w => w.best.includes(n))), low = srcs.reduce((a, b) => longOf(b) < longOf(a) ? b : a), risky = g.trip.slice(1).filter(x => x.rate < 60);
-  const notes = [open.length ? `没有谁占得了${open.join("、")}的便宜，要靠几只接力。` : "对手每一只都有占优的。",
+  // 要晚上、要某个同伴才能进化的：上面按已经进化算，没进化是多少也说清楚，免得和提醒页对不上
+  const cond = team.filter(m => evoNeeds(m.p, atFull(m.p, m.lv, cap).p)), plain = cond.length ? winRate(team.map(m => ({ p: grown(m.p, Math.max(cap, m.lv)), lv: Math.max(cap, m.lv) })), foes) : 0;
+  const notes = [cond.length ? `练满 ${g.full}% 是当${cond.map(m => `${m.p.name}已经进化成${atFull(m.p, m.lv, cap).p.name}`).join("、")}算的（${[...new Set(cond.map(m => evoNeeds(m.p, atFull(m.p, m.lv, cap).p)))].join("；")}）。没进化的话约 ${plain}%。` : null,
+    open.length ? `没有谁占得了${open.join("、")}的便宜，要靠几只接力。` : "对手每一只都有占优的。",
     left.length > 1 ? risky.length ? `往后最难的是${g.hard.name}，约 ${g.min}%；不到六成的有 ${risky.length} 场。` : "往后每一场，练满了都有六成以上。" : null,
     longOf(low) >= 75 ? "每一只都值得一直养。" : `最不值得久养的是${low.name}（长期 ${longOf(low)} 分）。`];
   const road = left.length > 1 ? el("details", { className: "fold", id: "tripFold", open: true }, el("summary", { textContent: `${state.region}剩下每一场的通关率` }), tripTable(left, lg ? ["现在去打", "练满再打"] : ["练满再打"], [...(lg ? [left.map((l, k) => k ? winRate(team.map(m => ({ p: m.p, lv: m.lv })), foesOf(l), SIM.mid) : g.now)] : []), g.trip.map(x => x.rate)]), el("p", { className: "hint", textContent: "练满：每一场都练到当时的等级上限再打。" })) : null;
