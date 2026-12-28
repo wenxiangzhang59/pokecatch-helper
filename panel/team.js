@@ -109,7 +109,7 @@ function drawNow() {
   const mems = team.map(m => { const at = { ...atFull(m.p, m.lv, cap), src: m.p }; return { ...memberScore(at, foes), at }; });
   const why = whyEach(mems.map(m => m.at), srcs, foes, left.slice(1).filter((_, k) => g.trip[k + 1].rate >= 60)); // 打不过的那几场，不说靠谁
   drawNow.last = g;
-  const say = g.now >= 75 ? "现在就能过" : g.now >= TRY ? "现在就可以去试" : g.full >= 75 ? "阵容够用，差的是等级" : g.full >= 50 ? "练满能试，要多打几次" : "这一章靠这六只很难过";
+  const say = g.now >= 75 ? "现在就能过" : g.now >= TRY ? "有机会，但还不稳" : g.full >= 75 ? "阵容够用，差的是等级" : g.full >= 50 ? "练满有机会，但还不稳" : "这一章靠这六只很难过";
   const open = [...new Set(foes.map(f => f.p.name))].filter(n => !why.some(w => w.best.includes(n))), low = srcs.reduce((a, b) => longOf(b) < longOf(a) ? b : a), risky = g.trip.slice(1).filter(x => x.rate < 60);
   const notes = [open.length ? `没有谁占得了${open.join("、")}的便宜，要靠几只接力。` : "对手每一只都有占优的。",
     left.length > 1 ? risky.length ? `往后最难的是${g.hard.name}，约 ${g.min}%；不到六成的有 ${risky.length} 场。` : "往后每一场，练满了都有六成以上。" : null,
@@ -153,7 +153,7 @@ function tripDiff({ before: a, after: b, left, up }) {
 function planSay({ lg, before: a, after: b, up, evoNow, fed, low, by }) {
   if (!up.length && !evoNow.length && !fed.length) return low.length ? `不用换人，继续练级就行：练满约 ${b.full}%。` : "现在的队伍就很好，不用动。";
   const lead = by === "long" ? `平均长期分 ${a && a.long !== b.long ? `${a.long} → ` : ""}${b.long}。` : by === "region" && b.avg !== null ? `打通${state.region}平均 ${a && a.avg !== b.avg ? `${a.avg}% → ` : ""}${b.avg}%。` : "";
-  return lead + (b.now >= 75 ? `照下面做完就能去打，约 ${b.now}%。` : b.now >= TRY ? `照下面做完就可以去试，约 ${b.now}%${b.full > b.now + SLACK ? `，练满约 ${b.full}%` : ""}。${lg ? "" : retryText(b.now)}` : b.full >= 75 && low.length ? `照下面做完约 ${b.now}%，还要练级，练满约 ${b.full}%。` : `照下面做完约 ${b.now}%${b.full > b.now ? `，练满约 ${b.full}%` : ""}，还是不稳。`);
+  return lead + (b.now >= 75 ? `照下面做完就能去打，约 ${b.now}%。` : b.now >= TRY ? `照下面做完约 ${b.now}%，有机会但还不稳${b.full > b.now + SLACK ? `，练满约 ${b.full}%` : ""}。${lg ? "" : retryText(b.now)}` : b.full >= 75 && low.length ? `照下面做完约 ${b.now}%，还要练级，练满约 ${b.full}%。` : `照下面做完约 ${b.now}%${b.full > b.now ? `，练满约 ${b.full}%` : ""}，还是不稳。`);
 }
 // 设谁当伙伴，和“提醒”页同一套算法。返回 {nodes: 这一步的内容, time: 联盟要挂多久}
 function buddyStep({ r, lg, cap, foes, cur, later, low, after, fed, up, evoNow }) {

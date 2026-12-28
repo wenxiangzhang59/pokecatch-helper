@@ -107,17 +107,22 @@ function leagueBox(a, b, { list: ls, at }, away = null) {
 }
 // 到了这个数就写“可以去打”：平时四成半（选 50% 时算出来可能是 48、49），自己定得更低就跟着放低
 const TRY = 45, worthIt = a => a.rate >= Math.min(TRY, (a.want || 50) - 5), retryText = (n, min = TRY) => n >= min && n < 90 ? `没过会自动重来，连打三次约 ${Math.min(99, Math.round(100 - 100 * (1 - n / 100) ** 3))}% 能过一次。` : "";
-const goalNum = () => state.afkGoal === "full" ? 101 : +state.afkGoal, goalText = () => state.afkGoal === "full" ? "全部练满" : `练到有 ${state.afkGoal}% 把握`;
-// 打一趟要守多久、按这个把握平均要守多久：有的章节一趟几分钟，有的十几分钟，值得等的把握不一样
+// 从头打一趟要多久（按快到这一章等级上限时算）；自定义对手没有路线，是 0
+function tripNow() {
+  const t = myMons(capFor(currentFoes())).current, l = state.region !== "自定义" && LEADERS.filter(x => x[0] === state.region)[state.leader]; if (!t.length || !l) return 0;
+  return tripMs(t.map(m => ({ p: m.src, lv: Math.max(m.lv, Math.min(capOf(l), l[2].reduce((a, x) => Math.max(a, x[1]), 0) - 2)) })), l);
+}
+// 建议的把握：让平均在屏幕前守的时间不超过约 5 分钟，最低 40%、最高 90%。联盟输了要从头来，一律 90%
+const GOAL_WATCH = 5 * 60000, goalAuto = () => { if (leagueAt()) return 90; const one = tripNow(); return one ? Math.max(40, Math.min(90, Math.ceil(one / GOAL_WATCH * 20) * 5)) : 50; };
+const goalNum = () => state.afkGoal === "full" ? 101 : state.afkGoal === "auto" ? goalAuto() : +state.afkGoal, goalText = () => state.afkGoal === "full" ? "全部练满" : `练到有 ${goalNum()}% 把握`;
 function goalHint() {
-  const t = myMons(capFor(currentFoes())).current, l = state.region !== "自定义" && LEADERS.filter(x => x[0] === state.region)[state.leader], n = goalNum(), short = ms => ms < 90000 ? "1 分钟" : `${Math.round(ms / 60000)} 分钟`;
-  if (n > 100) return "六只都到等级上限再叫你。";
-  const one = t.length && l ? tripMs(t.map(m => ({ p: m.src, lv: Math.max(m.lv, Math.min(capOf(l), l[2].reduce((a, x) => Math.max(a, x[1]), 0) - 2)) })), l) : 0, all = one / (n / 100);
-  return `${one ? leagueAt() ? `这一个房间打一趟约 ${short(one)}。` : `这一章从头打一趟约 ${short(one)}，${n}% 的把握平均要打 ${+(100 / n).toFixed(1)} 趟，在屏幕前守约 ${short(all)}。` : ""}${leagueAt() ? n < 90 ? "联盟输了要退回第一个重打，想一口气打完就选 90%。" : "" : "没过会自动重来。"}`;
+  const n = goalNum(), one = tripNow(), short = ms => ms < 90000 ? "1 分钟" : `${Math.round(ms / 60000)} 分钟`, auto = state.afkGoal === "auto"; if (n > 100) return "六只都到等级上限再叫你。";
+  if (leagueAt()) return `${auto ? "联盟输了要退回第一个重打，所以建议 90%。" : n < 90 ? "联盟输了要退回第一个重打，建议 90%。" : ""}${one ? `这一个房间打一趟约 ${short(one)}。` : ""}`;
+  return one ? `这一章从头打一趟约 ${short(one)}，${n}% 的把握平均要打 ${+(100 / n).toFixed(1)} 趟，在屏幕前守约 ${short(one / (n / 100))}。没过会自动重来。` : "没过会自动重来。";
 }
 function drawGoal() {
-  const own = state.goalOwn || !["90", "50", "full"].includes(state.afkGoal); $(`#afkGoal [value="${own ? "own" : state.afkGoal}"]`).checked = true;
-  $("#goalOwn").hidden = !own; if (own && document.activeElement !== $("#goalPct")) $("#goalPct").value = state.afkGoal; $("#goalHint").textContent = goalHint();
+  const own = state.goalOwn || !["auto", "full"].includes(state.afkGoal); $(`#afkGoal [value="${own ? "own" : state.afkGoal}"]`).checked = true;
+  $("#goalOwn").hidden = !own; $("#goalAuto").textContent = `建议 ${goalAuto()}%`; if (own && document.activeElement !== $("#goalPct")) $("#goalPct").value = state.afkGoal; $("#goalHint").textContent = goalHint();
 }
 const OPEN_WHY = "一直开着更快：不用等练够，边练边试，输了也有经验，多打几次就过了。";
 const LEAGUE_HOW = first => `要开着游戏挂：停在冒险画面、一直看得见、开最快速度，并把设置里的“黑屏时间”关掉。赢一个会自动打下一个，输了退回${first}自动重来，等级不会掉。`;
@@ -237,7 +242,7 @@ function tickAfk() {
   left.forEach(n => { n.textContent = `还有 ${spanOf(n.at - Date.now())}`; });
 }
 const newGoal = v => { state.afkGoal = v; drawGoal(); staleTeam(); save(); if (state.afk || planAfk.busy) $("#goAfk").click(); };
-$("#afkGoal").onchange = e => { const own = e.target.value === "own", v = own ? String(state.goalLast || (state.afkGoal === "full" ? 65 : state.afkGoal)) : e.target.value; state.goalOwn = own; newGoal(v); if (own) $("#goalPct").select(); };
+$("#afkGoal").onchange = e => { const own = e.target.value === "own", v = own ? String(state.goalLast || (goalNum() > 100 ? goalAuto() : goalNum())) : e.target.value; state.goalOwn = own; newGoal(v); if (own) $("#goalPct").select(); };
 $("#goalPct").oninput = e => { const n = Math.round(+e.target.value); if (n >= 20 && n <= 99) { state.afkGoal = String(n); $("#goalHint").textContent = goalHint(); } };
 $("#goalPct").onchange = e => { const n = Math.max(20, Math.min(99, Math.round(+e.target.value) || 65)); e.target.value = n; state.goalLast = n; newGoal(String(n)); };
 // 挂机回来读到队伍：换了章节就取消；还是这一章就拿实际涨的经验校准速度
