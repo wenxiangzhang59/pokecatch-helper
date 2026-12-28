@@ -53,10 +53,13 @@ function drawRegion(out) {
   const region = dexRegion || (REGIONS.includes(state.region) ? state.region : REGIONS[0]), now = region === state.region ? chapterNow() : 0, wild = wildByChapter(region), have = haveIds(), kin = new Set([...have].map(id => byId.get(id)?.family)); // kin：同一家族里有任何一只就算有
   const bosses = no => LEADERS.filter(l => l[0] === region && l[3] === no), nameOfBoss = l => l[1].replace(/^\d+ /, "");
   const body = no => {
-    const ls = bosses(no), ws = wild[no] || [];
+    const ls = bosses(no), ws = wild[no] || [], got = x => kin.has(x.p.family), pick = state.dexOwn || "all", seen = ws.filter(x => pick === "all" || (pick === "yes") === got(x)), n = ws.filter(got).length;
+    // 筛选也当图例：颜色和卡片底色一样
+    const own = el("fieldset", { className: "seg", id: "dexOwn", onchange: e => { state.dexOwn = e.target.value; save(); drawDexPick(); $(`#dexOwn [value=${state.dexOwn}]`).focus(); } }, [["all", "全部", ws.length], ["no", "还没有", ws.length - n], ["yes", "已有", n]].map(([v, t, k]) => el("label", {}, el("input", { type: "radio", name: "dexown", value: v, checked: v === pick }), el("span", {}, v === "all" ? null : el("i", { className: `key ${v}` }), `${t} ${k}`))));
     return [...ls.flatMap(l => [el("h3", { textContent: ls.length > 1 ? `${nameOfBoss(l)}的队伍` : "守关的队伍" }), dexTiles(foesOf(l).filter((f, i, a) => a.findIndex(x => x.p === f.p) === i).map(f => [f.p, `Lv.${f.lv}`, "boss"]))]),
       ws.length ? el("h3", { textContent: "野生的，写着平均多久能抓到" }) : el("p", { className: "hint", textContent: "这一章没有野生宝可梦。" }),
-      ws.length ? dexTiles(ws.map(x => [x.p, [longText(x.ms), x.any ? "" : x.when[0] ? onlyWhen(x.when[0][0]) : "", have.has(x.p.id) ? "✓ 你有" : kin.has(x.p.family) ? "✓ 有同家族的" : ""].filter(Boolean).join("\n"), kin.has(x.p.family) ? "own" : ""])) : null].filter(Boolean);
+      ws.length ? own : null, ws.length && !seen.length ? el("p", { className: "hint", textContent: pick === "no" ? "这一章的你都有了。" : "这一章的你一只都还没有。" }) : null,
+      seen.length ? dexTiles(seen.map(x => [x.p, [longText(x.ms), x.any ? "" : x.when[0] ? onlyWhen(x.when[0][0]) : "", have.has(x.p.id) ? "✓ 你有" : kin.has(x.p.family) ? "✓ 有同家族的" : "还没有"].filter(Boolean).join("\n"), kin.has(x.p.family) ? "own" : ""])) : null].filter(Boolean);
   };
   const total = CHAPTERS[region], no = dexChap || now || 1, ls = bosses(no);
   const chip = n => { const miss = (wild[n] || []).filter(x => !kin.has(x.p.family)).length;
