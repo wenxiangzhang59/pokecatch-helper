@@ -53,7 +53,7 @@ function have(p) {
 }
 const haveTag = p => { const h = have(p); return el("span", { className: `tag have-${h.k}`, textContent: h.t }); };
 // 长期培养分
-const longOf = p => LONG[p.id][0];
+const longOf = p => longRow(p)[0];
 // 本地区分：当前地区从正在打的这一章起，往后还剩的守关战。自定义对手时没有
 const capHere = () => state.cap?.region === state.region && state.cap.leader === state.leader ? state.cap.lv : 0; // 从游戏里读到的上限
 // 联盟：正在打第几个（没在联盟是 -1）；打到过第几个。输了会退回第一个，但等级上限不退

@@ -75,7 +75,7 @@ const buddyFor = (...a) => precise(() => drain(buddyForSteps(...a)));
 const precise = f => { const was = { ...SIM }; setSim(true); try { return f(); } finally { Object.assign(SIM, was); } };
 function* buddyForSteps(team, foes, cap, buddyId = state.buddy) {
   const now = Math.min(Date.now(), state.teamAt || Date.now()), args = [...roadBand(cap), cap, state.region], opt = { rate: state.xpRate, boost: expBerry(now) }, want = goalNum();
-  const at = (t, n = SIM.full) => reaches(t.map(m => ({ p: m.src, lv: m.lv })), foes, n, want), reach = t => at(t, SIM.mid); // 粗算，挑伙伴用
+  const at = (t, n = SIM.full) => reaches(asFit(t), foes, n, want), reach = t => at(t, SIM.mid); // 粗算，挑伙伴用
   // 现在的伙伴：在队里，或者在盒子里（只拿打倒奖励）
   const inTeam = team.some(m => m.src.id === buddyId), mine = !inTeam && buddyId && myMons(cap).own.get(buddyId), bench = mine && !mine.unk && mine.lv < cap ? { src: mine.src, lv: mine.lv, xp: mine.xp } : null, buddy = inTeam || bench ? buddyId : null;
   const plan = yield* buddySteps(team, args, opt, reach, { buddy, bench, relay: buddyOn() });
@@ -174,18 +174,20 @@ async function planAfk(asked = false) {
 }
 function* planRoad() {
   const foes = currentFoes(), cap = capFor(foes), now = Math.min(Date.now(), state.teamAt || Date.now()), seen = myMons(cap).current;
-  const team = seen.map(m => ({ src: m.src, lv: m.lv, xp: m.xp })), rateOf = t => winRate(t.map(m => ({ p: m.src, lv: m.lv })), foes);
+  const team = seen.map(m => ({ src: m.src, lv: m.lv, xp: m.xp })), rateOf = t => winRate(asFit(t), foes);
   yield "看看现在打不打得过";
   const start = rateOf(team), { want, plan: { now: { log, swaps }, move }, args, opt, buddy, bench, endOf } = yield* buddyForSteps(team, foes, cap);
   // 两次提醒：该换伙伴的时间；按“没换”算、练够了的时间。换好点一下就从那时起重新算
   const swapped = endOf(log), alone = swaps.length ? awayPlan(team, ...args, { ...opt, buddy, bench }) : log, first = swaps[0], worth = !!first && first.ms < swapped - 5 * 60000 && endOf(alone) - swapped >= 5 * 60000;
-  yield "看看练到几级能过"; const hit = alone[firstReach(alone, t => reaches(t.map(m => ({ p: m.src, lv: m.lv })), foes, SIM.full, want))] || null;
+  yield "看看练到几级能过"; const hit = alone[firstReach(alone, t => reaches(asFit(t), foes, SIM.full, want))] || null;
   const most = AWAY.maxMs, end = alone[alone.length - 1], best = hit || end, ms = Math.min(best.ms, most), then = alone.filter(x => x.ms <= ms).pop();
   const tip = best.ms && move ? { id: move.m.src.id, lv: move.m.lv, why: move.saves ? `更快：约 ${spanOf(swapped)} → ${spanOf(endOf(move.log))}。` : `最划算：约 ${spanOf(endOf(move.log))}。`, next: swapText(move, endOf(move.log)) } : null;
   const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp, rank: m.src.rank, taste: m.src.taste, mega: m.src.mg || 0 }));
+  // 过不了的话，写清楚为什么
+  let why = null; if (!hit && rateOf(end.team) < 60) { yield "看看难在哪里"; why = whyLines(asFit(end.team), foes, cap); }
   // 不提换伙伴，但它中途会练满：写明几点满，免得以为漏了
-  const full = !worth && !tip && buddy ? alone.find(x => x.ms > 0 && x.ms < ms && x.team.find(m => m.src.id === buddy)?.lv >= cap) : null;
-  state.afk = { fullAt: full ? now + full.ms : 0, want, from: now, end: ms ? now + ms : 0, need: best.ms, title: state.title, key: chapKey(), boss: foeName(), start, rate: rateOf(then.team), top: rateOf(end.team), kind: !best.ms ? (start >= want || state.afkGoal === "full" && start >= Math.min(TRY, want - 5) ? "ready" : "stuck") : !hit && state.afkGoal !== "full" ? "stuck" : best.ms > most ? "long" : hit ? "hit" : state.afkGoal === "full" && end.team.every(m => m.lv >= cap) ? "full" : "stuck",
+  const full = !worth && !tip && buddy && team.some(m => m.src.id === buddy && m.lv < cap) ? alone.find(x => x.ms > 0 && x.ms < ms && x.team.find(m => m.src.id === buddy)?.lv >= cap) : null;
+  state.afk = { why, evo: then.team.filter(m => formOf(m) !== m.src).map(m => [m.src.id, formOf(m).id]), fullAt: full ? now + full.ms : 0, want, from: now, end: ms ? now + ms : 0, need: best.ms, title: state.title, key: chapKey(), boss: foeName(), start, rate: rateOf(then.team), top: rateOf(end.team), kind: !best.ms ? (start >= want || state.afkGoal === "full" && start >= Math.min(TRY, want - 5) ? "ready" : "stuck") : !hit && state.afkGoal !== "full" ? "stuck" : best.ms > most ? "long" : hit ? "hit" : state.afkGoal === "full" && end.team.every(m => m.lv >= cap) ? "full" : "stuck",
     cap, team: slim(team), then: slim(then.team), snap: true, buddy, tip,
     early: worth ? now + swapped : 0, swaps: worth ? [{ at: now + first.ms, from: first.from, to: first.to, fromName: byId.get(first.from).name, toName: byId.get(first.to).name, save: Math.round((endOf(alone) - swapped) / 60000) }] : [] };
 }
@@ -224,9 +226,9 @@ function renderAfk() {
     : over ? ["到时间了，回去看看", [`${a.boss}：估计已经练到 ${a.rate}%。${worthIt(a) ? stay : ""}`, "先在游戏里等它补算完经验，再点上面的按钮重新算，就知道练得够不够。"]]
     : [`大约 ${spanOf(a.end - a.from)}后回来（${clockOf(a.end)}）`, [`${lead}，到时约 ${a.rate}%。${retryText(a.rate, 20)}`,
       a.kind === "long" ? `要练到你选的程度约需 ${spanOf(a.need)}，但游戏一次最多补算 8 小时，所以到 8 小时先叫你回来收一次。` : a.kind === "stuck" && a.top >= TRY ? `练满也只到 ${a.top}%，没有你选的那么稳，但可以试。想更稳就去“队伍”页看看换谁。` : a.kind === "stuck" ? `光练级不够：全部练到上限 Lv.${a.cap} 也只有 ${a.top}%。先去“队伍”页看看换谁、进化谁，会快得多。${a.need > AWAY.maxMs ? "真要挂的话，游戏一次最多补算 8 小时，到时叫你。" : ""}` : a.kind === "full" ? `六只那时都到上限 Lv.${a.cap}。` : "",
-      ups.length ? `升级：${ups.join("，")}。` : ""]];
+      ups.length ? `升级：${ups.join("，")}。${a.evo?.length ? `其中${a.evo.map(([x, y]) => `${byId.get(x).name}会进化成${byId.get(y).name}`).join("、")}，已经算上了；回来时记得让它进化。` : ""}` : ""]];
   out.replaceChildren(el("div", { className: "afk" + (over || a.kind === "ready" ? " now" : "") }, a.doneAt ? el("p", { className: "done", textContent: `✓ ${clockOf(a.doneAt)} 算好的，用了 ${a.sec} 秒` }) : null, autoNote(), a.end && !over ? afkTimes(a) : el("b", { textContent: say[0] }), lg && !a.end && a.open ? el("div", { className: "times" }, openLine(a)) : null, say[1].filter(Boolean).map(t => el("p", { textContent: t })),
-    el("p", { className: "hint", textContent: `按 ${clockOf(a.from)} 读到的队伍算：${a.team.map(m => byId.get(m.id).name + m.lv).join("、")}。换了人要重新算。` }), gemNote(),
+    el("p", { className: "hint", textContent: `按 ${clockOf(a.from)} 读到的队伍算：${a.team.map(m => byId.get(m.id).name + m.lv).join("、")}。换了人要重新算。` }), a.why?.length && !over ? el("div", { className: "note", id: "whyLow" }, el("b", { textContent: `为什么练满也只有 ${a.top}%` }), el("ul", { className: "tips" }, a.why.map(t => el("li", { textContent: t })))) : null, gemNote(),
     lg && !over ? el("details", { className: "fold", id: "wholeLeague" }, el("summary", { textContent: "整个联盟（一直开着挂的话看这里）" }), a.end && a.open ? el("div", { className: "times" }, openLine(a)) : null, a.end && a.open ? el("p", { textContent: LEAGUE_HOW(leagueName(lg.list[0])).replace("要开着游戏挂：", "一直开着挂：") }) : null,
       el("div", { className: "far" }, el("label", {}, "最远打到过 ", el("select", { id: "leagueFar", onchange: e => { state.leagueTop = { region: state.region, at: +e.target.value }; state.far = null; renderCtx(); planAfk(); toast("已按这个上限重新算"); } }, lg.list.map((l, i) => i < lg.at ? null : el("option", { value: i, selected: i === leagueTop(), textContent: leagueName(l) })))),
       el("p", { className: "hint", textContent: `等级上限按最远打到过的算，现在是 Lv.${a.cap}，被打回前面也不会降。${farLeader() >= state.leader ? "这是从存档里读到的。" : "不对就自己改一下。"}` })),
@@ -269,7 +271,7 @@ function backFromAfk() {
   const start = a.team.map(s => ({ src: mineSrc(s), lv: s.lv, xp: s.xp })), boost = expBerry(a.from), total = f => pairs.reduce((x, [m, t]) => x + f(m, t), 0), real = total((m, t) => xpGained({ ...m, src: mineSrc(m) }, t));
   const guess = r => { // 模拟到同样的时间，最后不满一级的零头也算上
     let t = start.map(m => ({ ...m })), got = 0; const log = awayPlan(t, ...roadBand(a.cap), a.cap, state.region, { rate: r, boost, limit: ms, buddy: a.buddy });
-    log.forEach((x, k) => { const to = k + 1 < log.length ? log[k + 1].ms : ms, v = xpPerHour(x.team.map(m => ({ p: m.src, lv: m.lv })), ...roadBand(a.cap), state.region) * r / 3600000; for (let q = x.ms; q < to; q += 60000) got += v * Math.min(60000, to - q) * boost(q); });
+    log.forEach((x, k) => { const to = k + 1 < log.length ? log[k + 1].ms : ms, v = xpPerHour(asFit(x.team), ...roadBand(a.cap), state.region) * r / 3600000; for (let q = x.ms; q < to; q += 60000) got += v * Math.min(60000, to - q) * boost(q); });
     return got * pairs.length;
   };
   if (real < guess(0.2)) return; // 还没补算完

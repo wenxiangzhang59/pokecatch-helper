@@ -97,8 +97,9 @@ function teamGoal() {
   return { lg, cap, foes, left: state.region === "自定义" ? [] : leadersLeft(), name: lg ? leagueName(lg.list.find(l => foesOf(l) === foes)) : foeName() };
 }
 // 手上有超级石：盒子里挑一只最值得用的，挑人时就按它用上以后算（一队只能有一只 Mega）
-function armBest(pool, own, foes, cap) {
-  const at = m => memberScore(fullOf(m, cap), foes).score, tries = pool.flatMap(m => gemsFor(m).map(g => ({ ...m, src: armed(m.src, g) }))); if (!tries.length) return { mine: pool, held: own };
+// worth：看长远时按长期分（或本地区分）挑，本身高、用了石头又涨得多的优先；不写就按打眼前这一章挑
+function armBest(pool, own, foes, cap, worth) {
+  const at = m => worth ? 2 * worth(m.src) - worth(byId.get(m.src.id)) : memberScore(fullOf(m, cap), foes).score, tries = pool.flatMap(m => gemsFor(m).map(g => ({ ...m, src: armed(m.src, g) }))); if (!tries.length) return { mine: pool, held: own };
   const best = tries.reduce((a, b) => at(b) > at(a) ? b : a); if (pool.some(m => m.src.mg && at(m) >= at(best))) return { mine: pool, held: own };
   return { mine: pool.map(m => m.src.id === best.src.id ? best : m), held: new Map(own).set(best.src.id, best) };
 }
@@ -107,7 +108,7 @@ const armTeam = t => t.some(m => m.src.mg) ? [] : t.flatMap((m, i) => gemsFor(m)
 const asTeam = ms => ms.map(m => ({ p: m.p || m.src, src: m.src, lv: m.lv }));
 function planTeam() {
   const goal = teamGoal(), { cap, foes, left } = goal, by = goByNow(), aim = AIMS[by], opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
-  const { own, current: cur, mine: every } = myMons(cap), pref = prefNow(every, opt.oneLegend), { mine, held } = armBest(pref.pool, own, foes, cap), known1 = mine.filter(m => !m.unk), back = t => t.map(m => held.get(m.src.id));
+  const { own, current: cur, mine: every } = myMons(cap), pref = prefNow(every, opt.oneLegend), { mine, held } = armBest(pref.pool, own, foes, cap, by === "long" ? longOf : by === "region" ? localOf : null), known1 = mine.filter(m => !m.unk), back = t => t.map(m => held.get(m.src.id));
   const pool = up => known1.map(m => { const lv = Math.max(m.lv, Math.min(cap, m.lv + up)); return { p: stageAt(m.src, lv), src: m.src, lv }; }), all99 = mine.map(m => fullOf(m, cap));
   const keep6 = state.keepSix && cur.length > 0, candy = state.candy || "all", grade = (ms, runs) => gradeTeam(asTeam(ms), foes, cap, left, runs), before = cur.length ? grade(cur) : null;
   Object.assign(opt, { must: pref.must, fix: pref.on });
@@ -170,6 +171,7 @@ function drawNow() {
     el("div", { className: "score" }, el("div", {}, el("b", { textContent: say }), el("p", { textContent: `打${name}：现在约 ${g.now}%，都练到 Lv.${cap} 约 ${g.full}%。${lg ? "" : retryText(g.now)}` }))),
     gradeRow(g, left),
     el("ul", { className: "tips" }, notes.filter(Boolean).map(t => el("li", { textContent: t }))), fresh ? null : el("p", { className: "hint", textContent: STALE }), autoNote(), gemReady(current).length ? el("p", { className: "note gemNote", textContent: `你有${gemReady(current).map(gemName).join("、")}还没用，上面没算它。用上以后怎么样，看下面“怎么调整”。` }) : null,
+    g.full < 60 && !lg ? el("div", { className: "note", id: "whyLow" }, el("b", { textContent: `为什么练满也只有 ${g.full}%` }), el("ul", { className: "tips" }, whyLines(mems.map(m => m.at), foes, cap).map(t => el("li", { textContent: t })))) : null,
     el("details", { className: "fold", id: "eachMon" }, el("summary", { textContent: "每一只的作用" }), list(team.map((m, i) => {
       const x = mems[i], later = [...new Set(why[i].later)];
       return item(m.p, m.p.name, [`Lv.${m.lv}`, x.at.p !== m.p ? `，练上去会进化成${x.at.p.name}。${needTag(m.p, x.at.p)}` : "", later.length ? el("span", { className: "because", textContent: `往后打${later.slice(0, 2).join("、")}${later.length > 2 ? ` 等 ${later.length} 场` : ""}靠它。` }) : ""], points(x.score, m.p),

@@ -80,6 +80,16 @@ function roadBox(team, foes, note = "") {
     gate.length ? el("p", { className: "hint", textContent: `路中间会有${gate.join("、")}拦路，六只一起上。输给它不算失败：全队回满血，接着往前走。` }) : null,
     low < 95 ? el("p", { className: "hint", textContent: (rs.length > 1 ? "标出来的是最难的一段。" : "") + "倒光了会从这一章开头重来，页面开着就会自动再试。" }) : null);
 }
+// 为什么过不了，写成几句话。提醒页和队伍页共用；team 是练满以后的样子
+function whyLines(team, foes, cap) {
+  const w = whyHard(team, foes), n = team.length, names = a => a.map(p => p.name).join("、"), out = [], f = w.foe;
+  out.push(w.boss ? `${w.rows.length > 1 && w.road >= 85 ? "前面的路不难，" : ""}卡在最后一段${w.count > foes.length ? `：连着打 ${w.count} 只，中间不回血，最后才是${foeName()}` : `，也就是${foeName()}`}。` : `难在路上第 ${w.at + 1} 段：连着打约 ${w.count} 只，中间不回血，这一段只有 ${w.rows[w.at].rate}%。`);
+  if (w.hp >= 1.3 || w.hurt >= 1.15) out.push(`${foeName()}的宝可梦比平常强：血约 ${+w.hp.toFixed(1)} 倍${w.hurt >= 1.15 ? `，打人疼约 ${+w.hurt.toFixed(1)} 倍` : ""}${foes.length < 6 && w.hp >= 1.8 ? "（只带几只的，每只会更厚）" : ""}。`);
+  if (f.v < 0) out.push(`最难对付的是${f.f.p.name}：队里最拿手的${f.best.name}要打约 ${f.hit} 下，它约 ${f.die} 下就能打倒${f.best.name}。`);
+  if (w.scared.length >= Math.min(2, n)) out.push(`队里怕对手招式的有 ${w.scared.length} 只：${names(w.scared)}。`);
+  for (const m of team) for (const q of m.p.next) if (!q.item && q.minLv <= cap && (q.when || !mateOk(q))) { const x = winRate(team.map(t => t === m ? { p: q, lv: t.lv } : t), foes); out.push(`${m.p.name}还没进化成${q.name}：${evoNeed(q)}${x >= winRate(team, foes) + 3 ? `。进化后练满约 ${x}%` : ""}。`); }
+  return out;
+}
 const foeName = () => state.region === "自定义" ? (state.title || "自定义对手") : LEADERS.filter(l => l[0] === state.region)[state.leader][1].replace(/^\d+ /, "");
 function renderCtx() {
   const auto = state.follow && state.title;
