@@ -73,7 +73,7 @@ function collectSave(evoItems) {
     if (!list.length) return null;
     return { mons: list, team: (s.team || []).map(String), buddy: s.buddy?.uid ? String(s.buddy.uid) : "", money: Number.isFinite(s.money) ? s.money : null,
       items: Object.fromEntries(Object.entries(s.items || {}).filter(x => Number.isFinite(x[1]))), buffs: Object.values(s.buffs || {}).filter(b => b?.key && Number.isFinite(b.until) && (!b.side || !s.link || b.side === s.link.side)).map(b => ({ key: b.key, until: b.until })),
-      link: s.link ? { to: s.link.to, side: s.link.side } : null, chapter: s.adv?.chapter ?? null, unlocked: s.adv?.unlocked ?? null, autoSwitch: s.autoSwitch !== false, dex: Object.keys(s.dex || {}).map(Number).filter(Boolean), found: evoItems.filter(k => s.adv?.gifts?.[k]) }; // found：哪些进化道具已经在冒险里找到过，找到过商店才卖
+      link: s.link ? { to: s.link.to, side: s.link.side } : null, chapter: s.adv?.chapter ?? null, unlocked: s.adv?.unlocked ?? null, autoSwitch: s.autoSwitch !== false, gems: { n: Object.entries(s.mega?.g || {}), s: Object.entries(s.mega?.s || {}) }, dex: Object.keys(s.dex || {}).map(Number).filter(Boolean), found: evoItems.filter(k => s.adv?.gifts?.[k]) }; // found：哪些进化道具已经在冒险里找到过，找到过商店才卖
   } catch { return null; }
 }
 // 只看交换页有没有变（选了哪只、列了几个、点开了谁），变了才认真读一遍
@@ -124,11 +124,14 @@ const chapKey = () => leagueAt() ? `${state.region}|联盟` : `${state.region}|$
 function takeSave(g, s) {
   const onSide = m => !s.link || (s.link.side === "from" ? m.reg !== s.link.to : m.reg === s.link.to), at = parseChapter(g.title), reg = at?.region || state.region;
   const pct = m => m.lv >= 100 ? 0 : Math.min(99, Math.max(0, m.raw / (xpNeed(m.lv) * (REGION_XP[reg] || 1) * 1.5 ** m.rank) * 100)), mons = {};
-  for (const m of s.mons) { const id = baseId(m.id); if (id && m.lv) mons[m.uid] = { id, lv: m.lv, lock: !onSide(m) ? "region" : m.out ? "out" : "", shiny: m.shiny, xp: pct(m), ...(m.rank ? { rank: m.rank } : {}), ...(m.taste ? { taste: m.taste } : {}) }; }
+  for (const m of s.mons) { const id = baseId(m.id), mega = megaFoe.has(+m.id) ? +m.id : 0; if (id && m.lv) mons[m.uid] = { id, lv: m.lv, lock: !onSide(m) ? "region" : m.out ? "out" : "", shiny: m.shiny, xp: pct(m), ...(mega ? { mega } : {}), ...(m.rank ? { rank: m.rank } : {}), ...(m.taste ? { taste: m.taste } : {}) }; }
   if (!Object.keys(mons).length) return;
   g.saved = { all: Object.keys(mons).length, ok: Object.values(mons).filter(m => !m.lock).length };
-  state.mons = mons; state.team = s.team.map(u => mons[u]).filter(Boolean).slice(0, 6).map(({ id, lv, xp, rank, taste }) => ({ id, lv, xp, ...(rank ? { rank } : {}), ...(taste ? { taste } : {}) })); state.teamAt = Date.now();
+  state.mons = mons; state.team = s.team.map(u => mons[u]).filter(Boolean).slice(0, 6).map(({ id, lv, xp, rank, taste, mega, shiny }) => ({ id, lv, xp, ...(mega ? { mega } : {}), ...(shiny ? { shiny } : {}), ...(rank ? { rank } : {}), ...(taste ? { taste } : {}) })); state.teamAt = Date.now();
   state.buddy = mons[s.buddy]?.id ?? null;
+  // 还没打通卡洛斯联盟时，石头只能给卡洛斯这边的用
+  const gemOk = !s.link || (s.link.side === "from") !== (s.link.to === "kalos"), left = a => gemOk ? (a || []).filter(([k, v]) => MEGA_GEMS[k] && +v?.[0] > 0).map(([k]) => k) : [];
+  state.gems = { n: left(s.gems?.n), s: left(s.gems?.s) };
   if (s.money !== null) state.money = s.money;
   state.items = Object.fromEntries([...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)].map(k => [k, s.items[k] || 0])); state.itemsAt = Date.now(); state.found = s.found; state.autoOff = s.autoSwitch === false; state.dex = s.dex || [];
   // 最远打到第几章。章节号之间就差这么多；超出这个地区，说明这个地区打完了

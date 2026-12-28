@@ -14,13 +14,13 @@ let tradeRows = [], pickRows = null, pickOf = null;
 const hardOf = p => { let r = p; while (r.from) r = byId.get(r.from); return r.rate <= 45 ? 15 : r.rate <= 90 ? 8 : 0; };
 // 要给的那只你自己有几只（只数同样颜色、现在能用的）
 function countTag(q, shiny, can) {
-  const all = Object.values(state.mons).filter(m => m.id === q.id && !!m.shiny === shiny), n = all.filter(m => !m.lock).length, locked = all.length - n;
+  const all = Object.values(state.mons).filter(m => m.id === q.id && !m.mega && !!m.shiny === shiny), n = all.filter(m => !m.lock).length, locked = all.length - n;
   const t = n ? `你有 ${n} 只` : locked ? "你有，但用不了" : can ? "你有，几只没读到" : "你没有";
   return el("span", { className: `tag have-${n ? "yes" : locked || can ? "lock" : "no"}`, textContent: t + (n && locked ? `，另 ${locked} 只锁着` : "") });
 }
 // 给出 q 的代价，越低越不心疼。换异色必须给异色，换普通必须给普通，所以只数同样颜色、没锁住的
 function giveCost(q, shiny = false) {
-  const all = Object.values(state.mons).filter(m => m.id === q.id), mine = all.filter(m => !m.lock && !!m.shiny === shiny);
+  const all = Object.values(state.mons).filter(m => m.id === q.id && !m.mega), mine = all.filter(m => !m.lock && !!m.shiny === shiny);
   const n = mine.length || (!shiny && !all.length && q.id in state.box ? 1 : 0);
   const inTeam = state.team.filter(m => m.id === q.id).length, long = longOf(q), hard = hardOf(q), why = [];
   const spare = n > 1 && n > inTeam; // 有多余的，给出去一只不影响
@@ -45,7 +45,7 @@ function rateTrade(r) { return { ...r, v: tradeValue(r.p, known(), false, r.unkn
 // 把游戏存下来的挂单并进页面上看到的。同一只只占一行：挑最划算的给法，别的给法放在里面
 let book = null;
 function addBook(rows, b) {
-  const by = new Map(), key = (p, shiny) => `${p.id}|${shiny ? 1 : 0}`, mineOf = (q, shiny) => Object.values(state.mons).some(m => m.id === q.id && !m.lock && !!m.shiny === !!shiny);
+  const by = new Map(), key = (p, shiny) => `${p.id}|${shiny ? 1 : 0}`, mineOf = (q, shiny) => Object.values(state.mons).some(m => m.id === q.id && !m.mega && !m.lock && !!m.shiny === !!shiny);
   const take = (list, all) => { for (const [a, c, n, shiny] of list) {
     const p = byId.get(baseId(a)), q = byId.get(baseId(c)); if (!p || !q || p.legend || q.legend) continue;
     const k = key(p, shiny), x = by.get(k) || { p, shiny, gives: new Map(), asks: new Map() }; by.set(k, x);

@@ -96,10 +96,18 @@ function teamGoal() {
   const lg = leagueAt(), cap = capFor(currentFoes()), foes = lg ? leagueAim(lg) : currentFoes();
   return { lg, cap, foes, left: state.region === "自定义" ? [] : leadersLeft(), name: lg ? leagueName(lg.list.find(l => foesOf(l) === foes)) : foeName() };
 }
+// 手上有超级石：盒子里挑一只最值得用的，挑人时就按它用上以后算（一队只能有一只 Mega）
+function armBest(pool, own, foes, cap) {
+  const at = m => memberScore(fullOf(m, cap), foes).score, tries = pool.flatMap(m => gemsFor(m).map(g => ({ ...m, src: armed(m.src, g) }))); if (!tries.length) return { mine: pool, held: own };
+  const best = tries.reduce((a, b) => at(b) > at(a) ? b : a); if (pool.some(m => m.src.mg && at(m) >= at(best))) return { mine: pool, held: own };
+  return { mine: pool.map(m => m.src.id === best.src.id ? best : m), held: new Map(own).set(best.src.id, best) };
+}
+// 一支队伍里，给其中一只用上超级石的各种版本
+const armTeam = t => t.some(m => m.src.mg) ? [] : t.flatMap((m, i) => gemsFor(m).map(g => t.map((x, k) => k === i ? { ...m, src: armed(m.src, g) } : x)));
 const asTeam = ms => ms.map(m => ({ p: m.p || m.src, src: m.src, lv: m.lv }));
 function planTeam() {
   const goal = teamGoal(), { cap, foes, left } = goal, by = goByNow(), aim = AIMS[by], opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
-  const { own, current: cur, mine: every } = myMons(cap), pref = prefNow(every, opt.oneLegend), mine = pref.pool, known1 = mine.filter(m => !m.unk), back = t => t.map(m => own.get(m.src.id));
+  const { own, current: cur, mine: every } = myMons(cap), pref = prefNow(every, opt.oneLegend), { mine, held } = armBest(pref.pool, own, foes, cap), known1 = mine.filter(m => !m.unk), back = t => t.map(m => held.get(m.src.id));
   const pool = up => known1.map(m => { const lv = Math.max(m.lv, Math.min(cap, m.lv + up)); return { p: stageAt(m.src, lv), src: m.src, lv }; }), all99 = mine.map(m => fullOf(m, cap));
   const keep6 = state.keepSix && cur.length > 0, candy = state.candy || "all", grade = (ms, runs) => gradeTeam(asTeam(ms), foes, cap, left, runs), before = cur.length ? grade(cur) : null;
   Object.assign(opt, { must: pref.must, fix: pref.on });
@@ -117,11 +125,11 @@ function planTeam() {
   let teams = [...(stay ? [] : [near, ...tries]), ...(ideal.length ? [ideal] : []), ...others, ...(keep6 ? [] : [0, 2, 5, 10, 99].map(k => back(recommend(pool(k), foes, opt)?.team || [])))].filter(t => t.length && t.every(m => !m.unk));
   if (pref.on && !keep6) { teams = teams.filter(pref.ok); some.splice(0, some.length, ...some.filter(pref.ok)); if (!teams.length && (!stay || !cur.length)) return { none: true }; }
   const longAvg = ms => ms.reduce((a, m) => a + longOf(m.src), 0) / ms.length, memo = new Map(), quick = ms => { const k = ms.map(m => `${keyOf(m.p || m.src)}:${m.lv}`).join(); if (!memo.has(k)) memo.set(k, grade(ms, SIM.mid)); return memo.get(k); };
-  const rule = { current: cur, stay, block: base ? t => lostMain(base, quick(t), aim.main) : null, fence: base && aim.keep.length ? t => fallOf(base, quick(t), aim.keep) : null,
+  const rule = { current: cur, stay, arm: armTeam, block: base ? t => lostMain(base, quick(t), aim.main) : null, fence: base && aim.keep.length ? t => fallOf(base, quick(t), aim.keep) : null,
     ...(by === "region" ? { now: 0.5, goal: t => 0.7 * quick(t).avg + 0.3 * quick(t).min } : by === "long" ? { now: 0.3, goal: longAvg } : by === "mix" ? { now: 1, goal: t => 0.5 * longAvg(t) + 0.3 * quick(t).full } : {}) };
   const money = state.budget ?? state.money ?? 0, res = { items: candy === "all" ? state.items : { ...state.items, [RARE]: 0, ...(candy === "none" ? Object.fromEntries(Object.keys(CANDY).map(k => [k, 0])) : {}) }, money, badges: candy === "none" ? -1 : badgesNow(), regions: REGIONS.slice(0, genNow()), shop: shopNow(), max: !state.thrift, ahead: left.slice(1, 4).flatMap(foesOf) };
   let r = boostPlan([...teams, ...some], foes, cap, res, rule), enough = null;
-  const same = () => ({ ...rule, current: r.same ? cur : [] });
+  const same = () => ({ ...rule, arm: null, current: r.same ? cur : [] });
   if (!state.thrift) { const x = boostPlan([r.start], foes, cap, { ...res, max: false }, same()); if (x.rate >= Math.min(97, r.rate - 2)) enough = x; } // 只为过这一章要花多少
   else if (r.spent > 0) for (const f of [0, 0.25, 0.5, 0.75]) { const x = boostPlan([r.start], foes, cap, { ...res, money: Math.round(r.spent * f) }, same()); if (x.rate >= r.rate - 2) { r = x; break; } }
   const after = grade(r.team), up = r.start.filter(m => cur.length && !opt.current.includes(m.src.id)), later = target.filter(m => !r.team.some(x => x.src.id === m.src.id));
@@ -131,7 +139,7 @@ function planTeam() {
   planTeam.last = { r, res, cap, target: target.map(m => m.src.id), before, after };
   prefDirty = false;
   return { ...goal, by, opt, own, cur, pref, stay, keep6, candy, r, res, money, enough, before, after, up, later, target, idealGrade, swap, prize,
-    evoNow: r.start.filter(m => stageAt(m.src, m.lv) !== m.src), fed: r.team.filter(m => Object.keys(m.use).length), low: r.team.filter(m => m.lv < cap) };
+    gem: r.team.find(m => m.src.mg && !own.get(m.src.id)?.src.mg) || null, evoNow: r.start.filter(m => stageAt(m.src, m.lv) !== m.src), fed: r.team.filter(m => Object.keys(m.use).length), low: r.team.filter(m => m.lv < cap) };
 }
 
 // ---- 上半页：现在的阵容怎么样 ----
@@ -161,7 +169,7 @@ function drawNow() {
     el("h2", { textContent: "现在的阵容" }),
     el("div", { className: "score" }, el("div", {}, el("b", { textContent: say }), el("p", { textContent: `打${name}：现在约 ${g.now}%，都练到 Lv.${cap} 约 ${g.full}%。${lg ? "" : retryText(g.now)}` }))),
     gradeRow(g, left),
-    el("ul", { className: "tips" }, notes.filter(Boolean).map(t => el("li", { textContent: t }))), fresh ? null : el("p", { className: "hint", textContent: STALE }), autoNote(),
+    el("ul", { className: "tips" }, notes.filter(Boolean).map(t => el("li", { textContent: t }))), fresh ? null : el("p", { className: "hint", textContent: STALE }), autoNote(), gemReady(current).length ? el("p", { className: "note gemNote", textContent: `你有${gemReady(current).map(gemName).join("、")}还没用，上面没算它。用上以后怎么样，看下面“怎么调整”。` }) : null,
     el("details", { className: "fold", id: "eachMon" }, el("summary", { textContent: "每一只的作用" }), list(team.map((m, i) => {
       const x = mems[i], later = [...new Set(why[i].later)];
       return item(m.p, m.p.name, [`Lv.${m.lv}`, x.at.p !== m.p ? `，练上去会进化成${x.at.p.name}。${needTag(m.p, x.at.p)}` : "", later.length ? el("span", { className: "because", textContent: `往后打${later.slice(0, 2).join("、")}${later.length > 2 ? ` 等 ${later.length} 场` : ""}靠它。` }) : ""], points(x.score, m.p),
@@ -192,8 +200,8 @@ function tripDiff({ before: a, after: b, left, up }) {
   return el("details", { className: "fold", open: true }, el("summary", { textContent: `${state.region}剩下每一场，练满再打：${n || m ? [n && `${n} 场更好`, m && `${m} 场更难`].filter(Boolean).join("，") : "都差不多"}` }), tripTable(left, ["现在", "调整后"], [a.trip.map(x => x.rate), b.trip.map(x => x.rate)]));
 }
 // 一句话结论，放在最上面
-function planSay({ lg, before: a, after: b, up, evoNow, fed, low, by }) {
-  if (!up.length && !evoNow.length && !fed.length) return low.length ? `不用换人，继续练级就行：练满约 ${b.full}%。` : "现在的队伍就很好，不用动。";
+function planSay({ lg, before: a, after: b, up, evoNow, fed, low, by, gem }) {
+  if (!up.length && !evoNow.length && !fed.length && !gem) return low.length ? `不用换人，继续练级就行：练满约 ${b.full}%。` : "现在的队伍就很好，不用动。";
   const lead = by === "long" ? `平均长期分 ${a && a.long !== b.long ? `${a.long} → ` : ""}${b.long}。` : by === "region" && b.avg !== null ? `打通${state.region}平均 ${a && a.avg !== b.avg ? `${a.avg}% → ` : ""}${b.avg}%。` : "";
   return lead + (b.now >= 75 ? `照下面做完就能去打，约 ${b.now}%。` : b.now >= TRY ? `照下面做完约 ${b.now}%，有机会但还不稳${b.full > b.now + SLACK ? `，练满约 ${b.full}%` : ""}。${lg ? "" : retryText(b.now)}` : b.full >= 75 && low.length ? `照下面做完约 ${b.now}%，还要练级，练满约 ${b.full}%。` : `照下面做完约 ${b.now}%${b.full > b.now ? `，练满约 ${b.full}%` : ""}，还是不稳。`);
 }
@@ -278,7 +286,7 @@ function prefSay({ pref, keep6, stay, before, after, lg }) {
 }
 function drawPlan(d) {
   if (d.none) { finish("grow"); return $("#growOut").replaceChildren(el("p", { className: "note", id: "prefNone", textContent: "照这些要求凑不出队伍。在上面“想用谁、不想用谁”里取消几个再算。" })); }
-  const { lg, cap, foes, by, opt, cur, keep6, candy, r, before, after, up, later, target, idealGrade, swap, prize, evoNow, fed, low, pref, stay } = d;
+  const { lg, cap, foes, by, opt, cur, keep6, candy, r, before, after, up, later, target, idealGrade, swap, prize, evoNow, fed, low, pref, stay, gem } = d;
   const old = m => r.start[r.team.indexOf(m)], pct = m => m.xp >= 1 && m.lv < cap ? `（经验 ${Math.round(m.xp)}%）` : ""; // 同一种带了两只也不会认错
   const names = nameItems, row = plainRow, steps = []; let no = 0; const step = (t, ...k) => steps.push(el("h2", { textContent: `${++no}. ${t}` }), ...k.filter(Boolean));
   if (up.length) step(`换人，共 ${up.length} 只`, ...swapList(asTeam(cur), r.team, foes, secondFor(by), 9, (a, b) => !!a && pref.no(a) || pref.must.includes(b.src.id)), fed.length ? el("p", { className: "hint", textContent: "上面的数字已经算上了下面的进化和喂糖果。" }) : null);
@@ -286,6 +294,8 @@ function drawPlan(d) {
   if (Object.keys(r.buy).length) step(`去商店买，共 ${yen(r.spent)} 金币`, el("p", { textContent: `${names(r.buy)}。` }));
   if (fed.length) step("这样喂", list(fed.map(m => { const s0 = old(m), p0 = stageAt(m.src, s0.lv);
     return row(m.p, `${p0.name} Lv.${s0.lv} → ${m.p !== p0 ? m.p.name + " " : ""}Lv.${m.lv}`, `${pct(s0)}${m.use[RARE] && m.mid > s0.lv ? `先喂 ${names({ ...m.use, [RARE]: 0 })} 到 Lv.${m.mid}，再用神奇糖果×${m.use[RARE]}` : names(m.use)}${m.p !== p0 && !m.evo.length ? `，途中会进化${evoNeeds(p0, m.p) ? "。" + evoNeeds(p0, m.p) : ""}` : ""}`); })));
+  if (gem) { const g = gem.src.mg, b = byId.get(foeOf(g).base), ready = gem.p.mega;
+    step(ready ? `给${b.name}用超级石` : `${b.name}的超级石先留着`, list([row(armed(b, g), `${gemName(g)} → ${foeOf(g).name}`, ready ? "你有这颗，还没用。在游戏“收藏 → 超级石”里用在它身上，之后一直是 Mega，随时能取下，不花钱。上面的数字已经算上了。" : `等${gem.p.name}进化成${b.name}${b.item ? "" : `（Lv.${b.minLv}）`}就能用，练满的数字已经算上了。`)]), el("p", { className: "hint", textContent: "一队最多一只 Mega，这只最合适。" })); }
   const pin = state.berries.find(b => b.key === "pinap-berry");
   if (low.length) step(after.now >= 95 ? "打怪练级（可以不练）" : "剩下的靠打怪练", el("p", { textContent: `${low.map(m => `${m.p.name}还差 ${cap - m.lv} 级`).join("，")}。全部练到 Lv.${cap}，这一章约 ${after.full}%。练之前先吃经验果子（凰梨果）${pin?.qty != null ? `，你有 ${pin.qty} 个` : ""}：战斗经验 +25%，对糖果没用。` }));
   // 目标里还没换上的：写清楚替谁、差几级、要多少金币
@@ -302,10 +312,10 @@ function drawPlan(d) {
   finish("grow"); drawPref();
   const card = (p, lv, tag, was, id) => el("div", { className: "mem" }, pic(p), el("b", { textContent: p.name }), el("small", { textContent: was && was !== lv ? `Lv.${was} → ${lv}` : `Lv.${lv}` }), tag && el("span", { className: "tag have-yes", textContent: tag }),
     keep6 ? null : pref.must.includes(id) ? el("small", { textContent: "你指定的" }) : el("button", { className: "nope", textContent: "不想用", ariaLabel: `不想用${p.name}，重新算`, onclick: () => { setPref(id, "skip"); regrow(); } }));
-  const changed = up.length || evoNow.length || fed.length;
+  const changed = up.length || evoNow.length || fed.length || gem;
   $("#growOut").replaceChildren(...[
     el("h2", { textContent: changed ? "调整后的阵容" : keep6 || candy === "none" ? "照你选的，没有别的要做" : "不用调整" }), el("p", { id: "planSay", textContent: planSay(d) }),
-    changed || !cur.length ? el("div", { className: "lineup" }, r.team.map(m => card(m.p, m.lv, cur.length && !opt.current.includes(m.src.id) ? "换上" : m.p !== m.src ? "进化" : m.lv !== old(m).lv ? "升级" : null, old(m).lv, m.src.id))) : null,
+    changed || !cur.length ? el("div", { className: "lineup" }, r.team.map(m => card(m.p, m.lv, cur.length && !opt.current.includes(m.src.id) ? "换上" : m === gem && m.p.mega && m.p === m.src ? "用超级石" : m.p !== m.src ? "进化" : m.lv !== old(m).lv ? "升级" : null, old(m).lv, m.src.id))) : null,
     prefSay(d), compareTable(d), tripDiff(d), warnFull ? el("p", { className: "note", id: "warnFull", textContent: warnFull }) : null,
     changed && low.length ? el("p", { className: "hint", textContent: "“马上打”是换人、进化、喂完糖果就去，不算之后打怪练的级。" }) : null,
     swap ? el("p", { id: "swapSay", className: "note" }, swap.win ? ["要是愿意换，练满后约能到 ", el("b", { textContent: `${swap.rate}%` }), `：换上${swap.ins.map(m => m.src.name).join("、")}。想看怎么换，上面选“可以换”。`] : "这一章换人也不会更好，用现在的六只就行。") : null,

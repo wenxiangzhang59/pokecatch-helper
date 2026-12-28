@@ -37,15 +37,18 @@ const strongVs = p => TYPES.map((_, t) => t).filter(t => p.types.some(a => EFF[a
 
 // 自己养过的：进阶每级六项能力都 ×1.15、升级要的经验 ×1.5；口味喜欢的能力加、讨厌的减（血不受影响）。对手没有这些，所以给自己那只单独做一份，进化以后还在
 // t：口味给 攻击、防御、特攻、特防、速度 各加百分之几，没有就是 null。u 是缓存用的编号，key 是传给后台计算时用的名字
-const mineMemo = new Map(), keyOf = p => p.key || p.id, byKey = k => { if (typeof k === "number") return byId.get(k); const [id, r, t] = k.split("|"); return mineOf(byId.get(+id), +r, t ? t.split(",").map(Number) : null); }, needOf = (p, lv) => xpNeed(lv) * 1.5 ** (p.rank || 0);
+const mineMemo = new Map(), keyOf = p => p.key || p.id, byKey = k => { if (typeof k === "number") return byId.get(k); const [id, r, t, g] = k.split("|"); return mineOf(byId.get(+id), +r, t ? t.split(",").map(Number) : null, +g || 0); }, needOf = (p, lv) => xpNeed(lv) * 1.5 ** (p.rank || 0);
 let mineNo = 2000;
-function mineOf(p, r, t) {
-  r = Math.min(5, Math.max(0, Math.floor(r || 0))); if (!p || p.key || !r && !t) return p;
-  const key = `${p.id}|${r}|${t ? t.join() : ""}`; let q = mineMemo.get(key); if (q) return q;
+// g：Mega 编号，已经是 Mega，或者打算给它用超级石。编号 id 还是原来那只，到了最终形态才换成 Mega 的能力、属性和招式；mg 一路带着，用来保证一队最多一只
+function mineOf(p, r, t, g = 0) {
+  const to = g && megaFoe.get(g); if (!to || !p || !isFrom(byId.get(to.base), p.id)) g = 0;
+  r = Math.min(5, Math.max(0, Math.floor(r || 0))); if (!p || p.key || !r && !t && !g) return p;
+  const key = `${p.id}|${r}|${t ? t.join() : ""}${g ? "|" + g : ""}`, on = g && to.base === p.id; let q = mineMemo.get(key); if (q) return q;
   q = Object.create(p); mineMemo.set(key, q); const mul = [1, ...(t || [0, 0, 0, 0, 0]).map(x => 1 + x / 100)].map(x => x * 1.15 ** r);
-  for (const [k, v] of Object.entries({ rank: r, taste: t, key, u: mineNo++, mul })) Object.defineProperty(q, k, { value: v });
-  Object.defineProperty(q, "next", { value: p.next.map(x => mineOf(x, r, t)) }); return q;
+  for (const [k, v] of Object.entries({ rank: r, taste: t, key, u: mineNo++, mul, mg: g, ...(on ? { mega: true, base: p.id, name: to.name, types: to.types, stats: to.stats, bst: to.bst, n: to.n } : {}) })) Object.defineProperty(q, k, { value: v });
+  Object.defineProperty(q, "next", { value: on ? [] : p.next.map(x => mineOf(x, r, t, g)) }); return q;
 }
+const armed = (p, g) => mineOf(byId.get(p.id), p.rank, p.taste, g), twoMega = (t, of) => t.filter(m => of(m).mg).length > 1;
 // 能力值、伤害、血量、招式都照游戏的公式
 const statMemo = new Map(), dmgMemo = new Map();
 function stat(p, lv, i) {
@@ -166,7 +169,7 @@ function pickTeam(pool, foes, { oneLegend = true } = {}) {
     return { ...m, v, avg: v.reduce((a, b) => a + b, 0) / v.length };
   });
   const ok = (team, m) => !team.some(t => t.p.family === m.p.family) &&
-    !(oneLegend && m.p.legend && team.some(t => t.p.legend));
+    !(oneLegend && m.p.legend && team.some(t => t.p.legend)) && !(m.p.mg && team.some(t => t.p.mg));
   // 每个对手都有人能打 + 整体强度
   const value = team => foes.reduce((s, _, i) => {
     const top = team.map(t => t.v[i]).sort((a, b) => b - a);
@@ -327,7 +330,7 @@ function memberScore(m, foes) {
   const avg = v.reduce((a, b) => a + b, 0) / v.length;
   return { score: Math.round(Math.max(0, Math.min(100, 50 + 20 * (0.6 * avg + 0.4 * Math.max(...v))))), beats: v.filter(x => x > 0).length };
 }
-const teamOk = (team, oneLegend) => new Set(team.map(m => m.p.family)).size === team.length && !(oneLegend && team.filter(m => m.p.legend).length > 1);
+const teamOk = (team, oneLegend) => new Set(team.map(m => m.p.family)).size === team.length && !(oneLegend && team.filter(m => m.p.legend).length > 1) && !twoMega(team, m => m.p);
 
 // 每步换提升最大的一处，直到提升不明显。候选的 lv 是上场等级
 function improve(team, cand, foes, { oneLegend = true, steps = 3, minGain = 4, must = [] } = {}) {
@@ -355,7 +358,7 @@ const isFrom = (p, id) => { for (let x = byId.get(p.id); x; x = byId.get(x.from)
 const tied = (p, id) => isFrom(p, id) || finals(p).every(f => isFrom(f, id));
 // 把指定要用的 must 放进队里（换下同家族的、多出来的传说，或者 worth 最低的），空位再用 worth 最高的补满。fill=false 就不补
 function seatTeam(t, pool, must, worth, oneLegend = true, fill = true) {
-  const of = m => m.src || m.p, clash = (a, b) => of(a).family === of(b).family || oneLegend && of(a).legend && of(b).legend; let out = [...t];
+  const of = m => m.src || m.p, clash = (a, b) => of(a).family === of(b).family || oneLegend && of(a).legend && of(b).legend || of(a).mg && of(b).mg; let out = [...t];
   for (const id of must) {
     const c = pool.find(m => of(m).id === id); if (!c || out.some(m => of(m).id === id)) continue;
     const free = out.filter(m => !must.includes(of(m).id)), hit = free.filter(m => clash(m, c)), drop = hit.length || out.length < 6 ? hit : free.length ? [free.reduce((a, b) => worth(b) < worth(a) ? b : a)] : [];
@@ -391,7 +394,7 @@ function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS, must = [
   // 单只分数的加成按守关战总量缩放，只看一个地区时不会喧宾夺主
   const sum = a => a.reduce((s, l) => s + Math.max(...l[2].map(x => x[1])), 0), bonus = 25 * sum(leaders) / sum(LEADERS);
   const value = t => leaders.reduce((s, _, k) => { const x = t.map(c => c.v[k]).sort((a, b) => b - a); return s + x[0] + 0.6 * (x[1] || 0) + 0.4 * (x[2] || 0) + 0.2 * (x[3] || 0); }, 0) + t.reduce((s, c) => s + bonus * scoreOf(c.m.src), 0);
-  const ok = (t, c) => !t.some(x => x.m.src.family === c.m.src.family) && !(oneLegend && c.m.src.legend && t.some(x => x.m.src.legend));
+  const ok = (t, c) => !t.some(x => x.m.src.family === c.m.src.family) && !(oneLegend && c.m.src.legend && t.some(x => x.m.src.legend)) && !(c.m.src.mg && t.some(x => x.m.src.mg));
   const team = cand.filter(c => must.includes(c.m.src.id));
   while (team.length < 6) {
     let best = null;
@@ -421,7 +424,7 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
     }
     memo.set(key, { v, done: q === n }); return v;
   };
-  const ok = t => new Set(t.map(m => m.src.family)).size === t.length && !(oneLegend && t.filter(m => m.src.legend).length > 1);
+  const ok = t => new Set(t.map(m => m.src.family)).size === t.length && !(oneLegend && t.filter(m => m.src.legend).length > 1) && !twoMega(t, m => m.src);
   let mine = current.map(id => pool.find(m => m.src.id === id)).filter(Boolean); if (fix && current.length === 6) mine = seatTeam(mine, pool, must, m => scoreOf(m.src), oneLegend);
   const starts = [longTeam(pool, scoreOf, { oneLegend, leaders, must }), longTeam(pool, longScore, { oneLegend, must })];
   const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 24);
@@ -676,15 +679,16 @@ const rareWorth = (lv, badges, done = 0) => Math.round((xpNeed(lv) - done) * Mat
 // 换人要有明显好处才换；眼前这一章原来能过的，不会为了长远变得过不去
 // fence(team)：不许变差的几项一共掉了多少，掉得多的方案基本选不上
 // block(team)：看重的那项变差了，除非没别的可选，否则不要
+// arm(队伍)：手上有超级石时，给其中一只用上的各种版本，也一起比
 // stay：现在的队伍能不能原样留着（你说了不用其中某只，就不行）
-function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1, fence = null, stay = true, block = null } = {}) {
-  const seen = new Set(), key = t => t.map(m => m.src.id).sort((a, b) => a - b).join(), cur = current.length ? winRate(current.map(m => ({ p: m.src, lv: m.lv })), foes, SIM.mid) : 0;
+function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1, fence = null, stay = true, block = null, arm = null } = {}) {
+  const seen = new Set(), key = t => t.map(m => keyOf(m.src)).sort().join(), cur = current.length ? winRate(current.map(m => ({ p: m.src, lv: m.lv })), foes, SIM.mid) : 0;
   const tryOut = (t, lead) => {
     const r = spendOn(t, foes, cap, res, lead), rate = winRate(r.team, foes, SIM.mid), far = goal ? goal(r.team) : 0;
-    const swaps = current.length ? t.filter(m => !current.includes(m)).length : 0, floor = Math.min(cur, 95);
-    return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - (fence && t !== current ? 4 * fence(r.team) : 0) - (block && t !== current && block(r.team) ? 1000 : 0) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * now * r.power - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
+    const swaps = current.length ? t.filter(m => !current.some(x => x.src.id === m.src.id)).length : 0, stone = t.find(m => m.src.mg && !current.includes(m)), floor = Math.min(cur, 95);
+    return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - (fence && t !== current ? 4 * fence(r.team) : 0) - (block && t !== current && block(r.team) ? 1000 : 0) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * now * r.power + (stone ? 0.1 + memberScore(atFull(stone.src, stone.lv, cap), foes).score / 1000 : 0) - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
   };
-  let top = [...(stay ? [current] : []), ...teams].filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => tryOut(t, [])).sort((a, b) => b.s - a.s)[0];
+  let top = [...(stay ? [current] : []), ...teams].flatMap(t => arm ? [t, ...arm(t)] : [t]).filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => tryOut(t, [])).sort((a, b) => b.s - a.s)[0];
   // 上面是一点点往上加，糖果会先把钱花光。所以再试试先留钱买进化道具，更好才换
   for (let lead = [], n = 0; top && n < 2; n++) {
     let best = null; const paid = lead.reduce((a, [, q]) => a + ((res.items[q.item] || 0) > 0 ? 0 : EVO_ITEMS[q.item][1]), 0);
@@ -712,7 +716,7 @@ function swapSome(cur, target, ins, worth) {
 function partSwaps(cur, target, worth, oneLegend = true) {
   const ins = target.filter(m => !cur.some(x => x.src.id === m.src.id)), grow = a => a.map((_, i) => a.slice(0, i + 1));
   return [...ins.map(m => [m]), ...grow([...ins].sort((a, b) => b.lv - a.lv)), ...grow([...ins].sort((a, b) => worth(b.src) - worth(a.src)))]
-    .map(x => swapSome(cur, target, x, worth).team).filter(t => new Set(t.map(m => m.src.family)).size === t.length && !(oneLegend && t.filter(m => m.src.legend).length > 1));
+    .map(x => swapSome(cur, target, x, worth).team).filter(t => new Set(t.map(m => m.src.family)).size === t.length && !(oneLegend && t.filter(m => m.src.legend).length > 1) && !twoMega(t, m => m.src));
 }
 // 把“一队换一队”拆成一对一对：每次挑作用最大的那一对，方便只采纳前几个
 // from / to：[{src, p, lv}]，留下来的那几只用 to 里的状态

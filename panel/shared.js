@@ -97,15 +97,21 @@ function reason(m, foes) {
 const capFor = foes => state.region === "自定义" ? Math.max(...foes.map(f => f.lv)) : capOf(leadersLeft()[0]);
 // 我有哪些、现在几级：每种取等级最高、能用的那一只，队伍里的以队伍读到的为准。所有页面都从这里取
 // unk：没读到等级。current：队伍，按位置
-const mineSrc = m => mineOf(byId.get(m.id), m.rank, m.taste), ownPower = m => (m.lv || 1) * 1.15 ** (m.rank || 0); // 同一种有好几只时，比等级和进阶
+const mineSrc = m => mineOf(byId.get(m.id), m.rank, m.taste, m.mega), ownPower = m => (m.lv || 1) * 1.15 ** (m.rank || 0) * (m.mega ? 1.25 : 1); // 同一种有好几只时，比等级和进阶
 function myMons(cap) {
   const own = new Map(); for (const [id, lv] of Object.entries(state.box)) own.set(+id, { src: byId.get(+id), lv: lv || 1, xp: 0, unk: !lv });
-  for (const m of Object.values(state.mons)) { const o = own.get(m.id), v = ownPower(m); if (o && !m.lock && m.lv && v > (o.v || 0)) Object.assign(o, { src: mineSrc(m), lv: m.lv, xp: m.xp || 0, unk: false, v }); }
-  const current = state.team.map(m => { const lv = m.lv || state.box[m.id]; return { src: mineSrc(m), lv: lv || cap, xp: m.xp || 0, unk: !lv }; });
+  for (const m of Object.values(state.mons)) { const o = own.get(m.id), v = ownPower(m); if (o && !m.lock && m.lv && v > (o.v || 0)) Object.assign(o, { src: mineSrc(m), lv: m.lv, xp: m.xp || 0, unk: false, shiny: !!m.shiny, v }); }
+  const current = state.team.map(m => { const lv = m.lv || state.box[m.id]; return { src: mineSrc(m), lv: lv || cap, xp: m.xp || 0, unk: !lv, shiny: !!m.shiny }; });
   for (const id of new Set(state.team.map(m => m.id))) own.set(id, current.filter(m => m.src.id === id).reduce((a, b) => b.lv > a.lv ? b : a));
   for (const m of [...own.values(), ...current]) if (m.lv >= cap) m.xp = 0;
   return { own, current, mine: oneEach([...own.values()], cap, new Set(state.team.map(m => m.id))) };
 }
+// 手上没用掉的超级石里，这一只能用哪几颗：Mega 编号。普通石头只给普通的用，异色石头只给异色的用
+const gemsFor = m => m.unk || m.src.mg ? [] : (m.shiny ? state.gems.s : state.gems.n).map(k => MEGA_GEMS[k]).filter(g => g && isFrom(byId.get(foeOf(g).base), m.src.id));
+const gemName = g => `${byId.get(foeOf(g).base).name}的超级石${foeOf(g).name.match(/[ＸＹ]$/)?.[0] || ""}`;
+// 队里有谁现在就能用上手里的超级石（已经有一只 Mega 就不用提）
+const gemReady = t => t.some(m => m.src.mg) ? [] : t.flatMap(m => gemsFor(m).filter(g => foeOf(g).base === m.src.id));
+const gemNote = () => { const g = gemReady(myMons(currentFoes().length ? capFor(currentFoes()) : 100).current); return g.length ? el("div", { className: "note gemNote" }, el("p", { textContent: `你有${g.map(gemName).join("、")}还没用。上面是没用石头的数字：先在游戏“收藏 → 超级石”里用上${g.length > 1 ? "一颗（一队最多一只 Mega）" : ""}，再来算一次。` })) : null; };
 const fullOf = (m, cap) => atFull(m.src, m.unk ? cap : m.lv, cap);
 const genNow = () => Math.max(1, REGIONS.indexOf(state.region) + 1 || 6);
 // 一行一只，点开看细节
