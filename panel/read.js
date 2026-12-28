@@ -58,7 +58,7 @@ function collectGame() {
 }
 // 读游戏存在这个浏览器里的存档。只读这一项，只挑下面这些内容带回来：宝可梦、队伍、伙伴、金币、道具、果子、打到第几章
 // 从不写入；登录信息存在别的项里，不碰；团体战、抽取之类的记录也不带回来
-function collectSave(evoItems) {
+function collectSave(evoItems, keyItems = []) {
   try {
     const text = localStorage.getItem("gachamon-save-v1"); if (!text) return null;
     const s = JSON.parse(text), z = s?.fmt === 2 && s.mz, num = v => Number.isFinite(v) ? v : 0;
@@ -73,7 +73,9 @@ function collectSave(evoItems) {
     if (!list.length) return null;
     return { mons: list, team: (s.team || []).map(String), buddy: s.buddy?.uid ? String(s.buddy.uid) : "", money: Number.isFinite(s.money) ? s.money : null,
       items: Object.fromEntries(Object.entries(s.items || {}).filter(x => Number.isFinite(x[1]))), buffs: Object.values(s.buffs || {}).filter(b => b?.key && Number.isFinite(b.until) && (!b.side || !s.link || b.side === s.link.side)).map(b => ({ key: b.key, until: b.until })),
-      link: s.link ? { to: s.link.to, side: s.link.side } : null, chapter: s.adv?.chapter ?? null, unlocked: s.adv?.unlocked ?? null, autoSwitch: s.autoSwitch !== false, gems: { n: Object.entries(s.mega?.g || {}), s: Object.entries(s.mega?.s || {}) }, dex: Object.keys(s.dex || {}).map(Number).filter(Boolean), found: evoItems.filter(k => s.adv?.gifts?.[k]) }; // found：哪些进化道具已经在冒险里找到过，找到过商店才卖
+      link: s.link ? { to: s.link.to, side: s.link.side } : null, chapter: s.adv?.chapter ?? null, unlocked: s.adv?.unlocked ?? null, autoSwitch: s.autoSwitch !== false, gems: { n: Object.entries(s.mega?.g || {}), s: Object.entries(s.mega?.s || {}) }, dex: Object.keys(s.dex || {}).map(Number).filter(Boolean), found: evoItems.filter(k => s.adv?.gifts?.[k]),
+      hunt: { own: [...new Set(list.map(m => +m.id))], tries: { ...s.legTries }, doors: Object.keys(s.zoneDoors || {}).filter(k => s.zoneDoors[k]), badges: s.adv?.badges || [], ko: num(s.stats?.ko), tally: Object.fromEntries(Object.entries(s.stats?.byReg || {}).map(([k, v]) => [k, num(v?.trainers)])), eggs: Number.isFinite(s.adv?.questFrom?.["legend:716"]) ? Math.max(0, num(s.stats?.hatched) - s.adv.questFrom["legend:716"]) : 0,
+        elite: Object.fromEntries(Object.entries(s.elite || {}).map(([k, v]) => [k, num(v?.r ? v.r.t : v?.t)])), keys: Object.fromEntries(keyItems.map(k => [k, num(s.items?.[k]) + num(s.link?.stash?.items?.[k])])) } }; // found：哪些进化道具已经在冒险里找到过，找到过商店才卖
   } catch { return null; }
 }
 // 只看交换页有没有变（选了哪只、列了几个、点开了谁），变了才认真读一遍
@@ -120,6 +122,7 @@ async function readPage(btn, ok) {
 }
 const wrongPage = (btn, g, ok) => warn(btn, el("b", { textContent: `游戏现在停在“${g.where}”页，这里读不了` }), el("p", { textContent: `${ok.map(k => PAGE[k].go).join("，或者")}，再点一次。` }));
 const chapKey = () => leagueAt() ? `${state.region}|联盟` : `${state.region}|${state.leader}`; // 联盟会自己往下打，算同一件事
+const REG_ZH = { kanto: "关都", johto: "城都", hoenn: "丰缘", sinnoh: "神奥", unova: "合众", kalos: "卡洛斯" };
 // 把存档里的内容记下来。每次都是全部，直接换掉旧的
 function takeSave(g, s) {
   const onSide = m => !s.link || (s.link.side === "from" ? m.reg !== s.link.to : m.reg === s.link.to), at = parseChapter(g.title), reg = at?.region || state.region;
@@ -133,7 +136,8 @@ function takeSave(g, s) {
   const gemOk = !s.link || (s.link.side === "from") !== (s.link.to === "kalos"), left = a => gemOk ? (a || []).filter(([k, v]) => MEGA_GEMS[k] && +v?.[0] > 0).map(([k]) => k) : [];
   state.gems = { n: left(s.gems?.n), s: left(s.gems?.s) };
   if (s.money !== null) state.money = s.money;
-  state.items = Object.fromEntries([...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)].map(k => [k, s.items[k] || 0])); state.itemsAt = Date.now(); state.found = s.found; state.autoOff = s.autoSwitch === false; state.dex = s.dex || [];
+  state.items = Object.fromEntries([...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)].map(k => [k, s.items[k] || 0])); state.itemsAt = Date.now(); state.found = s.found; state.autoOff = s.autoSwitch === false; state.dex = s.dex || []; state.link = s.link ? { to: REG_ZH[s.link.to] || "", side: s.link.side } : null;
+  if (s.hunt) { const first = !state.hunt?.badges?.includes(BADGE.卡洛斯) && s.hunt.badges.includes(BADGE.卡洛斯); state.hunt = { ...s.hunt, dex: state.dex }; if (first && state.mode !== "hunt") state.modeAsk = true; drawMode(); }
   // 最远打到第几章。章节号之间就差这么多；超出这个地区，说明这个地区打完了
   const no = +(g.title.match(/(\d+)/) || [])[1];
   if (at && no && s.unlocked !== null && s.chapter !== null) {
@@ -144,7 +148,7 @@ function takeSave(g, s) {
   rebuildBox(); syncBerries(s.buffs, s.items);
 }
 async function loadSave(tabId) {
-  const [x] = await chrome.scripting.executeScript({ target: { tabId }, func: collectSave, args: [Object.keys(EVO_ITEMS)] }); return x?.result || null;
+  const [x] = await chrome.scripting.executeScript({ target: { tabId }, func: collectSave, args: [Object.keys(EVO_ITEMS), Object.keys(HUNT_ITEMS)] }); return x?.result || null;
 }
 async function runInGame(btn) {
   const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || ""));
@@ -162,7 +166,7 @@ async function runInGame(btn) {
     if (g.mood >= 0) { state.mood = { lv: g.mood, at: Date.now() }; drawMood(); }
     if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
     save(); // 先记下来，后面附带的步骤出错也不影响
-    if (g.saved) for (const after of [backFromAfk, freshAfk, renderDex]) try { after(); } catch (e) { console.warn("读到了，但后续更新出错", after.name, e); }
+    if (g.saved) for (const after of [backFromAfk, freshAfk, renderDex, () => !$("#hunt").hidden && drawHunt()]) try { after(); } catch (e) { console.warn("读到了，但后续更新出错", after.name, e); }
     save(); return g;
   } catch (e) { console.warn(e); if (btn) warn(btn, el("b", { textContent: "读取失败" }), el("p", { textContent: "刷新一下游戏页面，再点一次。" })); else toast("读取失败：刷新游戏页后再试"); return null; }
 }

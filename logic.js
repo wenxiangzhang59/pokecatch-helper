@@ -223,7 +223,7 @@ function rowOf(seg, m) { // 自己这一只对这一段里每个可能的对手�
     const out = k === j, b = seg.pool[j], x = out ? m : b, y = out ? b : m, f = out ? me[3] : foe[j][3], h = bestHit(x.p, x.lv, y.p, y.lv);
     o.D[k] = h.d; o.AC[k] = h.ac; o.PH[k] = h.ph ? 1 : 0; o.TV[k] = h.pw * h.e; o.HOT[k] = h.t === 9 ? 1 : 0; o.LO[k] = least(h.d, f); if (h.alt) { o.AD[k] = h.alt.d; o.AA[k] = h.alt.ac; o.AP[k] = h.alt.ph ? 1 : 0; o.LA[k] = least(h.alt.d, f); }
     if (h.fx && (h.fx[0] === "t" || canSick(y.p, SICK[h.fx[0]]))) { o.FX[k] = SICK[h.fx[0]]; o.FP[k] = h.fx[1]; }
-    const c = (out ? mine : kinds[j]).map(m => [SICK[m.fx[0]], m.fx[1]]).filter(m => canSick(y.p, m[0])); o.CAST[k] = c.length ? c : null;
+    const c = (out ? mine : kinds[j]).filter(m => eff(m.t, y.p.types)).map(m => [SICK[m.fx[0]], m.fx[1]]).filter(m => canSick(y.p, m[0])); o.CAST[k] = c.length ? c : null;
     const turns = Math.max(1, (out ? foe[j][0] : me[0]) / (Math.max(1, Math.floor(h.d * 0.925)) * h.ac)); if (out) o.OUT[j] = turns; else { o.IN[j] = turns; o.WK[j] = h.e >= 4 ? 2 : h.e >= 2 ? 1 : 0; }
   }
   // 游戏派谁上场：看“它打倒我要几下 ÷ 我打倒它要几下”，不管现在剩多少血；已经在场上的略占便宜，免得换来换去

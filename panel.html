@@ -13,6 +13,7 @@
     <div id="ctxText"></div>
     <button id="readChapter" class="primary" title="把你的宝可梦、队伍、背包、果子和进度全部更新一遍">读取游戏</button>
   </div>
+  <div id="mode" role="group" aria-label="模式"><button data-mode="road">推图</button><button data-mode="hunt">收集</button></div>
   <nav role="tablist">
     <button role="tab" data-tab="guide">指引</button>
     <button role="tab" data-tab="team">队伍</button>
@@ -21,6 +22,7 @@
     <button role="tab" data-tab="berry">提醒</button>
   </nav>
 </div>
+<div id="modeAsk" class="note" hidden></div>
 <details id="foeBox" class="fold"><summary>对手阵容</summary>
   <div id="foes"></div>
   <div class="row">
@@ -32,7 +34,7 @@
 <div id="chapterOut" aria-live="polite"></div>
 
 <section id="guide" hidden>
-  <p class="lead">小参谋会读你的游戏存档，帮你挑队伍、挑交换。只看不改，也不会替你点游戏。跟着下面做一遍就会用了。</p>
+  <p class="lead" id="guideLead">小参谋会读你的游戏存档，帮你挑队伍、挑交换。只看不改，也不会替你点游戏。跟着下面做一遍就会用了。</p>
   <ol id="steps"></ol>
   <details class="fold"><summary>这些词是什么意思</summary>
     <dl>
@@ -43,6 +45,7 @@
       <dt>地区分（如“神奥”）</dt><dd>在这个地区，从你正在打的这一章往后好不好用。想先打通这个地区就看它。</dd>
       <dt>长期分</dt><dd>养成最终形态以后，放到全部六个地区来看值不值得养。同一只进化前后分数一样。没算地区锁定。80 以上值得长期养，50 以下当过渡用。</dd>
       <dt>推荐度</dt><dd>交换值不值：得到的那只对你有多大用，减去给出那只有多心疼。50 是不赚不亏，越高越值。</dd>
+      <dt>推图、收集</dt><dd>最上面的两个按钮。推图：一章一章打通关，队伍页按对手配队。收集：通关以后抓神兽，队伍页按你选的神兽配队。其他几页两边一样。</dd>
       <dt>剪影</dt><dd>你还没在图鉴登记的宝可梦，游戏里只显示黑影。这里会告诉你是谁，并把剪影和真身并排放，方便你去页面上找。</dd>
       <dt>绿框</dt><dd>你手上有对方想要的，现在就能换。</dd>
     </dl>
@@ -91,6 +94,13 @@
     <label class="check"><input type="checkbox" id="oneLegend" checked> 最多 1 只传说（精英、联盟的规则）</label>
     </div></details>
   <div id="growOut" aria-live="polite"></div>
+</section>
+
+<section id="hunt" hidden>
+  <p class="lead">想抓哪只神兽，就从你的宝可梦里挑打它最好的六只。</p>
+  <label class="pickHunt">抓谁 <select id="huntPick"></select></label>
+  <button id="huntGo" class="primary wide">读最新的，重新算</button>
+  <div id="huntOut" aria-live="polite"></div>
 </section>
 
 <section id="trade" hidden>
@@ -145,6 +155,7 @@
     <fieldset id="dexView" class="seg"><legend>看哪些</legend>
       <label><input type="radio" name="dexv" value="here"><span>这一地区</span></label>
       <label><input type="radio" name="dexv" value="mine"><span>我的宝可梦</span></label>
+      <label><input type="radio" name="dexv" value="legend"><span>神兽</span></label>
     </fieldset>
     <div id="dexGrid"></div>
   </div>
@@ -204,6 +215,8 @@
 <script src="long.js"></script>
 <script src="where.js"></script>
 <script src="logic.js"></script>
+<script src="hunt.js"></script>
+<script src="boss.js"></script>
 <script src="panel/base.js"></script>
 <script src="panel/read.js"></script>
 <script src="panel/shared.js"></script>
@@ -211,6 +224,7 @@
 <script src="panel/trade.js"></script>
 <script src="panel/dex.js"></script>
 <script src="panel/remind.js"></script>
+<script src="panel/hunt.js"></script>
 <script src="panel/guide.js"></script>
 <script src="panel.js"></script>
 </body>

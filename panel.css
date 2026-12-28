@@ -151,3 +151,11 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 #goalOwn{display:block;margin:6px 0}#goalOwn[hidden]{display:none}#goalPct{width:66px;text-align:center}
 #goalPick{margin-top:6px}
 .prefgrid .want{border:2px solid light-dark(#3f8f52,#5fa56d);background:light-dark(#e4f3e7,#22382a)}.prefgrid .skip{border:2px solid light-dark(#b0493f,#c96a60);background:light-dark(#f8e7e5,#3a2523)}.prefgrid .skip .pic{opacity:.45}.prefgrid .want small,.prefgrid .skip small{color:var(--text);font-weight:600}#prefSum b{color:var(--text)}#prefFind{width:100%;margin:4px 0}.nope{margin-top:3px;padding:1px 8px;font-size:12px;color:var(--mute)}#prefSay p{margin:2px 0}
+
+/* 收集模式 */
+#mode{display:flex;margin:2px 14px 4px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+#mode button{flex:1;border:0;border-radius:0;background:none;padding:3px 0;font-size:13px;color:var(--mute)}#mode button[aria-pressed=true]{background:var(--main);color:var(--on);font-weight:700}
+#modeAsk{max-width:532px;margin:10px 14px}#modeAsk button{margin:4px 8px 2px 0}
+.pickHunt{display:flex;align-items:center;gap:10px;margin:0 0 8px;white-space:nowrap;font-size:13px;color:var(--mute)}.pickHunt select{flex:1;color:var(--text);font-size:14px}
+.lrow{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:0;background:none;text-align:left;white-space:normal}.lrow+.lrow{border-top:1px solid var(--line)}.lrow:hover{background:light-dark(#f4f5f1,#2d313a)}.lrow .arrow{color:var(--mute)}
+#huntOut .why .because{color:var(--mute)}#huntOut .why details{font-size:13px}
