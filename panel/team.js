@@ -109,7 +109,7 @@ function planTeam() {
   const from = stay ? cur : near, base = stay ? before : grade(near);
   // 长远的目标阵容：不计花费，都练满。比现在的队伍差的不要
   const ideal = keep6 ? [] : back(by === "region" ? conquerTeam(all99, left, localOf, longOf, opt) : by === "long" ? longTeam(all99, longOf, opt) : by === "mix" ? balancedTeam(all99, foes, longOf, opt).team : []);
-  const idealGrade = ideal.length ? grade(ideal) : null, target = idealGrade && (!base || !fallOf(base, idealGrade, aim.keep)) ? ideal : [];
+  const idealGrade = ideal.length ? grade(ideal) : null, target = idealGrade && (!base || !fallOf(base, idealGrade, aim.keep) && !lostMain(base, idealGrade, aim.main)) ? ideal : [];
   // 要比的几种：按现在到练满的不同等级各挑一队；往目标阵容只换一部分
   // 别的“看重”会挑的队伍也拿来比，免得选了这一种反而不如那一种
   const others = keep6 || by === "now" ? [] : [...(by === "mix" ? [] : [back(balancedTeam(all99, foes, longOf, opt).team)]), ...(by === "long" ? [] : [back(longTeam(all99, longOf, opt))])];
@@ -117,7 +117,7 @@ function planTeam() {
   let teams = [...(stay ? [] : [near, ...tries]), ...(ideal.length ? [ideal] : []), ...others, ...(keep6 ? [] : [0, 2, 5, 10, 99].map(k => back(recommend(pool(k), foes, opt)?.team || [])))].filter(t => t.length && t.every(m => !m.unk));
   if (pref.on && !keep6) { teams = teams.filter(pref.ok); some.splice(0, some.length, ...some.filter(pref.ok)); if (!teams.length && (!stay || !cur.length)) return { none: true }; }
   const longAvg = ms => ms.reduce((a, m) => a + longOf(m.src), 0) / ms.length, memo = new Map(), quick = ms => { const k = ms.map(m => `${keyOf(m.p || m.src)}:${m.lv}`).join(); if (!memo.has(k)) memo.set(k, grade(ms, SIM.mid)); return memo.get(k); };
-  const rule = { current: cur, stay, fence: base && aim.keep.length ? t => fallOf(base, quick(t), aim.keep) : null,
+  const rule = { current: cur, stay, block: base ? t => lostMain(base, quick(t), aim.main) : null, fence: base && aim.keep.length ? t => fallOf(base, quick(t), aim.keep) : null,
     ...(by === "region" ? { now: 0.5, goal: t => 0.7 * quick(t).avg + 0.3 * quick(t).min } : by === "long" ? { now: 0.3, goal: longAvg } : by === "mix" ? { now: 1, goal: t => 0.5 * longAvg(t) + 0.3 * quick(t).full } : {}) };
   const money = state.budget ?? state.money ?? 0, res = { items: candy === "all" ? state.items : { ...state.items, [RARE]: 0, ...(candy === "none" ? Object.fromEntries(Object.keys(CANDY).map(k => [k, 0])) : {}) }, money, badges: candy === "none" ? -1 : badgesNow(), regions: REGIONS.slice(0, genNow()), shop: shopNow(), max: !state.thrift, ahead: left.slice(1, 4).flatMap(foesOf) };
   let r = boostPlan([...teams, ...some], foes, cap, res, rule), enough = null;

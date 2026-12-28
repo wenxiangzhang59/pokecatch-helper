@@ -474,6 +474,8 @@ const AIMS = {
 };
 const SLACK = 2; // 掉这么多以内算没变差，模拟本来就有一两个百分点的起伏
 const fallOf = (a, b, keys) => keys.reduce((n, k) => n + (a[k] === null || b[k] === null ? 0 : Math.max(0, a[k] - b[k] - SLACK)), 0);
+// 看重的那一项不许为了别的让步。长期分是定数，一分都不让；通关率留 1 个百分点给模拟起伏
+const lostMain = (a, b, key) => a[key] !== null && b[key] !== null && a[key] - b[key] > (key === "long" ? 0 : 1);
 // 不在盒子里、但很适合打这些对手的宝可梦
 function wishlist(owned, foes, lv, maxGen, n = 6) {
   const fam = new Set([...owned].map(id => byId.get(id).family));
@@ -673,13 +675,14 @@ const rareWorth = (lv, badges, done = 0) => Math.round((xpNeed(lv) - done) * Mat
 // 几套候选队伍（现在的队伍也算一套）各花一遍资源，按看重的目标比。goal(team) 0–100，now 是眼前这一章占的比重
 // 换人要有明显好处才换；眼前这一章原来能过的，不会为了长远变得过不去
 // fence(team)：不许变差的几项一共掉了多少，掉得多的方案基本选不上
+// block(team)：看重的那项变差了，除非没别的可选，否则不要
 // stay：现在的队伍能不能原样留着（你说了不用其中某只，就不行）
-function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1, fence = null, stay = true } = {}) {
+function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1, fence = null, stay = true, block = null } = {}) {
   const seen = new Set(), key = t => t.map(m => m.src.id).sort((a, b) => a - b).join(), cur = current.length ? winRate(current.map(m => ({ p: m.src, lv: m.lv })), foes, SIM.mid) : 0;
   const tryOut = (t, lead) => {
     const r = spendOn(t, foes, cap, res, lead), rate = winRate(r.team, foes, SIM.mid), far = goal ? goal(r.team) : 0;
     const swaps = current.length ? t.filter(m => !current.includes(m)).length : 0, floor = Math.min(cur, 95);
-    return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - (fence && t !== current ? 4 * fence(r.team) : 0) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * now * r.power - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
+    return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - (fence && t !== current ? 4 * fence(r.team) : 0) - (block && t !== current && block(r.team) ? 1000 : 0) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * now * r.power - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
   };
   let top = [...(stay ? [current] : []), ...teams].filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => tryOut(t, [])).sort((a, b) => b.s - a.s)[0];
   // 上面是一点点往上加，糖果会先把钱花光。所以再试试先留钱买进化道具，更好才换
