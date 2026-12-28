@@ -780,20 +780,21 @@ function* runMany(jobs, text) {
 }
 // 切走挂联盟：在当前房间练到有把握，回来打赢，停在下一个房间再挂。每个对手各要挂多久
 // want：几成把握（大于 100 是练到上限）。out：现在就走的话，挂多久、回来打谁
-function* awaySteps(team, list, from, top, want, { rate = 1, boost = () => 1, buddy = null, relay = true } = {}) {
-  const fit = t => t.map(m => ({ p: m.src, lv: m.lv })), at = (t, l) => winRate(fit(t), foesOf(l), SIM.mid), can = (t, l) => reaches(fit(t), foesOf(l), SIM.mid, want);
-  const train = function* (t, room, open, foe, off) {
-    const cap = capOf(list[open]), log = awayPlan(t, 0, 0, cap, list[room], { rate, boost: ms => boost(off + ms), buddy }); yield ""; const hit = want <= 100 ? log[firstReach(log, t => can(t, foe))] : null;
-    const end = hit || log[log.length - 1]; return { ms: end.ms, team: end.team, rate: at(end.team, foe), ok: !!hit || want > 100 };
+// aim：第几个对手 → 练到几成把握才回来打（101 是练满）
+function* awaySteps(team, list, from, top, aim, { rate = 1, boost = () => 1, buddy = null, relay = true } = {}) {
+  const fit = t => t.map(m => ({ p: m.src, lv: m.lv })), at = (t, l) => winRate(fit(t), foesOf(l), SIM.mid), can = (t, k) => reaches(fit(t), foesOf(list[k]), SIM.mid, aim(k));
+  const train = function* (t, room, open, k, off) {
+    const want = aim(k), cap = capOf(list[open]), log = awayPlan(t, 0, 0, cap, list[room], { rate, boost: ms => boost(off + ms), buddy }); yield ""; const hit = want <= 100 ? log[firstReach(log, t => can(t, k))] : null;
+    const end = hit || log[log.length - 1]; return { ms: end.ms, team: end.team, rate: at(end.team, list[k]), ok: !!hit || want > 100 };
   };
   const steps = []; let t = team, off = 0, room = from; // room：切走时人在哪个房间。打赢上一个要等的，才会走到下一个
   for (let k = from; k < list.length; k++) {
     yield `算切走要挂多久（${k - from + 1}/${list.length - from}）`;
-    let s = yield* train(t, room, Math.max(room, top), list[k], off); if (!s.ok && room < k) s = yield* train(t, k, Math.max(k, top), list[k], off); // 前面房间的上限不够，得先走到这里再挂
-    if (s.ms) room = k + 1; steps.push({ k, ms: s.ms, rate: s.rate, ok: s.ok || s.rate >= Math.min(want, 90) }); t = s.team; off += s.ms; }
-  const next = steps.find(s => s.ms > 0), out = next ? { ...(yield* train(team, from, Math.max(from, top), list[next.k], 0)), k: next.k } : null; if (out) delete out.team;
+    let s = yield* train(t, room, Math.max(room, top), k, off); if (!s.ok && room < k) s = yield* train(t, k, Math.max(k, top), k, off); // 前面房间的上限不够，得先走到这里再挂
+    if (s.ms) room = k + 1; steps.push({ k, ms: s.ms, rate: s.rate, ok: s.ok || s.rate >= Math.min(aim(k), 90) }); t = s.team; off += s.ms; }
+  const next = steps.find(s => s.ms > 0), out = next ? { ...(yield* train(team, from, Math.max(from, top), next.k, 0)), k: next.k } : null; if (out) delete out.team;
   if (out && relay && buddy && team.some(m => m.src.id === buddy)) { // 走开期间要不要回来换一次伙伴：省得到 5 分钟才提
-    const cap = capOf(list[Math.max(from, top)]), reach = t => want > 100 ? t.every(m => m.lv >= cap) : can(t, list[next.k]), p = yield* relaySteps(team, [0, 0, cap, list[from]], { rate, boost }, reach, { buddy }), s = p.swaps[0], ms = endOfLog(p.log, reach);
+    const cap = capOf(list[Math.max(from, top)]), reach = t => aim(next.k) > 100 ? t.every(m => m.lv >= cap) : can(t, next.k), p = yield* relaySteps(team, [0, 0, cap, list[from]], { rate, boost }, reach, { buddy }), s = p.swaps[0], ms = endOfLog(p.log, reach);
     if (s && s.ms < ms - 5 * 60000 && out.ms - ms >= 5 * 60000) out.swap = { ms: s.ms, to: s.to, end: ms };
   }
   return { steps, total: off, out };

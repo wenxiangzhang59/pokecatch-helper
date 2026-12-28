@@ -169,8 +169,11 @@ function buddyStep({ r, lg, cap, foes, cur, later, low, after, fed, up, evoNow }
       // 模拟是一级一级跳着看的，差几分钟不算变化
       const near = (a, b) => Math.abs(a - b) < Math.max(10 * 60000, a * 0.05), t0 = was, t1 = g.now.ms, w0 = aw0 && !hard(aw0) ? aw0.total : null, w1 = hard(aw) ? null : aw.total;
       const diff = (a, b, f) => a === null || a === b ? [el("b", { textContent: f(b) })] : a < Infinity && b < Infinity && near(a, b) ? [el("b", { textContent: f(b) }), "，和调整前差不多"] : [el("b", { textContent: `${f(a)} → ${f(b)}` })], slower = (t0 < Infinity && t0 !== null && t1 > t0 && !near(t0, t1)) || (w0 !== null && w1 > w0 && !near(w0, w1));
-      time = el("div", { className: "note", id: "lgTime" }, el("p", {}, "一直开着，打完整个联盟：", ...diff(t0, t1, say), "。"), el("p", {}, `切走挂，${goalText()}再回来打，一共要挂：`, ...(w0 !== null && w1 !== null ? diff(w0, w1, x => `约 ${spanOf(x)}`) : [el("b", { textContent: aw0 && tot(aw0) !== tot(aw) ? `${tot(aw0)} → ${tot(aw)}` : tot(aw) })]), "。和“提醒”页是同一个算法。"),
-        slower ? el("p", { textContent: up.length ? "变久是因为换上的等级低，要先练起来。" : "变久是因为进化以后要练到的强度不一样。" }) : null, g.now.ms < aw.total ? el("p", { textContent: OPEN_WHY }) : null);
+// 黑屏挂只要知道打当前这个还要多久；整个联盟的放后面当参考
+      const s1 = aw.steps[0], s0 = aw0 && aw0.steps[0], boss = leagueName(lg.list[s1.k]), one = s => !s.ms ? s.ok ? "现在就够了" : "练满也不够" : s.ok ? `约 ${spanOf(s.ms)}` : "光练级不够", same = !s0 || one(s0) === one(s1);
+      time = el("div", { className: "note", id: "lgTime" }, el("p", {}, `切走挂，${goalText(s1.k)}再回来打${boss}：`, ...(s0 && s0.ok && s1.ok && s0.ms && s1.ms ? diff(s0.ms, s1.ms, x => `约 ${spanOf(x)}`) : [el("b", { textContent: same ? one(s1) : `${one(s0)} → ${one(s1)}` })]), !s1.ms && s1.ok && aw.out ? `。接着切走挂，到能打${leagueName(lg.list[aw.out.k])}约 ${spanOf(aw.out.ms)}。` : "。"),
+        el("p", { className: "hint" }, "整个联盟：切走挂一段一段打，一共要挂 ", ...(w0 !== null && w1 !== null ? diff(w0, w1, x => `约 ${spanOf(x)}`) : [el("b", { textContent: tot(aw) })]), "；一直开着，", ...diff(t0, t1, say), "打完。和“提醒”页是同一个算法。"),
+        slower ? el("p", { textContent: up.length ? "变久是因为换上的等级低，要先练起来。" : "变久是因为进化以后要练到的强度不一样。" }) : null);
       if (best < Infinity && go.buddy) {
         keep = !g.move; const m = team.find(x => x.src.id === go.buddy); who = { src: m.src, lv: m.lv };
         text = keep ? `现在就是它，接着用。${g.swap ? `一直不换约 ${spanOf(g.now.ms)}打完联盟，按时换约 ${spanOf(g.swap.ms)}：约 ${spanOf(g.swap.swapAt)}后它练到上限，换成${byId.get(g.swap.to).name}。` : `约 ${spanOf(g.now.ms)}打完联盟。`}` : `打完联盟：${g.move.saves ? `约 ${spanOf(g.move.base)} → ${spanOf(g.move.ms)}` : `约 ${spanOf(g.move.ms)}`}。队里的伙伴战斗经验 +30%，${koText(m.src.id, m.lv)}。`;
