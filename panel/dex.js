@@ -56,9 +56,9 @@ function drawRegion(out) {
   };
   const total = CHAPTERS[region], no = dexChap || now || 1, ls = bosses(no);
   const chip = n => { const miss = (wild[n] || []).filter(x => !kin.has(x.p.family)).length;
-    return el("button", { className: (n === no ? "on" : "") + (miss ? " miss" : ""), title: miss ? `还有 ${miss} 种你没有` : "", ariaPressed: String(n === no), textContent: n, onclick: () => { dexChap = n; drawDexPick(); $("#dexChaps .on").focus(); } }); };
+    return el("button", { className: (n === no ? "on" : "") + (n === now ? " now" : "") + (miss ? " miss" : ""), title: [n === now && "正在打", miss && `还有 ${miss} 种你没有`].filter(Boolean).join("，"), ariaPressed: String(n === no), textContent: n, onclick: () => { dexChap = n; drawDexPick(); $("#dexChaps .on").focus(); } }); };
   const pick = el("select", { id: "dexRegion", onchange: e => { dexRegion = e.target.value === state.region ? null : e.target.value; dexChap = 0; drawDexPick(); } }, REGIONS.map(r => el("option", { value: r, textContent: r + (r === state.region ? "（正在打）" : ""), selected: r === region })));
-  out.replaceChildren(el("div", { className: "pickRegion" }, pick, el("small", { textContent: "带圆点的章节，还有你没有的" })),
+  out.replaceChildren(el("div", { className: "pickRegion" }, pick, el("small", {}, now ? [el("i", { className: "keyNow" }), "正在打　"] : "", el("i", { className: "keyMiss" }), "还有你没有的")),
     el("div", { id: "dexChaps" }, Array.from({ length: total }, (_, i) => chip(i + 1))),
     el("h2", { id: "chapName" }, `第${no}章${ls.length ? ` ${ls.map(nameOfBoss).join("、")}` : ""}`, no === now ? el("span", { className: "tag have-yes", textContent: "正在打" }) : null), ...body(no));
 }
