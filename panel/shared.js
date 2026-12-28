@@ -118,7 +118,7 @@ const list = kids => el("div", { className: "list" }, kids);
 // 模拟都假设开着“自动切换”；存档里写着关了的话提醒一句
 const autoNote = () => state.autoOff ? el("div", { className: "note" }, el("p", { textContent: "你在游戏里关了“自动切换”，实际会比这里算的难。打开它，会自动派克制对手的上场。" })) : null;
 const wishFold = (foes, cap, open) => {
-  const wish = wishlist(new Set([...known(), ...state.team.map(m => m.id)]), foes, cap, genNow());
+  const wish = wishlist(new Set([...known(), ...state.team.map(m => m.id)]), foes, cap, genNow()).filter(({ p }) => !state.skip.some(id => tied(p, id)));
   return wish.length ? el("details", { className: "fold", open }, el("summary", { textContent: "你还没有、值得抓或换的" }),
     list(wish.map(({ p }) => item(p, p.name, haveTag(p), points(memberScore({ p, lv: cap }, foes).score, p), reason({ p }, foes), longNode(p), el("button", { textContent: "这是谁", onclick: () => showDex(p) })))),
     el("p", { className: "hint", textContent: "不一定在当前章节就能抓到。" })) : null;
@@ -166,14 +166,14 @@ async function freshen() {
 }
 const STALE = "没连上游戏，用的是上次读到的。想要最准，先打开游戏再点一次。";
 // 谁换谁。before：现在的通关率；second：看重的另一个数 {label, unit, of(队伍)}
-function swapList(from, to, foes, second, max = 9) {
+function swapList(from, to, foes, second, max = 9, asked = () => false) {
   const rateOf = t => winRate(t.map(m => ({ p: m.p, lv: m.lv })), foes), before = rateOf(from);
-  const rows = pairSwaps(from, to, t => rateOf(t) + (second ? second.of(t) : 0)).map(x => ({ ...x, rate: rateOf(x.team), more: second && Math.round(second.of(x.team)) }));
-  rows.forEach((x, i) => { x.wait = i < rows.length - 1 && x.rate < Math.min(before, 95) - 3; }); // 只换到这里会变弱
+  const rows = pairSwaps(from, to, t => rateOf(t) + (second ? second.of(t) : 0), asked).map(x => ({ ...x, ask: asked(x.out, x.in), rate: rateOf(x.team), more: second && Math.round(second.of(x.team)) }));
+  rows.forEach((x, i) => { x.wait = !x.ask && i < rows.length - 1 && x.rate < Math.min(before, 95) - 3; }); // 只换到这里会变弱
   let n = Math.min(max, rows.length); while (n < rows.length && rows[n - 1].wait) n++; // 要成对换的不拆开
-  return [rows.length > 1 ? el("p", { className: "hint", textContent: "从上往下作用越来越小，不想全换就只换前几个。" }) : null,
+  return [rows.length > 1 ? el("p", { className: "hint", textContent: (rows.some(x => x.ask) ? "标了“你的要求”的排在前面。" : "") + "从上往下作用越来越小，不想全换就只换前几个。" }) : null,
     list(rows.slice(0, n).map(x => el("div", { className: "item plain" }, x.out && pic(x.out.p), x.out && el("span", { className: "arrow", textContent: "→" }), pic(x.in.p),
-      el("span", { className: "main" }, el("b", { textContent: x.out ? `${x.out.src.name} 换成 ${x.in.src.name}` : `空位加上 ${x.in.src.name}` }), x.in.p !== x.in.src && el("span", { className: "tag", textContent: `养成${x.in.p.name}` }), longOf(x.in.src) < 50 && el("span", { className: "tag have-lock", textContent: "只当过渡，别花糖果养" }),
+      el("span", { className: "main" }, el("b", { textContent: x.out ? `${x.out.src.name} 换成 ${x.in.src.name}` : `空位加上 ${x.in.src.name}` }), x.ask && el("span", { className: "tag", textContent: "你的要求" }), x.in.p !== x.in.src && el("span", { className: "tag", textContent: `养成${x.in.p.name}` }), longOf(x.in.src) < 50 && el("span", { className: "tag have-lock", textContent: "只当过渡，别花糖果养" }),
         el("small", { textContent: x.wait ? "要和下一个一起换，只换到这里会变弱" : `换到这里：这一章 ${x.rate}%` + (second ? `，${second.label} ${x.more}${second.unit}` : "") }), needTag(x.in.src, x.in.p) && el("small", { textContent: needTag(x.in.src, x.in.p) })))))].filter(Boolean);
 }
 const secondFor = by => by === "region" ? { label: `${state.region}剩下的平均`, unit: "%", of: t => { const r = tour(t.map(m => m.p), leadersLeft()).map(x => x.rate); return r.reduce((a, b) => a + b, 0) / r.length; } }

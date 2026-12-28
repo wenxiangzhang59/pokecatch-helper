@@ -15,7 +15,42 @@ function drawGrowOpts() {
     mix: "提高现在打这一章的通关率，同时保住三样：练满后的通关率、往后各场的平均、长期分。拿不准就选它。",
     long: "只看长期分，放到全部六个地区挑最值得一直养的。这一章可能会变难。"
   }[by];
-  markAim(); $(`#growSwap [value="${state.keepSix ? 0 : 1}"]`).checked = true; $(`#growCandy [value="${state.candy}"]`).checked = true;
+  markAim(); drawPref(); $(`#growSwap [value="${state.keepSix ? 0 : 1}"]`).checked = true; $(`#growCandy [value="${state.candy}"]`).checked = true;
+}
+// ---- 想用谁、不想用谁 ----
+const namesOf = ids => ids.map(id => byId.get(id).name).join("、"), prefOf = id => state.want.includes(id) ? "want" : state.skip.includes(id) ? "skip" : "";
+let prefAll = false, prefDirty = false;
+function setPref(id, to) {
+  if (to === "want" && state.want.length >= 6) return toast("最多指定六只"), false;
+  state.want = state.want.filter(x => x !== id); state.skip = state.skip.filter(x => x !== id); if (to) state[to].push(id);
+  prefDirty = true; save(); return true;
+}
+function drawPref() {
+  const { want, skip } = state, said = [want.length && `想用${namesOf(want)}`, skip.length && `不想用${namesOf(skip)}`].filter(Boolean).join("；");
+  $("#prefSum").replaceChildren("想用谁、不想用谁", said ? el("b", { textContent: `：${said}` }) : "");
+  if (!$("#prefBox").open) return;
+  const find = el("input", { placeholder: "找一只，输入名字", ariaLabel: "在盒子里找", autocomplete: "off", value: $("#prefFind")?.value || "", id: "prefFind", oninput: () => fill() }), grid = el("div", { className: "dexgrid prefgrid" }), foot = el("div", { className: "tools" });
+  const fill = () => {
+    const team = state.team.map(m => m.id), all = [...new Set([...state.want, ...state.skip, ...team, ...Object.keys(state.box).map(Number).sort((a, b) => (state.box[b] || 0) - (state.box[a] || 0) || a - b)])].filter(id => byId.get(id).name.includes(find.value.trim())), show = prefAll || find.value.trim() ? all : all.slice(0, 12);
+    grid.replaceChildren(...show.map(id => { const p = byId.get(id), k = prefOf(id), t = { want: "✓ 想用", skip: "✕ 不想用" }[k];
+      return el("button", { className: k, ariaLabel: `${p.name}，${t || "没有要求"}`, onclick: () => { if (setPref(id, k === "want" ? "skip" : k === "skip" ? "" : state.want.length < 6 ? "want" : "skip")) drawPref(); } }, pic(p), el("span", { textContent: p.name }), el("small", { textContent: t || (team.includes(id) ? "在队里" : state.box[id] ? `Lv.${state.box[id]}` : "") })); }));
+    foot.replaceChildren(...[prefDirty && $("#growOut h2") && el("button", { className: "primary", id: "prefGo", textContent: "按这个重新算", onclick: () => { regrow(); $("#growOut").scrollIntoView(); } }),
+      show.length < all.length && el("button", { textContent: `看全部 ${all.length} 只`, onclick: () => { prefAll = true; fill(); } }),
+      (state.want.length || state.skip.length) && el("button", { id: "prefClear", textContent: "全部取消", onclick: () => { state.want = []; state.skip = []; prefDirty = true; save(); drawPref(); } })].filter(Boolean));
+  };
+  $("#prefOut").replaceChildren(el("p", { className: "hint", textContent: "点一下是“想用”，再点是“不想用”，再点取消。想用的一定会放进队伍；不想用的不会推荐，在队里也会换下来，它的进化前后也算。" }), state.keepSix ? el("p", { className: "note", textContent: "上面选了“不换，就用这六只”，这里的要求先不起作用。" }) : "", find, grid, foot);
+  fill();
+}
+$("#prefBox").ontoggle = drawPref;
+// 把要求对到盒子里实际能用的那几只。must 一定用上，lost 现在用不了，twin 和前面选的不能同队
+function prefNow(mine, oneLegend) {
+  const no = m => state.skip.some(id => tied(m.src, id)), pool = mine.filter(m => !no(m)), must = [], lost = [], twin = [];
+  for (const id of state.want) {
+    const m = pool.find(m => m.src.id === id) || pool.find(m => tied(m.src, id));
+    if (!m || m.unk) lost.push(id); else if (must.some(x => x.src.family === m.src.family || oneLegend && x.src.legend && m.src.legend)) twin.push(id); else must.push(m);
+  }
+  const ids = must.map(m => m.src.id);
+  return { no, pool, must: ids, lost, twin, on: !!(ids.length || state.skip.length), ok: t => !t.some(no) && ids.every(id => t.some(m => m.src.id === id)) };
 }
 // 换选项：已经有结果就直接重算下半页，没有就等你点
 const regrow = () => { drawGrowOpts(); renderRes(); if ($("#growOut h2")) runPlan(); };
@@ -64,19 +99,25 @@ function teamGoal() {
 const asTeam = ms => ms.map(m => ({ p: m.p || m.src, src: m.src, lv: m.lv }));
 function planTeam() {
   const goal = teamGoal(), { cap, foes, left } = goal, by = goByNow(), aim = AIMS[by], opt = { oneLegend: $("#oneLegend").checked, current: state.team.map(m => m.id) };
-  const { own, current: cur, mine } = myMons(cap), known1 = mine.filter(m => !m.unk), back = t => t.map(m => own.get(m.src.id));
+  const { own, current: cur, mine: every } = myMons(cap), pref = prefNow(every, opt.oneLegend), mine = pref.pool, known1 = mine.filter(m => !m.unk), back = t => t.map(m => own.get(m.src.id));
   const pool = up => known1.map(m => { const lv = Math.max(m.lv, Math.min(cap, m.lv + up)); return { p: stageAt(m.src, lv), src: m.src, lv }; }), all99 = mine.map(m => fullOf(m, cap));
   const keep6 = state.keepSix && cur.length > 0, candy = state.candy || "all", grade = (ms, runs) => gradeTeam(asTeam(ms), foes, cap, left, runs), before = cur.length ? grade(cur) : null;
+  Object.assign(opt, { must: pref.must, fix: pref.on });
+  // 现在的队伍不合要求时，先照要求换成最接近的一队，后面都和它比
+  const stay = keep6 || !cur.length || pref.ok(cur), sure = all99.filter(m => !m.unk), worth = m => memberScore(m.p ? m : fullOf(m, cap), foes).score, kept = stay ? cur : cur.filter(m => !pref.no(m)), near = stay ? [] : back(seatTeam(kept, sure, pref.must, worth, opt.oneLegend));
+  const seats = stay ? [] : seatTeam(kept, sure, pref.must, worth, opt.oneLegend, false), tries = seats.length < 6 ? [...pool(0)].sort((a, b) => worth(b) - worth(a)).slice(0, 10).map(c => seatTeam([...seats, c], sure, [], worth, opt.oneLegend)).filter(t => new Set(t.map(m => m.src.family)).size === t.length).map(back) : [];
+  const from = stay ? cur : near, base = stay ? before : grade(near);
   // 长远的目标阵容：不计花费，都练满。比现在的队伍差的不要
   const ideal = keep6 ? [] : back(by === "region" ? conquerTeam(all99, left, localOf, longOf, opt) : by === "long" ? longTeam(all99, longOf, opt) : by === "mix" ? balancedTeam(all99, foes, longOf, opt).team : []);
-  const idealGrade = ideal.length ? grade(ideal) : null, target = idealGrade && (!before || !fallOf(before, idealGrade, aim.keep)) ? ideal : [];
+  const idealGrade = ideal.length ? grade(ideal) : null, target = idealGrade && (!base || !fallOf(base, idealGrade, aim.keep)) ? ideal : [];
   // 要比的几种：按现在到练满的不同等级各挑一队；往目标阵容只换一部分
   // 别的“看重”会挑的队伍也拿来比，免得选了这一种反而不如那一种
   const others = keep6 || by === "now" ? [] : [...(by === "mix" ? [] : [back(balancedTeam(all99, foes, longOf, opt).team)]), ...(by === "long" ? [] : [back(longTeam(all99, longOf, opt))])];
-  const prize = by === "region" ? localOf : longOf, some = cur.length && !keep6 ? [ideal, ...others].filter(t => t.length).flatMap(t => partSwaps(cur, t.filter(m => !m.unk || cur.includes(m)), prize, opt.oneLegend)) : [];
-  const teams = [...(ideal.length ? [ideal] : []), ...others, ...(keep6 ? [] : [0, 2, 5, 10, 99].map(k => back(recommend(pool(k), foes, opt)?.team || [])))].filter(t => t.every(m => !m.unk));
+  const prize = by === "region" ? localOf : longOf, some = cur.length && !keep6 ? [ideal, ...others].filter(t => t.length).flatMap(t => partSwaps(from, t.filter(m => !m.unk || cur.includes(m)), prize, opt.oneLegend)) : [];
+  let teams = [...(stay ? [] : [near, ...tries]), ...(ideal.length ? [ideal] : []), ...others, ...(keep6 ? [] : [0, 2, 5, 10, 99].map(k => back(recommend(pool(k), foes, opt)?.team || [])))].filter(t => t.length && t.every(m => !m.unk));
+  if (pref.on && !keep6) { teams = teams.filter(pref.ok); some.splice(0, some.length, ...some.filter(pref.ok)); if (!teams.length && (!stay || !cur.length)) return { none: true }; }
   const longAvg = ms => ms.reduce((a, m) => a + longOf(m.src), 0) / ms.length, memo = new Map(), quick = ms => { const k = ms.map(m => `${keyOf(m.p || m.src)}:${m.lv}`).join(); if (!memo.has(k)) memo.set(k, grade(ms, SIM.mid)); return memo.get(k); };
-  const rule = { current: cur, fence: before && aim.keep.length ? t => fallOf(before, quick(t), aim.keep) : null,
+  const rule = { current: cur, stay, fence: base && aim.keep.length ? t => fallOf(base, quick(t), aim.keep) : null,
     ...(by === "region" ? { now: 0.5, goal: t => 0.7 * quick(t).avg + 0.3 * quick(t).min } : by === "long" ? { now: 0.3, goal: longAvg } : by === "mix" ? { now: 1, goal: t => 0.5 * longAvg(t) + 0.3 * quick(t).full } : {}) };
   const money = state.budget ?? state.money ?? 0, res = { items: candy === "all" ? state.items : { ...state.items, [RARE]: 0, ...(candy === "none" ? Object.fromEntries(Object.keys(CANDY).map(k => [k, 0])) : {}) }, money, badges: candy === "none" ? -1 : badgesNow(), regions: REGIONS.slice(0, genNow()), shop: shopNow(), max: !state.thrift, ahead: left.slice(1, 4).flatMap(foesOf) };
   let r = boostPlan([...teams, ...some], foes, cap, res, rule), enough = null;
@@ -88,7 +129,8 @@ function planTeam() {
   let swap = null;
   if (keep6) { const best = recommend(all99, foes, opt), rate = best ? winRate(best.team, foes) : 0, ins = best ? best.team.filter(m => !cur.some(c => c.src.id === m.src.id)) : []; swap = { rate, ins, win: ins.length > 0 && rate - Math.max(after.full, before.full) >= 3 }; }
   planTeam.last = { r, res, cap, target: target.map(m => m.src.id), before, after };
-  return { ...goal, by, opt, own, cur, keep6, candy, r, res, money, enough, before, after, up, later, target, idealGrade, swap, prize,
+  prefDirty = false;
+  return { ...goal, by, opt, own, cur, pref, stay, keep6, candy, r, res, money, enough, before, after, up, later, target, idealGrade, swap, prize,
     evoNow: r.start.filter(m => stageAt(m.src, m.lv) !== m.src), fed: r.team.filter(m => Object.keys(m.use).length), low: r.team.filter(m => m.lv < cap) };
 }
 
@@ -225,11 +267,21 @@ function evoLeft({ r, res, money }) {
   }));
   return wait;
 }
+// 照你的要求做了什么、代价多大
+function prefSay({ pref, keep6, stay, before, after, lg }) {
+  if (keep6 || !state.want.length && !state.skip.length) return null;
+  const t = [pref.must.length && `一定用上${namesOf(pref.must)}`, state.skip.length && `不用${namesOf(state.skip)}`].filter(Boolean).join("；"), low = (a, b) => a - b > SLACK, dear = !stay && before && (low(before.full, after.full) || low(before.now, after.now)), to = (a, b) => a === b ? `${a}%` : `${a}% → ${b}%`;
+  return el("div", { className: "note", id: "prefSay" }, t ? el("p", { textContent: `照你的要求：${t}。` }) : null,
+    dear ? el("p", { textContent: `和现在的队伍比，${lg ? "这一场" : "这一章"}的通关率：马上打 ${to(before.now, after.now)}，练满 ${to(before.full, after.full)}。` }) : null,
+    pref.lost.length ? el("p", { textContent: `${namesOf(pref.lost)}现在用不了（盒子里没有、不属于这个地区，或者没读到等级），这次没算。` }) : null,
+    pref.twin.length ? el("p", { textContent: `${namesOf(pref.twin)}和前面选的不能同队（同一家族，或者传说超过 1 只），这次没放。` }) : null);
+}
 function drawPlan(d) {
-  const { lg, cap, foes, by, opt, cur, keep6, candy, r, before, after, up, later, target, idealGrade, swap, prize, evoNow, fed, low } = d;
+  if (d.none) { finish("grow"); return $("#growOut").replaceChildren(el("p", { className: "note", id: "prefNone", textContent: "照这些要求凑不出队伍。在上面“想用谁、不想用谁”里取消几个再算。" })); }
+  const { lg, cap, foes, by, opt, cur, keep6, candy, r, before, after, up, later, target, idealGrade, swap, prize, evoNow, fed, low, pref, stay } = d;
   const old = m => r.start[r.team.indexOf(m)], pct = m => m.xp >= 1 && m.lv < cap ? `（经验 ${Math.round(m.xp)}%）` : ""; // 同一种带了两只也不会认错
   const names = nameItems, row = plainRow, steps = []; let no = 0; const step = (t, ...k) => steps.push(el("h2", { textContent: `${++no}. ${t}` }), ...k.filter(Boolean));
-  if (up.length) step(`换人，共 ${up.length} 只`, ...swapList(asTeam(cur), r.team, foes, secondFor(by)), fed.length ? el("p", { className: "hint", textContent: "上面的数字已经算上了下面的进化和喂糖果。" }) : null);
+  if (up.length) step(`换人，共 ${up.length} 只`, ...swapList(asTeam(cur), r.team, foes, secondFor(by), 9, (a, b) => !!a && pref.no(a) || pref.must.includes(b.src.id)), fed.length ? el("p", { className: "hint", textContent: "上面的数字已经算上了下面的进化和喂糖果。" }) : null);
   if (evoNow.length) step("先进化，不花东西", list(evoNow.map(m => row(stageAt(m.src, m.lv), `${m.src.name} → ${stageAt(m.src, m.lv).name}`, `Lv.${m.lv} 已经够了${evoNeeds(m.src, stageAt(m.src, m.lv)) ? "。" + evoNeeds(m.src, stageAt(m.src, m.lv)) : ""}`))));
   if (Object.keys(r.buy).length) step(`去商店买，共 ${yen(r.spent)} 金币`, el("p", { textContent: `${names(r.buy)}。` }));
   if (fed.length) step("这样喂", list(fed.map(m => { const s0 = old(m), p0 = stageAt(m.src, s0.lv);
@@ -246,14 +298,15 @@ function drawPlan(d) {
   const bud = buddyStep(d); if (bud.nodes) step(...bud.nodes);
   const tips = moneyTips(d), wait = evoLeft(d);
   for (const m of r.team) for (const q of m.p.next) if (q.party && !hasMate(q.party) && q.minLv <= m.lv) tips.push(`${m.p.name}还能进化成${q.name}，但${evoNeed(q)}。想要的话先去抓一只，“速查”里写了在哪里抓。`);
-  const warnFull = before && up.length && before.full - after.full > SLACK ? `换完以后，练满反而比现在的队伍低（${before.full}% → ${after.full}%）。只适合急着马上打；有空练级的话别换，或者选“边过边养”。` : by === "long" && after.full < 75 ? "这六只是为以后养的，眼前这一章可能过不去。急着过关就选“过这一章”。" : "";
-  finish("grow");
-  const card = (p, lv, tag, was) => el("div", { className: "mem" }, pic(p), el("b", { textContent: p.name }), el("small", { textContent: was && was !== lv ? `Lv.${was} → ${lv}` : `Lv.${lv}` }), tag && el("span", { className: "tag have-yes", textContent: tag }));
+  const warnFull = stay && before && up.length && before.full - after.full > SLACK ? `换完以后，练满反而比现在的队伍低（${before.full}% → ${after.full}%）。只适合急着马上打；有空练级的话别换，或者选“边过边养”。` : by === "long" && after.full < 75 ? "这六只是为以后养的，眼前这一章可能过不去。急着过关就选“过这一章”。" : "";
+  finish("grow"); drawPref();
+  const card = (p, lv, tag, was, id) => el("div", { className: "mem" }, pic(p), el("b", { textContent: p.name }), el("small", { textContent: was && was !== lv ? `Lv.${was} → ${lv}` : `Lv.${lv}` }), tag && el("span", { className: "tag have-yes", textContent: tag }),
+    keep6 ? null : pref.must.includes(id) ? el("small", { textContent: "你指定的" }) : el("button", { className: "nope", textContent: "不想用", ariaLabel: `不想用${p.name}，重新算`, onclick: () => { setPref(id, "skip"); regrow(); } }));
   const changed = up.length || evoNow.length || fed.length;
   $("#growOut").replaceChildren(...[
     el("h2", { textContent: changed ? "调整后的阵容" : keep6 || candy === "none" ? "照你选的，没有别的要做" : "不用调整" }), el("p", { id: "planSay", textContent: planSay(d) }),
-    changed || !cur.length ? el("div", { className: "lineup" }, r.team.map(m => card(m.p, m.lv, cur.length && !opt.current.includes(m.src.id) ? "换上" : m.p !== m.src ? "进化" : m.lv !== old(m).lv ? "升级" : null, old(m).lv))) : null,
-    compareTable(d), tripDiff(d), warnFull ? el("p", { className: "note", id: "warnFull", textContent: warnFull }) : null,
+    changed || !cur.length ? el("div", { className: "lineup" }, r.team.map(m => card(m.p, m.lv, cur.length && !opt.current.includes(m.src.id) ? "换上" : m.p !== m.src ? "进化" : m.lv !== old(m).lv ? "升级" : null, old(m).lv, m.src.id))) : null,
+    prefSay(d), compareTable(d), tripDiff(d), warnFull ? el("p", { className: "note", id: "warnFull", textContent: warnFull }) : null,
     changed && low.length ? el("p", { className: "hint", textContent: "“马上打”是换人、进化、喂完糖果就去，不算之后打怪练的级。" }) : null,
     swap ? el("p", { id: "swapSay", className: "note" }, swap.win ? ["要是愿意换，练满后约能到 ", el("b", { textContent: `${swap.rate}%` }), `：换上${swap.ins.map(m => m.src.name).join("、")}。想看怎么换，上面选“可以换”。`] : "这一章换人也不会更好，用现在的六只就行。") : null,
     ...steps, tips.length ? el("ul", { className: "tips" }, tips.map(t => el("li", { textContent: t }))) : null,

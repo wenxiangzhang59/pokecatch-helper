@@ -330,12 +330,12 @@ function memberScore(m, foes) {
 const teamOk = (team, oneLegend) => new Set(team.map(m => m.p.family)).size === team.length && !(oneLegend && team.filter(m => m.p.legend).length > 1);
 
 // 每步换提升最大的一处，直到提升不明显。候选的 lv 是上场等级
-function improve(team, cand, foes, { oneLegend = true, steps = 3, minGain = 4 } = {}) {
+function improve(team, cand, foes, { oneLegend = true, steps = 3, minGain = 4, must = [] } = {}) {
   const plan = [], pts = m => memberScore(m, foes).score / 50;
   let cur = team, rate = winRate(cur, foes, SIM.mid);
   while (plan.length < steps && rate < 95) {
     let best = null;
-    cur.forEach((m, i) => cand.forEach(c => {
+    cur.forEach((m, i) => must.includes((m.src || m.p).id) || cand.forEach(c => {
       if (cur.some(x => x.p.id === c.p.id)) return;
       const t = cur.map((x, k) => k === i ? c : x);
       if (!teamOk(t, oneLegend)) return;
@@ -350,26 +350,41 @@ function improve(team, cand, foes, { oneLegend = true, steps = 3, minGain = 4 } 
   }
   return { team: cur, rate, plan };
 }
+// p 和编号 id 那只是不是一回事：同一种、由它进化来的，或者练上去只会变成它（鲤鱼王 → 暴鲤龙）。伊布这种能变好几样的，只认指定的那一样
+const isFrom = (p, id) => { for (let x = byId.get(p.id); x; x = byId.get(x.from)) if (x.id === id) return true; return false; };
+const tied = (p, id) => isFrom(p, id) || finals(p).every(f => isFrom(f, id));
+// 把指定要用的 must 放进队里（换下同家族的、多出来的传说，或者 worth 最低的），空位再用 worth 最高的补满。fill=false 就不补
+function seatTeam(t, pool, must, worth, oneLegend = true, fill = true) {
+  const of = m => m.src || m.p, clash = (a, b) => of(a).family === of(b).family || oneLegend && of(a).legend && of(b).legend; let out = [...t];
+  for (const id of must) {
+    const c = pool.find(m => of(m).id === id); if (!c || out.some(m => of(m).id === id)) continue;
+    const free = out.filter(m => !must.includes(of(m).id)), hit = free.filter(m => clash(m, c)), drop = hit.length || out.length < 6 ? hit : free.length ? [free.reduce((a, b) => worth(b) < worth(a) ? b : a)] : [];
+    out = [...out.filter(m => !drop.includes(m)), c].slice(0, 6);
+  }
+  if (fill) for (const c of [...pool].sort((a, b) => worth(b) - worth(a))) if (out.length < 6 && !out.some(m => m === c || clash(m, c))) out.push(c);
+  return out;
+}
 // 从盒子里挑队：几个起点各自改进，取通关率最高的
-function recommend(pool, foes, { oneLegend = true, current = [] } = {}) {
+// must：一定要用上的几只；fix：有没有指定用谁、不用谁（这时现在的队伍可能缺人，先补满再比）
+function recommend(pool, foes, { oneLegend = true, current = [], must = [], fix = false } = {}) {
   const cand = pool.map(m => ({ ...m, q: memberScore(m, foes).score })).sort((a, b) => b.q - a.q).slice(0, 25);
-  const starts = [pickTeam(pool, foes, { oneLegend })?.team];
+  const worth = m => memberScore(m, foes).score, first = pickTeam(pool, foes, { oneLegend })?.team, starts = [first && must.length ? seatTeam(first, pool, must, worth, oneLegend) : first];
   const done = starts.filter(Boolean).flatMap(t => {
-    return [improve(t, cand, foes, { oneLegend, steps: 6, minGain: 1 })];
+    return [improve(t, cand, foes, { oneLegend, steps: 6, minGain: 1, must })];
   });
   const best = done.sort((a, b) => b.rate - a.rate)[0] || null;
   // 能少换就少换：从现在的队伍出发，提升不到 3% 的不换；结果差不多就用它
-  const mine = current.map(id => pool.find(m => (m.src || m.p).id === id)).filter(Boolean);
+  let mine = current.map(id => pool.find(m => (m.src || m.p).id === id)).filter(Boolean); if (fix && current.length === 6) mine = seatTeam(mine, pool, must, worth, oneLegend);
   if (best && mine.length === 6 && teamOk(mine, oneLegend)) {
-    const r = improve(mine, cand, foes, { oneLegend, steps: 6, minGain: 3 });
+    const r = improve(mine, cand, foes, { oneLegend, steps: 6, minGain: 3, must });
     if (r.rate >= best.rate - 3) return r;
   }
   return best;
 }
 
 // 长期阵容：六只合起来，在全部地区的守关战里都有人能打（后期的仗更重要）
-function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS } = {}) {
-  const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 40).map(m => {
+function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS, must = [] } = {}) {
+  const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).filter((m, i) => i < 40 || must.includes(m.src.id)).map(m => {
     const best = finals(m.src).map(f => ({ f, v: lineAvg(f, leaders).avg })).reduce((a, b) => b.v > a.v ? b : a).f; // 和长期分一样，按养成以后算
     return { m, v: leaders.map(l => { const foes = foesOf(l), lv = Math.max(...foes.map(f => f.lv)); return memberScore({ p: best, lv }, foes).score * lv; }) };
   });
@@ -377,7 +392,7 @@ function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS } = {}) {
   const sum = a => a.reduce((s, l) => s + Math.max(...l[2].map(x => x[1])), 0), bonus = 25 * sum(leaders) / sum(LEADERS);
   const value = t => leaders.reduce((s, _, k) => { const x = t.map(c => c.v[k]).sort((a, b) => b - a); return s + x[0] + 0.6 * (x[1] || 0) + 0.4 * (x[2] || 0) + 0.2 * (x[3] || 0); }, 0) + t.reduce((s, c) => s + bonus * scoreOf(c.m.src), 0);
   const ok = (t, c) => !t.some(x => x.m.src.family === c.m.src.family) && !(oneLegend && c.m.src.legend && t.some(x => x.m.src.legend));
-  const team = [];
+  const team = cand.filter(c => must.includes(c.m.src.id));
   while (team.length < 6) {
     let best = null;
     for (const c of cand) if (!team.includes(c) && ok(team, c)) { const s = value([...team, c]); if (!best || s > best.s) best = { s, c }; }
@@ -387,7 +402,7 @@ function longTeam(pool, scoreOf, { oneLegend = true, leaders = LEADERS } = {}) {
   return team.map(c => c.m);
 }
 // 打通一个地区：从几套候选出发，把剩下的每一场都模拟一遍，逐个换人直到没有提升
-function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, current = [] } = {}) {
+function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, current = [], must = [], fix = false } = {}) {
   const fights = leaders.map(l => { const foes = foesOf(l); return { foes, cap: capOf(l) }; });
   const memo = new Map();
   const at = (m, cap) => ({ p: stageAt(m.src, cap), lv: cap });
@@ -407,14 +422,14 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
     memo.set(key, { v, done: q === n }); return v;
   };
   const ok = t => new Set(t.map(m => m.src.family)).size === t.length && !(oneLegend && t.filter(m => m.src.legend).length > 1);
-  const mine = current.map(id => pool.find(m => m.src.id === id)).filter(Boolean);
-  const starts = [longTeam(pool, scoreOf, { oneLegend, leaders }), longTeam(pool, longScore, { oneLegend })];
+  let mine = current.map(id => pool.find(m => m.src.id === id)).filter(Boolean); if (fix && current.length === 6) mine = seatTeam(mine, pool, must, m => scoreOf(m.src), oneLegend);
+  const starts = [longTeam(pool, scoreOf, { oneLegend, leaders, must }), longTeam(pool, longScore, { oneLegend, must })];
   const cand = [...pool].sort((a, b) => scoreOf(b.src) - scoreOf(a.src)).slice(0, 24);
   const climb = (team, gain) => {
     let s = rate(team);
     for (let step = 0; step < 6; step++) {
       let best = null;
-      team.forEach((_, i) => cand.forEach(c => {
+      team.forEach((o, i) => must.includes(o.src.id) || cand.forEach(c => {
         if (team.includes(c)) return;
         const t = team.map((m, k) => k === i ? c : m); if (!ok(t)) return;
         const v = rate(t, best ? best.v : s + gain); if (v >= s + gain && (!best || v > best.v)) best = { v, t };
@@ -434,7 +449,7 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
 function balancedTeam(pool, foes, scoreOf, opt) {
   const best = recommend(pool, foes, opt);
   for (const min of [85, 75, 65, 55, 45]) {
-    const part = pool.filter(m => scoreOf(m.src) >= min);
+    const part = pool.filter(m => scoreOf(m.src) >= min || opt.must?.includes(m.src.id));
     if (new Set(part.map(m => m.src.family)).size < Math.min(6, new Set(pool.map(m => m.src.family)).size)) continue;
     const r = recommend(part, foes, opt);
     if (r && r.team.length >= best.team.length && r.rate >= best.rate - 10) return r;
@@ -658,14 +673,15 @@ const rareWorth = (lv, badges, done = 0) => Math.round((xpNeed(lv) - done) * Mat
 // 几套候选队伍（现在的队伍也算一套）各花一遍资源，按看重的目标比。goal(team) 0–100，now 是眼前这一章占的比重
 // 换人要有明显好处才换；眼前这一章原来能过的，不会为了长远变得过不去
 // fence(team)：不许变差的几项一共掉了多少，掉得多的方案基本选不上
-function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1, fence = null } = {}) {
+// stay：现在的队伍能不能原样留着（你说了不用其中某只，就不行）
+function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1, fence = null, stay = true } = {}) {
   const seen = new Set(), key = t => t.map(m => m.src.id).sort((a, b) => a - b).join(), cur = current.length ? winRate(current.map(m => ({ p: m.src, lv: m.lv })), foes, SIM.mid) : 0;
   const tryOut = (t, lead) => {
     const r = spendOn(t, foes, cap, res, lead), rate = winRate(r.team, foes, SIM.mid), far = goal ? goal(r.team) : 0;
     const swaps = current.length ? t.filter(m => !current.includes(m)).length : 0, floor = Math.min(cur, 95);
     return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - (fence && t !== current ? 4 * fence(r.team) : 0) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * now * r.power - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
   };
-  let top = [current, ...teams].filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => tryOut(t, [])).sort((a, b) => b.s - a.s)[0];
+  let top = [...(stay ? [current] : []), ...teams].filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => tryOut(t, [])).sort((a, b) => b.s - a.s)[0];
   // 上面是一点点往上加，糖果会先把钱花光。所以再试试先留钱买进化道具，更好才换
   for (let lead = [], n = 0; top && n < 2; n++) {
     let best = null; const paid = lead.reduce((a, [, q]) => a + ((res.items[q.item] || 0) > 0 ? 0 : EVO_ITEMS[q.item][1]), 0);
@@ -697,13 +713,14 @@ function partSwaps(cur, target, worth, oneLegend = true) {
 }
 // 把“一队换一队”拆成一对一对：每次挑作用最大的那一对，方便只采纳前几个
 // from / to：[{src, p, lv}]，留下来的那几只用 to 里的状态
-function pairSwaps(from, to, worth) {
+// asked(下, 上)：是不是你指定的，是就排最前
+function pairSwaps(from, to, worth, asked = () => false) {
   const same = (a, b) => a.src.id === b.src.id, pairs = [];
   let team = from.map(m => to.find(x => same(x, m)) || m), outs = from.filter(m => !to.some(x => same(x, m))), ins = to.filter(m => !from.some(x => same(x, m)));
   while (ins.length) {
     let best = null;
     for (const b of ins) for (const a of outs.length ? outs : [null]) {
-      const t = a ? team.map(m => m === a ? b : m) : [...team, b], clash = new Set(t.map(m => m.src.family)).size < t.length, w = worth(t) - (clash ? 50 : 0);
+      const t = a ? team.map(m => m === a ? b : m) : [...team, b], clash = new Set(t.map(m => m.src.family)).size < t.length, w = worth(t) - (clash ? 50 : 0) + (asked(a, b) ? 1000 : 0);
       if (!best || w > best.w) best = { w, a, b, t };
     }
     pairs.push({ out: best.a, in: best.b, team: best.t }); team = best.t; outs = outs.filter(m => m !== best.a); ins = ins.filter(m => m !== best.b);
