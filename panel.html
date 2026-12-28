@@ -15,9 +15,7 @@
   </div>
   <nav role="tablist">
     <button role="tab" data-tab="guide">指引</button>
-    <button role="tab" data-tab="box">盒子</button>
     <button role="tab" data-tab="team">队伍</button>
-    <button role="tab" data-tab="grow">变强</button>
     <button role="tab" data-tab="trade">交换</button>
     <button role="tab" data-tab="dex">速查</button>
     <button role="tab" data-tab="berry">提醒</button>
@@ -39,7 +37,7 @@
   <details class="fold"><summary>这些词是什么意思</summary>
     <dl>
       <dt>读取</dt><dd>从游戏存在这个浏览器里的存档，一次读完你的宝可梦、队伍、伙伴、金币、背包、果子和进度。只读不改，也不碰登录信息。只有交换页的挂单要看画面，得先停在那一页。</dd>
-      <dt>盒子</dt><dd>你有的全部宝可梦。推荐都从这里面挑。</dd>
+      <dt>盒子</dt><dd>你有的全部宝可梦，在“速查 → 我的宝可梦”里看。推荐都从这里面挑。</dd>
       <dt>通关率</dt><dd>模拟把这一章从头走到尾 2000 次，能过多少次。路上的野生、训练家和最后的守关战都算，回血点之间不回血，倒光一次就算没过。</dd>
       <dt>本章分</dt><dd>这只打当前对手有多强，满分 100。</dd>
       <dt>地区分（如“神奥”）</dt><dd>在这个地区，从你正在打的这一章往后好不好用。想先打通这个地区就看它。</dd>
@@ -61,41 +59,18 @@
   <div class="reset"><p class="hint">读乱了，或者换了存档，就清空重来。只清小参谋记的，不影响游戏。</p><button id="reset">清空重来</button></div>
 </section>
 
-<section id="box" hidden>
-  <div id="boxNone"></div>
-  <div id="longBox"><h2>最值得长期养的</h2><div id="longList"></div></div>
-  <details id="boxAll" class="fold"><summary>全部 <span id="boxCount"></span></summary><div id="boxList"></div></details>
-</section>
-
 <section id="team" hidden>
-  <p class="lead">看看现在的队伍怎么样：能不能过这一章，往后会卡在哪，该换谁。</p>
-  <div class="two">
-    <button id="rate" class="primary">给队伍打分</button>
-    <button id="go">从盒子推荐</button>
-  </div>
-  <div id="teamBy"><div id="by">
-  <fieldset id="goBy" class="seg"><legend>看重</legend>
+  <p class="lead">先看现在的阵容怎么样，再看怎么调整。每次算之前会自动读最新的。</p>
+  <button id="boost" class="primary wide">看看我的队伍</button>
+  <div id="nowOut" aria-live="polite"></div>
+  <h2>怎么调整</h2>
+  <fieldset class="seg" id="goBy"><legend>看重</legend>
     <label><input type="radio" name="by" value="now"><span>过这一章</span></label>
-    <label id="goRegion"><input type="radio" name="by" value="region"><span>打通本地区</span></label>
     <label><input type="radio" name="by" value="mix"><span>边过边养</span></label>
+    <label id="goRegion"><input type="radio" name="by" value="region"><span>打通本地区</span></label>
     <label><input type="radio" name="by" value="long"><span>长期培养</span></label>
   </fieldset>
-  <p id="goByHint" class="hint" hidden></p>
-  </div></div>
-  <div id="teamOut" aria-live="polite"></div>
-  <div id="teamSet"><details class="fold" id="calcSet"><summary>计算设置</summary>
-    <fieldset id="slowBy" class="seg"><legend>挑方案</legend>
-      <label><input type="radio" name="slow" value="0"><span>快一点</span></label>
-      <label><input type="radio" name="slow" value="1"><span>慢一点，更准</span></label>
-    </fieldset>
-    <p class="hint">两档规则一样，显示的通关率也一样，慢的那档会多比较几倍的局数，更不容易漏掉好方案。</p>
-    <label class="check"><input type="checkbox" id="oneLegend" checked> 最多 1 只传说（精英、联盟的规则）</label>
-    <label class="check" id="sameWrap"><input type="checkbox" id="sameLv"> 推荐时假设都已练到等级上限</label>
-  </details></div>
-</section>
-
-<section id="grow" hidden>
-  <p class="lead">手上的糖果、道具和金币怎么花最划算。每次算之前会自动读最新的。</p>
+  <p id="goByHint" class="hint"></p>
   <fieldset class="seg" id="growSwap"><legend>换宝可梦</legend>
     <label><input type="radio" name="gswap" value="1"><span>可以换</span></label>
     <label><input type="radio" name="gswap" value="0"><span>不换，就用这六只</span></label>
@@ -105,11 +80,16 @@
     <label><input type="radio" name="gcandy" value="norare"><span>不用神奇糖果</span></label>
     <label><input type="radio" name="gcandy" value="none"><span>都不用</span></label>
   </fieldset>
-  <button id="boost" class="primary wide">算怎么变强</button>
-  <div id="growBy"></div>
-  <details id="resBox"><summary id="resSum"></summary><div id="res"></div></details>
+  <details id="resBox"><summary id="resSum"></summary><div id="res"></div>
+    <div id="calcSet">
+  <fieldset class="seg" id="slowBy"><legend>计算</legend>
+    <label><input type="radio" name="slow" value="0"><span>快一点</span></label>
+    <label><input type="radio" name="slow" value="1"><span>慢一点，更准</span></label>
+  </fieldset>
+    <p class="hint">慢的那档会多比较几倍的局数，更不容易漏掉好方案。显示的通关率两档一样准。</p>
+    <label class="check"><input type="checkbox" id="oneLegend" checked> 最多 1 只传说（精英、联盟的规则）</label>
+    </div></details>
   <div id="growOut" aria-live="polite"></div>
-  <div id="growSet"></div>
 </section>
 
 <section id="trade" hidden>
@@ -217,6 +197,14 @@
 <script src="long.js"></script>
 <script src="where.js"></script>
 <script src="logic.js"></script>
+<script src="panel/base.js"></script>
+<script src="panel/read.js"></script>
+<script src="panel/shared.js"></script>
+<script src="panel/team.js"></script>
+<script src="panel/trade.js"></script>
+<script src="panel/dex.js"></script>
+<script src="panel/remind.js"></script>
+<script src="panel/guide.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

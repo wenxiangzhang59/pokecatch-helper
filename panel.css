@@ -141,3 +141,4 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 .how{margin:6px 0 0;padding-left:20px}.how li{margin:3px 0}.chip.done{opacity:.55}
 .spots{list-style:none;margin:4px 0;padding:0;font-size:13px}.spots li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}.spots .pct{white-space:nowrap;color:var(--mute)}#where details summary{cursor:pointer;color:var(--mute);font-size:13px;padding:5px 0}
 #boost{margin-top:10px}
+.cmp .tag{margin-left:6px}.cmp .aim th,.cmp .aim td{font-weight:700;background:light-dark(#eef6ef,#22332a)}#planSay{font-size:15px;font-weight:600}#nowOut:not(:empty){margin-bottom:22px;padding-bottom:6px;border-bottom:1px solid var(--line)}#goByHint{margin:5px 0 10px}

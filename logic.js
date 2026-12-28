@@ -76,7 +76,7 @@ function foesOf(l) {
 function segsOf(l, boss) {
   const ace = Math.max(...l[2].map(x => x[1])), x = l[4] || {}, at = (((ROAD_AT[l[0]] || [])[l[3] - 1]) || "").split(","); let nth = 0; const most = Math.min(2, Math.floor((l[3] - 1) / 2) + 1), out = [], maxId = { 关都: 151, 城都: 251, 丰缘: 386, 神奥: 493, 合众: 649 }[l[0]] || 721;
   for (const code of ((ROAD[l[0]] || [])[l[3] - 1] || "").split("/")) {
-    const pool = [], slots = [], what = []; let count = 0, wild = 0, men = 0;
+    const pool = [], slots = []; let count = 0, wild = 0, men = 0;
     const crowd = (lo, hi, hit, wild) => { const from = pool.length; for (const [p, lv] of routeFoes(l, at, nth, lo, hi, wild, maxId)) pool.push({ p, lv: wild ? lv : Math.min(ace, lv), hp: 1, hit }); return [from, pool.length]; };
     const add = (n, from, a, b) => { for (let k = 0; k < n; k++) slots.push({ from, a, b }); count += n * (a + b) / 2; };
     for (const c of code.split(",").filter(Boolean)) {
@@ -128,7 +128,7 @@ function routeFoes(l, at, nth, lo, hi, wild, maxId, n = 14) {
 function roadRun(seg, k) {
   if (seg.seq[k]) return seg.seq[k];
   const r = rng(k * 104729 + 71), out = [];
-  for (const { team, boss, from, a, b, two, all } of seg.slots) { // 一项是一场：对手有哪几只、是不是双打（训练家带两只以上时三成）
+  for (const { team, from, a, b, two, all } of seg.slots) { // 一项是一场：对手有哪几只、是不是双打（训练家带两只以上时三成）
     const foes = team || Array.from({ length: a + (b > a ? Math.floor(r() * (b - a + 1)) : 0) }, () => from[0] + Math.floor(r() * (from[1] - from[0])));
     out.push({ foes, two: two ?? (foes.length > 1 && r() < 0.3), all });
   }
@@ -381,13 +381,17 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
   // 每只以后用不用得上，也占一份：高分换成低分的，通关率要多出不少才划算，免得为几个百分点去养过渡用的
   const keep = t => 0.7 * t.reduce((a, m) => a + (scoreOf(m.src) + longScore(m.src)) / 2, 0) / t.length;
   // 平均通关率，再看最难的一场，免得卡在某一关
-  const rate = t => {
-    const key = t.map(m => m.src.id).sort((a, b) => a - b).join();
-    if (!memo.has(key)) {
-      const team = [...t].sort((a, b) => a.src.id - b.src.id), r = fights.map(f => winRate(team.map(m => at(m, f.cap)), f.foes, SIM.scan));
-      memo.set(key, r.reduce((a, b) => a + b, 0) / r.length + 0.5 * Math.min(...r) + keep(t));
+  // need：至少要到这个数才有用。剩下几场就算全赢也到不了，就不用打了，答案和打完一样
+  const lost = fights.map(() => 0), order = fights.map((_, k) => k); // 平时输得多的先打，早点看出不行
+  const rate = (t, need = -Infinity) => {
+    const key = t.map(m => m.src.id).sort((a, b) => a - b).join(), old = memo.get(key);
+    if (old && (old.done || old.v < need)) return old.v; // 没打完的，记的是最多能到多少
+    const team = [...t].sort((a, b) => a.src.id - b.src.id), n = fights.length, k0 = keep(t); let sum = 0, low = 100, v = Infinity, q = 0;
+    for (order.sort((a, b) => lost[b] - lost[a]); q < n && v >= need; q++) {
+      const f = fights[order[q]], x = winRate(team.map(m => at(m, f.cap)), f.foes, SIM.scan); lost[order[q]] = 0.9 * lost[order[q]] + 100 - x;
+      sum += x; low = Math.min(low, x); v = (sum + 100 * (n - 1 - q)) / n + 0.5 * low + k0;
     }
-    return memo.get(key);
+    memo.set(key, { v, done: q === n }); return v;
   };
   const ok = t => new Set(t.map(m => m.src.family)).size === t.length && !(oneLegend && t.filter(m => m.src.legend).length > 1);
   const mine = current.map(id => pool.find(m => m.src.id === id)).filter(Boolean);
@@ -400,7 +404,7 @@ function conquerTeam(pool, leaders, scoreOf, longScore, { oneLegend = true, curr
       team.forEach((_, i) => cand.forEach(c => {
         if (team.includes(c)) return;
         const t = team.map((m, k) => k === i ? c : m); if (!ok(t)) return;
-        const v = rate(t); if (v >= s + gain && (!best || v > best.v)) best = { v, t };
+        const v = rate(t, best ? best.v : s + gain); if (v >= s + gain && (!best || v > best.v)) best = { v, t };
       }));
       if (!best) break;
       team = best.t; s = best.v;
@@ -425,12 +429,23 @@ function balancedTeam(pool, foes, scoreOf, opt) {
   return best;
 }
 
-// 评价现有队伍：现在的等级 now、都练到上限 rate，以及每一只的作用
-function reviewTeam(team, foes, cap) {
-  const base = team.map(m => ({ ...atFull(m.p, m.lv, cap), src: m.p })), rate = winRate(base, foes);
-  return { rate, now: winRate(team, foes), members: base.map((m, i) => ({ ...memberScore(m, foes), at: m })) };
+// 一支队伍的成绩单。整个插件只有这一处给队伍打分，“现在的阵容”和“调整后”都用它，所以数字一定对得上
+// now：现在的等级打这一章；full：都练满再打；trip / avg / min：这个地区剩下每一场、平均、最难的一场；long：平均长期分
+function gradeTeam(ms, foes, cap, leaders, runs) {
+  const now = winRate(ms.map(m => ({ p: m.p, lv: m.lv })), foes, runs), full = ms.every(m => m.lv >= cap) ? now : Math.max(now, winRate(ms.map(m => atFull(m.p, m.lv, cap)), foes, runs));
+  const trip = tour(ms.map(m => m.p), leaders).map((x, k) => foesOf(leaders[k]) === foes ? { ...x, rate: full } : x), avg = a => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
+  const hard = trip.length ? trip.reduce((a, b) => b.rate < a.rate ? b : a) : null;
+  return { now, full, trip, avg: trip.length ? avg(trip.map(x => x.rate)) : null, min: hard && hard.rate, hard, long: avg(ms.map(m => LONG[m.p.id][0])) };
 }
-
+// 每种“看重”盯着哪一项（main），哪几项不许比现在差（keep）。页面上的说明和计算都从这里来
+const AIMS = {
+  now: { main: "now", keep: [] },
+  region: { main: "avg", keep: ["full"] },
+  mix: { main: "now", keep: ["full", "avg", "long"] },
+  long: { main: "long", keep: [] }
+};
+const SLACK = 2; // 掉这么多以内算没变差，模拟本来就有一两个百分点的起伏
+const fallOf = (a, b, keys) => keys.reduce((n, k) => n + (a[k] === null || b[k] === null ? 0 : Math.max(0, a[k] - b[k] - SLACK)), 0);
 // 不在盒子里、但很适合打这些对手的宝可梦
 function wishlist(owned, foes, lv, maxGen, n = 6) {
   const fam = new Set([...owned].map(id => byId.get(id).family));
@@ -629,12 +644,13 @@ function spendOn(team, foes, cap, res, lead = []) {
 const rareWorth = (lv, badges, done = 0) => Math.round((xpNeed(lv) - done) * Math.min(...Object.values(CANDY).filter(c => badges >= c.badges).map(c => c.price / c.xp)) / 100) * 100;
 // 几套候选队伍（现在的队伍也算一套）各花一遍资源，按看重的目标比。goal(team) 0–100，now 是眼前这一章占的比重
 // 换人要有明显好处才换；眼前这一章原来能过的，不会为了长远变得过不去
-function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1 } = {}) {
+// fence(team)：不许变差的几项一共掉了多少，掉得多的方案基本选不上
+function boostPlan(teams, foes, cap, res, { current = [], goal = null, now = 1, fence = null } = {}) {
   const seen = new Set(), key = t => t.map(m => m.src.id).sort((a, b) => a - b).join(), cur = current.length ? winRate(current.map(m => ({ p: m.src, lv: m.lv })), foes, SIM.mid) : 0;
   const tryOut = (t, lead) => {
     const r = spendOn(t, foes, cap, res, lead), rate = winRate(r.team, foes, SIM.mid), far = goal ? goal(r.team) : 0;
     const swaps = current.length ? t.filter(m => !current.includes(m)).length : 0, floor = Math.min(cur, 95);
-    return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * r.power - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
+    return { ...r, rate, far, start: t, same: t === current, s: now * Math.min(rate, 97) + (goal ? far : 0) - 2 * Math.max(0, floor - rate) - (fence && t !== current ? 4 * fence(r.team) : 0) - 0.8 * swaps - (swaps ? 2 : 0) + 0.3 * now * r.power - (res.max ? 0 : 3 * r.spent / Math.max(1, res.money || 1)) };
   };
   let top = [current, ...teams].filter(t => t.length && !seen.has(key(t)) && seen.add(key(t))).map(t => tryOut(t, [])).sort((a, b) => b.s - a.s)[0];
   // 上面是一点点往上加，糖果会先把钱花光。所以再试试先留钱买进化道具，更好才换
@@ -764,7 +780,6 @@ function* runMany(jobs, text) {
 }
 // 切走挂联盟：在当前房间练到有把握，回来打赢，停在下一个房间再挂。每个对手各要挂多久
 // want：几成把握（大于 100 是练到上限）。out：现在就走的话，挂多久、回来打谁
-const leagueAway = (...a) => drain(awaySteps(...a));
 function* awaySteps(team, list, from, top, want, { rate = 1, boost = () => 1, buddy = null, relay = true } = {}) {
   const fit = t => t.map(m => ({ p: m.src, lv: m.lv })), at = (t, l) => winRate(fit(t), foesOf(l), SIM.mid), can = (t, l) => reaches(fit(t), foesOf(l), SIM.mid, want);
   const train = function* (t, room, open, foe, off) {
@@ -786,7 +801,6 @@ function* awaySteps(team, list, from, top, want, { rate = 1, boost = () => 1, bu
 // 联盟里该设谁当伙伴、要不要中途换。“变强”和“挂机提醒”都用它
 // 名字带 Steps 的是同一套算法拆成小步：每算完一小步停一下，好让界面报进度。一口气算完用 drain，两种走法答案一样
 const drain = g => { let x; do { x = g.next(); if (drain.ask && x.value?.jobs && !x.done) throw { jobs: x.value.jobs }; } while (!x.done); return x.value; }; // drain.ask：页面能把活交给后台时，先停下来让它去算
-const leaguePlan = (...a) => drain(leagueSteps(...a));
 function* leagueSteps(team, list, from, top, opt, { buddy = null, relay = true } = {}) {
   const cap = capOf(list[Math.max(from, top)]), better = (a, b) => a - b >= Math.max(5 * 60000, a * 0.08), cf = capFix.l ? { i: LEADERS.indexOf(capFix.l), lv: capFix.lv } : null;
   const job = o => ({ team: team.map(m => [m.src.id, m.lv, m.xp || 0]), league: LEADERS.indexOf(list[0]), from, top, rate: opt.rate ?? 1, berry: opt.berry || null, buddy: null, swap: null, cap: cf, ...o });
@@ -861,7 +875,6 @@ function* rankSteps(team, args, opt, reach, { relay = true } = {}) {
   return { list, none: endOfLog(awayPlan(team, ...args, { ...opt, buddy: null }), reach) };
 }
 // 现在该设谁当伙伴，“变强”和“挂机提醒”都用它。已经有伙伴的，省不到 5 分钟或 8% 就不折腾
-const buddyPlan = (...a) => drain(buddySteps(...a));
 function* buddySteps(team, args, opt, reach, { buddy = null, bench = null, relay = true } = {}) {
   const run = function* (o) { const r = yield* relaySteps(team, args, opt, reach, { relay, deep: true, ...o }); return { ...r, ms: endOfLog(r.log, reach) }; };
   yield "按现在的伙伴算";
@@ -894,13 +907,6 @@ function* relaySteps(team, args, opt, reach, { buddy = null, bench = null, relay
 }
 // 从 a 到 b 一共涨了多少经验
 const xpGained = (a, b) => { let s = b.xp / 100 * xpNeed(b.lv) - a.xp / 100 * xpNeed(a.lv); for (let l = a.lv; l < b.lv; l++) s += xpNeed(l); return s; };
-// 游戏里的倒计时文字 → 毫秒
-function parseLeft(t) {
-  const c = t.match(/(\d+(?::\d+)+)/);
-  if (c) return c[1].split(":").reduce((a, x) => a * 60 + +x, 0) * 1000;
-  const g = re => +(t.match(re) || [])[1] || 0;
-  return (g(/(\d+)\s*(?:h|小时|小時)/i) * 3600 + g(/(\d+)\s*(?:min|m\b|分)/i) * 60 + g(/(\d+)\s*(?:s\b|秒)/i)) * 1000;
-}
 
 // 交换价值（0–100 左右）及理由
 function tradeValue(p, box, giving = false, unseen = false) {
@@ -981,4 +987,3 @@ function parseBlocks(blocks) {
   }
   return found;
 }
-if (typeof module !== "undefined") module.exports = { DEX, byId, TYPES, pickTeam, wishlist, tradeValue, parseBlocks, defenses, eff, simulate };
