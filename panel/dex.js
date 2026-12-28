@@ -4,21 +4,26 @@ hasMate = id => id in state.box || state.team.some(m => m.id === id);
 const farChapter = () => { const l = LEADERS.filter(x => x[0] === state.region); return l.length ? (l[Math.max(state.leader, farLeader())] || [, , , CHAPTERS[state.region]])[3] : 0; };
 function whereNode(p) {
   const src = whereRoot(p), wild = whereWild(src), other = whereOther(src), far = farChapter(), far0 = Object.keys(CHAPTERS).slice(0, REGIONS.indexOf(state.region)).reduce((a, r) => a + CHAPTERS[r], 0);
-  const ahead = x => Math.max(0, x.no - far0 - far); // 还要往后走几章才到
-  const rank = x => x.region !== state.region ? 2 : x.chapter <= far ? 0 : 1, rows = [], seen = new Map();
-  for (const x of [...wild].sort((a, b) => rank(a) - rank(b) || ahead(a) - ahead(b) || b.pct - a.pct)) {
-    const k = [x.region, x.chapter, x.name.replace(/（.*/, ""), x.pct, x.when].join(); if (!seen.has(k)) { seen.set(k, x); rows.push(x); }
+  const ahead = x => Math.max(0, x.no - far0 - far), rank = x => x.region !== state.region ? 2 : x.chapter <= far ? 0 : 1; // ahead：还要往后走几章才到
+  // 同一条路好几章都会经过，合成一行，写上是哪几章
+  const roads = new Map();
+  for (const x of wild) {
+    const k = [x.region, x.name.replace(/（.*/, ""), x.when].join(), o = roads.get(k) || { ...x, at: new Set(), lo: x.pct, hi: x.pct, rank: 2, far: Infinity };
+    o.at.add(x.chapter); o.lo = Math.min(o.lo, x.pct); o.hi = Math.max(o.hi, x.pct); o.rank = Math.min(o.rank, rank(x)); o.far = Math.min(o.far, ahead(x)); roads.set(k, o);
   }
-  const line = x => el("li", {}, el("span", {}, `${x.region}第${x.chapter}章 `, el("b", { textContent: x.name }), x.when ? `，${x.when}` : ""), el("span", { className: "pct", textContent: x.pct ? `约 ${x.pct}%` : "" }));
-  const groups = [["现在就能去", rows.filter(x => !rank(x))], [far ? `${state.region}后面的章节` : "", rows.filter(x => rank(x) === 1)], [far ? "别的地区" : "", rows.filter(x => rank(x) === 2)]].filter(g => g[1].length);
-  const block = ([name, xs]) => { const top = xs.slice(0, 5), more = xs.slice(5); return [name && el("p", { className: "hint", textContent: name }), el("ul", { className: "spots" }, top.map(line)), more.length ? el("details", {}, el("summary", { textContent: `还有 ${more.length} 处` }), el("ul", { className: "spots" }, more.map(line))) : null]; };
-  const here = groups[0]?.[0] === "现在就能去", main = here ? groups.slice(0, 1) : groups.slice(0, 2), rest = groups.slice(main.length), need = evoNeeds(src, p), path = pathTo(src, p).slice(1);
+  const rows = [...roads.values()].sort((a, b) => b.hi - a.hi || a.chapter - b.chapter);
+  const line = x => el("li", {}, el("span", {}, el("b", { textContent: x.name }), x.when ? `，${x.when}` : "", el("small", { textContent: `第 ${[...x.at].sort((a, b) => a - b).join("、")} 章` })), el("span", { className: "pct", textContent: x.hi ? `约 ${x.lo === x.hi ? x.hi : `${x.lo}–${x.hi}`}%` : "" }));
+  // 一个地区一栏；正在打的地区再分成现在能去的和后面的
+  const own = REGIONS.includes(state.region) ? [[`${state.region}，现在就能去`, rows.filter(x => x.rank === 0)], [`${state.region}，后面的章节`, rows.filter(x => x.rank === 1).sort((a, b) => a.far - b.far)]] : [];
+  const groups = [...own, ...REGIONS.filter(r => r !== state.region).map(r => [r, rows.filter(x => x.region === r)])].filter(g => g[1].length);
+  const block = ([name, xs]) => { const top = xs.slice(0, 5), more = xs.slice(5); return el("div", { className: "zone" }, el("h3", { textContent: name }), el("ul", { className: "spots" }, top.map(line)), more.length ? el("details", {}, el("summary", { textContent: `${name.split("，")[0]}还有 ${more.length} 处` }), el("ul", { className: "spots" }, more.map(line))) : null); };
+  const mine = groups.filter(g => g[0].startsWith(state.region)), here = mine[0]?.[1][0].rank === 0, main = here ? mine.slice(0, 1) : mine.length ? mine : groups, rest = groups.slice(main.length), need = evoNeeds(src, p), path = pathTo(src, p).slice(1);
   return el("div", { id: "where" }, ...[el("h2", { textContent: "在哪里抓" }),
     src !== p && el("p", {}, `${p.name}没有固定能抓到的地方。先弄到`, el("a", { href: "#", textContent: src.name, onclick: e => { e.preventDefault(); showDex(src); } }), `，再${path.map(q => q.item ? `用${EVO_ITEMS[q.item][0]}进化成${q.name}` : q.party ? `进化成${q.name}` : `练到 Lv.${q.minLv} 进化成${q.name}`).join("，再")}。${need ? need + "。" : ""}`),
     src !== p && el("p", { className: "hint", textContent: `${src.name}在这些地方：` }),
-    ...main.flatMap(block), other.length && el("ul", { className: "spots" }, other.map(t => el("li", {}, el("span", { textContent: t })))),
-    rest.length && el("details", { className: "elsewhere" }, el("summary", { textContent: `${rest.map(g => g[0]).join("和")}（${rest.reduce((a, g) => a + g[1].length, 0)} 处）` }), ...rest.flatMap(block).filter(Boolean)),
-    wild.length ? el("p", { className: "hint", textContent: "百分比是那条路上碰到它的大概机会，照游戏 v0.6.35 的数据。别的地区要先开放才能去。" }) : null].filter(Boolean));
+    ...main.map(block), other.length && el("ul", { className: "spots" }, other.map(t => el("li", {}, el("span", { textContent: t })))),
+    rest.length && el("details", { className: "elsewhere" }, el("summary", { textContent: `${rest.map(g => g[0]).join("、")}（${rest.reduce((a, g) => a + g[1].length, 0)} 处）` }), ...rest.map(block)),
+    wild.length ? el("p", { className: "hint", textContent: "百分比是那条路上碰到它的大概机会，同一栏里高的在前，照游戏 v0.6.35 的数据。别的地区要先开放才能去。" }) : null].filter(Boolean));
 }
 const needTag = (p, q) => { const t = evoNeeds(p, q); return t ? `${q.name}${t}。` : ""; };
 function showDex(p) { if (p.mega) p = byId.get(p.base); switchTab("dex"); $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
