@@ -154,7 +154,6 @@ async function runInGame(btn) {
     keepThumbs([...g.imgs, ...g.wild, ...g.offers.flatMap(o => [o.get, o.give]), ...g.species.map(o => o.get), ...(g.drawer?.offers || []).map(o => o.give)]);
     if (g.page.titled) return g; g.tab = tab.id;
     const s = await loadSave(tab.id); if (s) takeSave(g, s);
-    if (g.wild.length) state.wildSeen = { title: g.title, list: g.wild.map(w => ({ id: baseId(w.id), pct: w.pct })).filter(w => byId.has(w.id)).filter((w, i, a) => a.findIndex(x => x.id === w.id) === i).sort((a, b) => b.pct - a.pct) }; // 速查用
     if (g.mood >= 0) { state.mood = { lv: g.mood, at: Date.now() }; drawMood(); }
     if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
     if (g.saved) { backFromAfk(); freshAfk(); renderDex(); }

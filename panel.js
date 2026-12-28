@@ -1,5 +1,5 @@
 // ---------- 启动 ----------
-const WITH_FOES = ["team", "trade", "dex"]; // 这几页的结果和对手有关
+const WITH_FOES = ["team", "trade"]; // 这几页的结果和对手有关
 function switchTab(id) {
   document.querySelectorAll(".warn").forEach(x => x.remove());
   document.querySelectorAll("section").forEach(s => s.hidden = s.id !== id);

@@ -2,16 +2,18 @@
 hasMate = id => id in state.box || state.team.some(m => m.id === id);
 // 在哪里抓：现在去得了的排前面，按出现率从高到低
 const farChapter = () => { const l = LEADERS.filter(x => x[0] === state.region); return l.length ? (l[Math.max(state.leader, farLeader())] || [, , , CHAPTERS[state.region]])[3] : 0; };
+const roadTeam = () => state.team.filter(m => m.lv).map(m => ({ p: byId.get(m.id), lv: m.lv }));
+const longText = ms => ms === Infinity ? "说不准" : ms < 5 * 60000 ? "几分钟" : ms < 3600000 ? `约 ${Math.round(ms / 300000) * 5} 分钟` : ms < 48 * 3600000 ? `约 ${ms < 6 * 3600000 ? Math.round(ms / 1800000) / 2 : Math.round(ms / 3600000)} 小时` : `约 ${Math.round(ms / 86400000)} 天`;
+const rareWhen = t => /晚上|白天/.test(t) ? 2 : /天$/.test(t) ? 4 : 8, onlyWhen = t => /^只有|没有$/.test(t) ? t : `只有${t}`;
+// 在这一章抓一只要多久：ms 平均多久；sort 排序用，只有某种时候才出现的往后放
+const catchRow = x => { const [t, v] = x.when[0] || ["", 0], ms = catchMs(x, x.any || v); return { ...x, ms, sort: x.any ? ms : ms * rareWhen(t) }; };
 function whereNode(p) {
   const src = whereRoot(p), wild = whereWild(src), other = whereOther(src), far = farChapter();
   const rank = x => x.region !== state.region ? 2 : x.chapter <= far ? 0 : 1;
   // 一章一行，抓到得快的在前。只有某种时候才出现的，写的是碰上那种时候要多久；排序时按难碰上的程度往后放
-  const team = state.team.filter(m => m.lv).map(m => ({ p: byId.get(m.id), lv: m.lv })), rare = t => /晚上|白天/.test(t) ? 2 : /天$/.test(t) ? 4 : 8;
-  const long = ms => ms === Infinity ? "说不准" : ms < 5 * 60000 ? "几分钟" : ms < 3600000 ? `约 ${Math.round(ms / 300000) * 5} 分钟` : ms < 48 * 3600000 ? `约 ${ms < 6 * 3600000 ? Math.round(ms / 1800000) / 2 : Math.round(ms / 3600000)} 小时` : `约 ${Math.round(ms / 86400000)} 天`;
-  const rows = whereChapters(src, team, state.region).map(x => { const [t, v] = x.when[0] || ["", 0], ms = catchMs(x, x.any || v);
-    return { ...x, rank: rank(x), ms, sort: x.any ? ms : ms * rare(t), title: LEADERS.find(l => l[0] === x.region && l[3] === x.chapter)?.[1].replace(/^\d+ /, "") || "" }; }).sort((a, b) => a.sort - b.sort || a.no - b.no);
-  const line = x => { const more = x.any ? x.when.slice(0, 2).filter(([, v]) => long(catchMs(x, x.any + v)) !== long(x.ms)).map(([t, v]) => `${/没有$/.test(t) ? "平时" : t.replace(/^只有/, "")}${long(catchMs(x, x.any + v))}`).join("，") : x.when.map(w => w[0]).slice(0, 2).map((t, k) => k || /^只有|没有$/.test(t) ? t : `只有${t}`).join("，或");
-    return el("li", { title: x.any || x.when[0]?.[1] ? `遇到的野生里约 ${Math.max(1, Math.round(x.any || x.when[0][1]))}% 是它，每次打倒约 ${Math.max(1, Math.round(x.odds * 100))}% 抓到` : "" }, el("span", { className: "ch", textContent: `第${x.chapter}章` }), el("span", { className: "way" }, x.title && `守关 ${x.title}`, more ? el("small", { textContent: more }) : null), el("span", { className: "pct", textContent: long(x.ms) })); };
+  const rows = whereChapters(src, roadTeam(), state.region).map(x => { return { ...catchRow(x), rank: rank(x), title: LEADERS.find(l => l[0] === x.region && l[3] === x.chapter)?.[1].replace(/^\d+ /, "") || "" }; }).sort((a, b) => a.sort - b.sort || a.no - b.no);
+  const line = x => { const more = x.any ? x.when.slice(0, 2).filter(([, v]) => longText(catchMs(x, x.any + v)) !== longText(x.ms)).map(([t, v]) => `${/没有$/.test(t) ? "平时" : t.replace(/^只有/, "")}${longText(catchMs(x, x.any + v))}`).join("，") : x.when.map(w => w[0]).slice(0, 2).map((t, k) => k ? t : onlyWhen(t)).join("，或");
+    return el("li", { title: x.any || x.when[0]?.[1] ? `遇到的野生里约 ${Math.max(1, Math.round(x.any || x.when[0][1]))}% 是它，每次打倒约 ${Math.max(1, Math.round(x.odds * 100))}% 抓到` : "" }, el("span", { className: "ch", textContent: `第${x.chapter}章` }), el("span", { className: "way" }, x.title && `守关 ${x.title}`, more ? el("small", { textContent: more }) : null), el("span", { className: "pct", textContent: longText(x.ms) })); };
   // 一个地区一栏；正在打的地区再分成现在能去的和后面的
   const own = REGIONS.includes(state.region) ? [[`${state.region}，现在就能去`, rows.filter(x => x.rank === 0)], [`${state.region}，后面的章节`, rows.filter(x => x.rank === 1)]] : [];
   const groups = [...own, ...REGIONS.filter(r => r !== state.region).map(r => [r, rows.filter(x => x.region === r)])].filter(g => g[1].length);
@@ -28,11 +30,41 @@ function whereNode(p) {
 const needTag = (p, q) => { const t = evoNeeds(p, q); return t ? `${q.name}${t}。` : ""; };
 function showDex(p) { if (p.mega) p = byId.get(p.base); switchTab("dex"); $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
 let dexTop = 0, dexAll = false; // 从列表点进去之前滚到哪了；我的宝可梦是否全部展开
-function dexTile(p, note) {
-  return el("button", { onclick: () => { dexTop = scrollY; showDex(p); } }, pic(p), el("span", { textContent: p.name }), badges(p.types), note ? el("small", { textContent: note }) : null);
+function dexTile(p, note, kind) {
+  return el("button", { className: kind || "", onclick: () => { dexTop = scrollY; showDex(p); } }, pic(p), el("span", { textContent: p.name }), badges(p.types), note ? el("small", { textContent: note }) : null);
 }
-const dexTiles = rows => el("div", { className: "dexgrid" }, rows.map(([p, note]) => dexTile(p, note)));
-// 不知道名字时：按“这一章会遇到的”和“我有的”列出来点
+const dexTiles = rows => el("div", { className: "dexgrid" }, rows.map(r => dexTile(...r)));
+// ---- 按地区翻：一章一折，打开才画 ----
+let dexRegion = null; const dexOpen = new Set(); // 看哪个地区（空着就是正在打的）；打开着的章节，点进去再返回还在
+const chapterNow = () => (LEADERS.filter(l => l[0] === state.region)[state.leader] || [])[3] || 0;
+// 某个地区每一章有哪些野生：{章: [{p, ms, sort, any, when}]}，抓得快的在前
+let wildMemo = { key: "", by: null };
+function wildByChapter(region) {
+  const team = roadTeam(), key = region + team.map(m => `${m.p.id}:${m.lv}`).join(); if (wildMemo.key === key) return wildMemo.by;
+  const by = {}; for (const p of DEX) for (const x of whereChapters(p, team, state.region)) if (x.region === region) (by[x.chapter] ??= []).push({ ...catchRow(x), p });
+  for (const a of Object.values(by)) a.sort((x, y) => x.sort - y.sort || x.p.id - y.p.id); wildMemo = { key, by }; return by;
+}
+const haveIds = () => new Set([...Object.keys(state.box), ...Object.keys(state.locked), ...state.team.map(m => m.id), ...Object.values(state.mons).map(m => m.id)].map(Number));
+function drawRegion(out) {
+  const region = dexRegion || (REGIONS.includes(state.region) ? state.region : REGIONS[0]), now = region === state.region ? chapterNow() : 0, wild = wildByChapter(region), have = haveIds(), kin = new Set([...have].map(id => byId.get(id)?.family)); // kin：同一家族里有任何一只就算有
+  const bosses = no => LEADERS.filter(l => l[0] === region && l[3] === no), nameOfBoss = l => l[1].replace(/^\d+ /, "");
+  const body = no => {
+    const ls = bosses(no), ws = wild[no] || [];
+    return [...ls.flatMap(l => [el("h3", { textContent: `${nameOfBoss(l)}的宝可梦` }), dexTiles(foesOf(l).filter((f, i, a) => a.findIndex(x => x.p === f.p) === i).map(f => [f.p, `Lv.${f.lv}`, "boss"]))]),
+      ws.length ? el("h3", { textContent: "野生的，快抓到的在前" }) : el("p", { className: "hint", textContent: "这一章没有固定出现的野生宝可梦。" }),
+      ws.length ? dexTiles(ws.map(x => [x.p, [longText(x.ms), x.any ? "" : x.when[0] ? onlyWhen(x.when[0][0]) : "", have.has(x.p.id) ? "✓ 你有" : kin.has(x.p.family) ? "✓ 有同家族的" : ""].filter(Boolean).join("\n"), kin.has(x.p.family) ? "own" : ""])) : null].filter(Boolean);
+  };
+  const fold = no => {
+    const ls = bosses(no), ws = wild[no] || [], miss = ws.filter(x => !kin.has(x.p.family)).length, key = `${region}${no}`, box = el("div"), fill = () => { if (!box.firstChild) box.append(...body(no)); };
+    const d = el("details", { className: "fold chap", open: no === now ? !dexOpen.has("-" + key) : dexOpen.has(key) }, el("summary", {}, el("b", { textContent: `第${no}章` }), ls.length ? ` 守关 ${ls.map(nameOfBoss).join("、")}` : "", el("small", { textContent: !ws.length ? "没有野生" : miss ? `野生 ${ws.length} 种，${miss} 种你还没有` : `野生 ${ws.length} 种，都有了` })), box);
+    if (d.open) fill(); d.ontoggle = () => { if (d.open) fill(); const k = no === now ? "-" + key : key; (d.open !== (no === now)) ? dexOpen.add(k) : dexOpen.delete(k); }; return d;
+  };
+  const pick = el("select", { id: "dexRegion", onchange: e => { dexRegion = e.target.value === state.region ? null : e.target.value; drawDexPick(); } }, REGIONS.map(r => el("option", { value: r, textContent: r + (r === state.region ? "（正在打）" : ""), selected: r === region })));
+  const all = Array.from({ length: CHAPTERS[region] }, (_, i) => i + 1);
+  out.replaceChildren(...[el("label", { className: "pickRegion" }, "地区 ", pick), now ? el("h2", { textContent: "本章节" }) : null, now ? fold(now) : null, el("h2", { textContent: now ? "其他章节" : "每一章" }), ...all.filter(n => n !== now).map(fold),
+    el("p", { className: "hint", textContent: "时间是在那一章里一直挂着，平均多久能抓到一只。写着“只有晚上”这类的，是碰上那种时候要挂多久。点图看详情。" })].filter(Boolean));
+}
+// 不知道名字时：按“这一地区每一章”和“我有的”列出来点
 function drawDexPick() {
   $(`#dexView [value="${state.dexView}"]`).checked = true;
   const out = $("#dexGrid"), typed = $("#q").value.trim();
@@ -41,12 +73,7 @@ function drawDexPick() {
     const s = norm(typed), hits = DEX.filter(p => p.name.includes(typed) || p.tw.includes(typed) || (s.length > 1 && norm(p.en).includes(s))).sort((a, b) => !!state.box[b.id] - !!state.box[a.id] || a.id - b.id);
     return out.replaceChildren(hits.length ? el("p", { className: "hint", textContent: `名字里有“${typed}”的 ${hits.length} 只${hits.length > 60 ? "，先列 60 只" : ""}：` }) : el("p", { textContent: `没有名字里带“${typed}”的，换个字试试。` }), dexTiles(hits.slice(0, 60).map(p => [p, state.box[p.id] ? "你有" : ""])));
   }
-  if (state.dexView === "here") {
-    const foes = currentFoes().filter((f, i, a) => a.findIndex(x => x.p === f.p) === i), w = state.wildSeen, fresh = w && state.title && w.title === state.title;
-    const read = el("button", { id: "dexRead", className: "wide", textContent: fresh ? "重新读取野生宝可梦" : "读取这一章的野生宝可梦", onclick: readWild });
-    return out.replaceChildren(...[state.region !== "自定义" && el("h2", { textContent: `${foeName()}的队伍` }), state.region !== "自定义" && dexTiles(foes.map(f => [f.p, `Lv.${f.lv}`])),
-      el("h2", { textContent: "这里的野生宝可梦" }), fresh ? dexTiles(w.list.map(x => [byId.get(x.id), `${x.pct ? `${x.pct}%，` : ""}${state.box[x.id] ? "你有" : "没有"}`])) : el("p", { className: "hint", textContent: "还没读到。让游戏停在冒险画面，再点下面的按钮。" }), read].filter(Boolean));
-  }
+  if (state.dexView === "here") return drawRegion(out);
   const team = [...new Set(state.team.map(m => m.id))], rest = Object.keys(state.box).map(Number).filter(id => !team.includes(id)).sort((a, b) => (state.box[b] || 0) - (state.box[a] || 0) || a - b), show = dexAll ? rest : rest.slice(0, 30);
   const lv = id => { const l = state.team.find(m => m.id === id)?.lv || state.box[id]; return l ? `Lv.${l}` : ""; };
   if (!team.length && !rest.length) return out.replaceChildren(needBox("还不知道你有哪些宝可梦。"));
@@ -59,12 +86,6 @@ function drawDexPick() {
     team.length && el("h2", { textContent: "队伍里的" }), team.length && dexTiles(team.map(id => [byId.get(id), lv(id)])),
     rest.length ? el("h2", { textContent: `盒子里的 ${rest.length} 种，等级高的在前` }) : null, rest.length && dexTiles(show.map(id => [byId.get(id), lv(id)])),
     rest.length > show.length && el("button", { id: "dexMore", className: "wide", textContent: `显示剩下的 ${rest.length - show.length} 种`, onclick: () => { dexAll = true; drawDexPick(); } }), off("region", "被地区锁定，现在不能上场的"), off("out", "在培育屋、地下通道或交换里的")].filter(Boolean));
-}
-async function readWild() {
-  const g = await readPage("#dexRead", ["adventure"]); if (!g) return;
-  if (!g.wild.length) return warn("#dexRead", el("b", { textContent: "没读到野生宝可梦" }), el("p", { textContent: `${PAGE.adventure.go}，再点一次。` }));
-  if (!state.follow) applyChapter(g);
-  save(); drawDexPick(); toast(`读到 ${state.wildSeen.list.length} 种`);
 }
 $("#dexView").onchange = e => { state.dexView = e.target.value; save(); drawDexPick(); };
 function renderDex() {
