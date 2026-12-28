@@ -262,7 +262,7 @@ function backFromAfk() {
   // 比较还没到上限的那几只一共涨了多少，反推速度倍数
   const pairs = a.team.map(m => [m, state.team.find(x => x.id === m.id)]).filter(([m, t]) => t && t.lv && t.lv < a.cap && t.lv >= m.lv && m.id !== a.buddy && !(a.swaps || []).some(s => s.to === m.id)); // 伙伴涨得特别快，不拿来比
   if (pairs.length < 2) return;
-  const start = a.team.map(s => ({ src: mineSrc(s), lv: s.lv, xp: s.xp })), boost = expBerry(a.from), total = f => pairs.reduce((x, [m, t]) => x + f(m, t), 0), real = total((m, t) => xpGained(m, t));
+  const start = a.team.map(s => ({ src: mineSrc(s), lv: s.lv, xp: s.xp })), boost = expBerry(a.from), total = f => pairs.reduce((x, [m, t]) => x + f(m, t), 0), real = total((m, t) => xpGained({ ...m, src: mineSrc(m) }, t));
   const guess = r => { // 模拟到同样的时间，最后不满一级的零头也算上
     let t = start.map(m => ({ ...m })), got = 0; const log = awayPlan(t, ...roadBand(a.cap), a.cap, state.region, { rate: r, boost, limit: ms, buddy: a.buddy });
     log.forEach((x, k) => { const to = k + 1 < log.length ? log[k + 1].ms : ms, v = xpPerHour(x.team.map(m => ({ p: m.src, lv: m.lv })), ...roadBand(a.cap), state.region) * r / 3600000; for (let q = x.ms; q < to; q += 60000) got += v * Math.min(60000, to - q) * boost(q); });

@@ -158,7 +158,8 @@ async function runInGame(btn) {
     const s = await loadSave(tab.id); if (s) takeSave(g, s);
     if (g.mood >= 0) { state.mood = { lv: g.mood, at: Date.now() }; drawMood(); }
     if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
-    if (g.saved) { backFromAfk(); freshAfk(); renderDex(); }
+    save(); // 先记下来，后面附带的步骤出错也不影响
+    if (g.saved) for (const after of [backFromAfk, freshAfk, renderDex]) try { after(); } catch (e) { console.warn("读到了，但后续更新出错", after.name, e); }
     save(); return g;
   } catch (e) { console.warn(e); if (btn) warn(btn, el("b", { textContent: "读取失败" }), el("p", { textContent: "刷新一下游戏页面，再点一次。" })); else toast("读取失败：刷新游戏页后再试"); return null; }
 }
