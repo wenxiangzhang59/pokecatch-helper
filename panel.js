@@ -1,11 +1,18 @@
 // ---------- 启动 ----------
 const WITH_FOES = ["team", "trade"]; // 这几页的结果和对手有关
-function switchTab(id) {
-  document.querySelectorAll(".warn").forEach(x => x.remove());
-  document.querySelectorAll("section").forEach(s => s.hidden = s.id !== secOf(id));
-  document.querySelectorAll("nav button").forEach(b => b.ariaSelected = b.dataset.tab === id);
-  $("#foeBox").hidden = !WITH_FOES.includes(secOf(id));
-  if (secOf(id) === "hunt") drawHunt(); else if (id === "team") { drawGrowOpts(); renderRes(); }
+// 两种模式各自的页签。不在页签里的页（比如收集模式下查宝可梦）从别处打开，最上面有返回
+const NAV = { road: ["guide", "team", "trade", "dex", "berry"], hunt: ["today", "legend", "shiny", "trade", "berry"] }, PAGE_NAMES = { guide: "指引", team: "队伍", trade: "交换", dex: "速查", berry: "提醒", today: "今天", legend: "神兽", shiny: "异色" };
+let pageNow = "", backTo = null; // backTo：{id, top} 从哪一页、滚到哪过来的
+function openPage(id) { const from = { id: pageNow, top: scrollY }; switchTab(id, from.id && from.id !== id ? from : null); }
+function switchTab(id, back = null) {
+  const nav = NAV[modeNow()], last = pageNow; if (!back && !nav.includes(id)) back = { id: nav.includes(last) ? last : nav[0], top: 0 };
+  pageNow = id; backTo = back; dexDirect = false; document.querySelectorAll(".warn").forEach(x => x.remove());
+  document.querySelectorAll("section").forEach(s => s.hidden = s.id !== id);
+  document.querySelectorAll("nav button").forEach(b => { b.hidden = !nav.includes(b.dataset.tab); b.ariaSelected = b.dataset.tab === id; });
+  $("#backBar").hidden = !back; if (back) $("#backBar button").textContent = `← 返回${PAGE_NAMES[back.id]}`;
+  $("#foeBox").hidden = modeNow() === "hunt" && id !== "team" || !WITH_FOES.includes(id);
+  if (id === "team") { drawGrowOpts(); renderRes(); }
+  redrawHunt();
   if (id === "dex") renderDex();
   if (id === "trade") drawMood();
   if (id === "berry") { // 有旧结论时顺手看一眼队伍，换过人就重算
@@ -13,11 +20,13 @@ function switchTab(id) {
     if (state.afk && state.tab !== "berry") freshen().then(() => renderAfk());
   }
   if (id === "guide") { renderGuide(); checkGame(); }
-  if (state.tab !== id) { state.tab = id; save(); }
+  if (state.tab !== id && nav.includes(id)) { state.tab = id; save(); }
   scrollTo(0, 0);
 }
 setInterval(() => { if (!$("#guide").hidden) checkGame(); }, 2000);
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+$("#backBar button").onclick = () => { const { id, top } = backTo; switchTab(id); scrollTo(0, top); };
+$("#find").onclick = () => { if (pageNow !== "dex") openPage("dex"); $("#q").value = ""; renderDex(); $("#q").focus(); };
 $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en })));
 (async () => {
   Object.assign(state, await chrome.storage.local.get(Object.keys(state)));
@@ -39,5 +48,6 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   if (state.tab === "grow") state.tab = "team"; if (state.tab === "box") { state.tab = "dex"; state.dexView = "mine"; } // 2.6 起变强并进队伍，盒子并进速查
   if (state.afkGoal === "50" && !state.goalCustom) state.afkGoal = "auto"; // 2.8.1 短暂有过的 50% 一档换成“建议”
   fillLeaders(); renderFoes(); drawMode();
-  switchTab(state.tab && Object.keys(state.box).length ? state.tab : "guide"); // 没用过的人先看指引
+  if (!["here", "mine"].includes(state.dexView)) state.dexView = "here"; // 3.2 起神兽、异色有自己的页
+  const nav = NAV[modeNow()]; switchTab(nav.includes(state.tab) && Object.keys(state.box).length ? state.tab : nav[0]); // 没用过的人先看指引
 })();

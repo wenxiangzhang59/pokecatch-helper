@@ -8,8 +8,8 @@ async function checkGame() {
   if (now !== gameOpen) { gameOpen = now; renderGuide(); }
 }
 function renderGuide() {
-  const hunt = modeNow() === "hunt"; $("#guideLead").textContent = hunt ? "通关以后用的：帮你抓神兽、打每日异色团体战、补异色图鉴。只看不改，也不会替你点游戏。" : "小参谋会读你的游戏存档，帮你挑队伍、挑交换。只看不改，也不会替你点游戏。跟着下面做一遍就会用了。";
-  if (hunt) return renderHuntGuide();
+  const hunt = modeNow() === "hunt"; $("#guideLead").textContent = hunt ? "通关以后用的。先点右上角“读取游戏”，再看这三页：“今天”是今天该做的事，“神兽”挑一只去抓，“异色”看团体战、还缺谁和培育屋。只看不改，也不会替你点游戏。" : "小参谋会读你的游戏存档，帮你挑队伍、挑交换。只看不改，也不会替你点游戏。跟着下面做一遍就会用了。";
+  if (hunt) return $("#steps").replaceChildren();
   const boxN = Object.keys(state.box).length;
   const steps = [
     { ok: gameOpen, name: "打开游戏", did: "游戏已经打开", how: "在 Edge 里打开游戏并进入你的存档。小参谋可以一直开在旁边。", btn: "打开游戏", run: () => chrome.tabs.create({ url: "https://pokecatch-online.app/" }) },
@@ -30,7 +30,7 @@ function renderGuide() {
 $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
   state.berries.forEach(b => { b.end = 0; delete b.qty; });
-  Object.assign(state, { mons: {}, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, candy: "all", keepSix: false, afk: null, xpRate: 1, buddy: null, hunt: null, link: null, huntId: 0, modeAsk: false }); scheduleAfk();
+  Object.assign(state, { mons: {}, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, candy: "all", keepSix: false, afk: null, xpRate: 1, buddy: null, hunt: null, link: null, huntId: 0, huntGoal: 0, modeAsk: false }); scheduleAfk();
   rebuildBox(); tradeRows = []; pairs.clear(); asked.clear(); wantMe = null; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";

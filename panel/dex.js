@@ -32,8 +32,8 @@ function whereNode(p) {
     wild.length ? el("p", { className: "hint", textContent: `时间是一直在那一章里挂着，平均多久能抓到一只${src.next.length ? "（抓到它的进化型也算）" : ""}。打赢会自动投球，打倒一次约 ${Math.max(1, Math.round(catchOdds(src) * 100))}% 抓到。运气有好有坏，等两三倍时间也正常。照游戏 v0.6.35 的规则估算，别的地区要先开放才能去。` }) : null].filter(Boolean));
 }
 const needTag = (p, q) => { const t = evoNeeds(p, q); return t ? `${q.name}${t}。` : ""; };
-function showDex(p) { if (p.mega) p = byId.get(p.base); switchTab("dex"); $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
-let dexTop = 0, dexAll = false; // 从列表点进去之前滚到哪了；我的宝可梦是否全部展开
+function showDex(p) { if (p.mega) p = byId.get(p.base); if (pageNow !== "dex") { openPage("dex"); dexDirect = true; } $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
+let dexTop = 0, dexAll = false, dexDirect = false; // 从列表点进去之前滚到哪了；我的宝可梦是否全部展开；从别的页直接点过来的（用最上面的返回，不用再回列表）
 function dexTile(p, note, kind) {
   return el("button", { className: kind || "", onclick: () => { dexTop = scrollY; showDex(p); } }, pic(p), el("span", { textContent: p.name }), badges(p.types), note ? el("small", { textContent: note }) : null);
 }
@@ -78,8 +78,6 @@ function drawDexPick() {
     const s = norm(typed), hits = DEX.filter(p => p.name.includes(typed) || p.tw.includes(typed) || (s.length > 1 && norm(p.en).includes(s))).sort((a, b) => !!state.box[b.id] - !!state.box[a.id] || a.id - b.id);
     return out.replaceChildren(hits.length ? el("p", { className: "hint", textContent: `名字里有“${typed}”的 ${hits.length} 只${hits.length > 60 ? "，先列 60 只" : ""}：` }) : el("p", { textContent: `没有名字里带“${typed}”的，换个字试试。` }), dexTiles(hits.slice(0, 60).map(p => [p, state.box[p.id] ? "你有" : ""])));
   }
-  if (state.dexView === "legend") return drawLegends(out);
-  if (state.dexView === "shiny") return drawShiny(out);
   if (state.dexView === "here") return drawRegion(out);
   const team = [...new Set(state.team.map(m => m.id))], rest = Object.keys(state.box).map(Number).filter(id => !team.includes(id)).sort((a, b) => (state.box[b] || 0) - (state.box[a] || 0) || a - b), show = dexAll ? rest : rest.slice(0, 30);
   const lv = id => { const l = state.team.find(m => m.id === id)?.lv || state.box[id]; return l ? `Lv.${l}` : ""; };
@@ -104,7 +102,7 @@ function renderDex() {
   const lvl = p.bst >= 580 ? "顶级" : p.bst >= 500 ? "强" : p.bst >= 420 ? "中等" : "偏弱";
   const role = p.stats[1] > p.stats[3] * 1.15 ? "物理输出" : p.stats[3] > p.stats[1] * 1.15 ? "特殊输出" : "攻击均衡";
   const kv = (k, v) => [el("span", { textContent: k }), el("span", {}, v)];
-  out.replaceChildren(el("button", { id: "dexBack", textContent: "← 返回列表", onclick: () => { $("#q").value = ""; renderDex(); scrollTo(0, dexTop); dexTop = 0; } }), el("div", {},
+  out.replaceChildren(el("button", { id: "dexBack", hidden: dexDirect, textContent: "← 返回列表", onclick: () => { $("#q").value = ""; renderDex(); scrollTo(0, dexTop); dexTop = 0; } }), el("div", {},
     el("div", { className: "dexhead" }, pic(p, { big: true }), el("span", {}, el("b", { textContent: p.name }), el("small", { textContent: `#${p.id} ${p.en}` }), el("br"), badges(p.types))),
     el("p", { textContent: `${p.legend ? "传说/幻之宝可梦，不能交换。" : ""}种族值 ${p.bst}，${lvl}；${role}，${p.stats[5] >= 95 ? "速度快" : p.stats[5] <= 50 ? "速度慢" : "速度一般"}。` }),
     el("div", { className: "kv" },
@@ -114,4 +112,4 @@ function renderDex() {
     versus(p)?.node, longNode(p), whereNode(p),
     el("a", { href: `https://wiki.52poke.com/wiki/${encodeURIComponent(p.name)}`, target: "_blank", rel: "noreferrer", textContent: "看图片和详细资料（神奇宝贝百科）" })));
 }
-$("#q").oninput = renderDex;
+$("#q").oninput = () => { dexDirect = false; renderDex(); };

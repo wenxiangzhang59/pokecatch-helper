@@ -1,9 +1,8 @@
 // ---------- 收集模式 ----------
 // 通关以后用：挑一只神兽，看能不能去、还差什么、手上最好的六只是谁、平均多久抓到
 const modeNow = () => state.mode === "hunt" ? "hunt" : "road";
-const secOf = id => modeNow() === "hunt" && id === "team" ? "hunt" : id;
 function setMode(m) {
-  state.mode = m; if (m === "hunt") state.modeAsk = false; save(); drawMode(); switchTab(state.tab || "guide"); scrollTo(0, 0);
+  state.mode = m; if (m === "hunt") state.modeAsk = false; save(); drawMode(); renderCtx(); switchTab(NAV[m].includes(state.tab) ? state.tab : NAV[m][0]);
 }
 function drawMode() {
   const m = modeNow(); document.body.dataset.mode = m;
@@ -43,27 +42,25 @@ const huntMemo = new Map(); let huntRun = 0, listRun = 0;
 async function huntSim(g, alive) { for (;;) { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < 14); if (r.done) return r.value; await new Promise(f => setTimeout(f)); if (!alive()) return null; } }
 const maxed = m => m.lv >= 100 ? m : { p: stageAt(m.p, 100), lv: 100, shiny: m.shiny, was: m };
 
-async function drawHunt(force) {
-  const raid = state.huntWhat === "raid"; $(`#huntWhat [value="${raid ? "raid" : "legend"}"]`).checked = true; $("#huntWho").hidden = raid; if (raid) return drawRaid(force);
-  const out = $("#huntOut"), h = huntInfo(), run = ++huntRun;
-  if (!h) { $("#huntPick").replaceChildren(); return out.replaceChildren(needBox("先读取一次游戏，才知道你有谁、能去哪。")); }
-  const rows = zoneRows(), pick = rows.find(r => r.z.id === state.huntId) || rows.filter(r => r.open && !r.own)[0] || rows.filter(r => !r.own).sort((a, b) => b.near - a.near)[0] || rows[0];
-  const group = (label, a) => a.length ? el("optgroup", { label }, a.map(r => el("option", { value: r.z.id, textContent: `${r.z.name} · ${r.z.roam ? r.z.reg : r.z.at}`, selected: r === pick }))) : null;
-  $("#huntPick").replaceChildren(...[group("现在能去，还没有", rows.filter(r => r.open && !r.own)), group("还没开放", rows.filter(r => !r.open && !r.own).sort((a, b) => b.near - a.near)), group("已经有了", rows.filter(r => r.own))].filter(Boolean));
-  const { z, needs, own, open } = pick, pool = huntPool(z), sign = z.id + "|" + poolSign(pool), tries = triesOf(z);
-  const head = [el("div", { className: "score" }, pic(z.p), el("div", {}, el("b", { textContent: z.name }), " ", own ? el("span", { className: "tag have-yes", textContent: "✓ 已经有了" }) : open ? el("span", { className: "tag have-yes", textContent: "现在能去" }) : el("span", { className: "tag have-lock", textContent: "还没开放" }), el("p", { textContent: placeOf(z) }), z.when ? el("small", { textContent: whenNote(z) }) : null)),
-    !open && el("div", { className: "why" }, el("b", { textContent: "还差什么" }), needList(needs))].filter(Boolean);
-  if (!pool.length) return out.replaceChildren(...head, el("p", { textContent: "这个地区现在没有你能用的宝可梦。" }));
-  let got = !force && huntMemo.get(sign);
-  if (!got) {
-    out.replaceChildren(...head, el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), el("small", { textContent: "从你的宝可梦里挑打它最好的六只，要几秒" }))));
-    const best = await huntSim(huntSteps(z, pool), () => run === huntRun); if (!best || run !== huntRun) return;
-    const cur = state.team.filter(m => m.lv).map(m => ({ p: mineSrc(m), lv: m.lv, shiny: !!m.shiny })), now = cur.length ? bossRate(cur, z, 1000) : null;
-    // 现在不稳的话，再看练到 100 级能选出什么
-    let top = null; if (best.r.win < 0.8 && pool.some(m => m.lv < 100)) { top = await huntSim(huntSteps(z, pool.map(maxed)), () => run === huntRun); if (run !== huntRun) return; if (top && top.r.win < best.r.win + 0.02) top = null; }
-    if (now && cur.length === best.team.length && (now.win > best.r.win || now.win === best.r.win && now.left <= best.r.left)) { best.team = cur; best.r = now; }
-    if (huntMemo.size > 200) huntMemo.clear(); huntMemo.set(sign, got = { best, top, now, cur });
-  }
+// 打这只神兽：手上最好的六只 best、练到 100 级后的 top、现在这支队 now
+async function huntCalc(z, alive) {
+  const pool = huntPool(z), cur = state.team.filter(m => m.lv).map(m => ({ p: mineSrc(m), lv: m.lv, shiny: !!m.shiny })), sign = `${z.id}|${poolSign(pool)}|${poolSign(cur)}`, old = huntMemo.get(sign); if (old || !pool.length) return old || null;
+  const best = await huntSim(huntSteps(z, pool), alive); if (!best || !alive()) return null; const now = cur.length ? bossRate(cur, z, 1000) : null;
+  // 现在不稳的话，再看练到 100 级能选出什么
+  let top = null; if (best.r.win < 0.8 && pool.some(m => m.lv < 100)) { top = await huntSim(huntSteps(z, pool.map(maxed)), alive); if (!alive()) return null; if (top && top.r.win < best.r.win + 0.02) top = null; }
+  if (now && cur.length === best.team.length && (now.win > best.r.win || now.win === best.r.win && now.left <= best.r.left)) { best.team = cur; best.r = now; }
+  if (huntMemo.size > 200) huntMemo.clear(); const got = { best, top, now, cur }; huntMemo.set(sign, got); return got;
+}
+const simBox = text => el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), el("small", { textContent: text })));
+const huntOut = el("div", { id: "huntOut", ariaLive: "polite" }); // 点开的那只的详情，挂在清单里那一行下面
+async function drawHunt() {
+  const out = huntOut, run = ++huntRun, r0 = zoneRows().find(r => r.z.id === state.huntId); if (!r0) return;
+  const { z, needs, own, open } = r0, tries = triesOf(z), goal = state.huntGoal === z.id;
+  const head = [el("button", { id: "goal", className: goal ? "" : "primary", textContent: goal ? "★ 正在抓它，点这里取消" : "就抓它，放到“今天”", onclick: () => { state.huntGoal = goal ? 0 : z.id; save(); drawLegends(); } }), z.when ? el("p", { textContent: whenNote(z) }) : null,
+    !open && !own && el("div", { className: "why" }, el("b", { textContent: "还差什么" }), needList(needs))].filter(Boolean);
+  if (!huntPool(z).length) return out.replaceChildren(...head, el("p", { textContent: "这个地区现在没有你能用的宝可梦。" }));
+  out.replaceChildren(...head, simBox("从你的宝可梦里挑打它最好的六只，要几秒"));
+  const got = await huntCalc(z, () => run === huntRun && pageNow === "legend"); if (!got || run !== huntRun) return;
   const { best, top, now, cur } = got, r = best.r, ms = huntMs(z, r, tries), outs = cur.filter(m => !best.team.some(x => x.p.id === m.p.id)), ins = best.team.filter(m => !cur.some(x => x.p.id === m.p.id));
   const mem = (m, note) => el("div", { className: "mem" + (note ? " new" : "") }, pic(m.p), el("b", { textContent: m.p.name }), el("small", { textContent: `Lv.${m.lv}${m.p.rank ? ` ${m.p.rank} 阶` : ""}${m.shiny ? " 异色" : ""}` }), note ? el("span", { className: "tag best", textContent: note }) : null);
   const per = Math.round(100 / huntOdds(z, tries)) / 100, weak = r.win < 0.005;
@@ -79,55 +76,41 @@ async function drawHunt(force) {
     top ? el("details", { className: "fold", open: r.win < 0.3 }, el("summary", { textContent: `练到 100 级后：${winText(top.r.win)}${top.r.win >= 0.005 ? `，${avg(huntMs(z, top.r, tries))}` : ""}` }),
       el("p", { className: "hint", textContent: "这六只最值得练，进化也算上了：" }), el("div", { className: "lineup" }, top.team.map(m => mem(m, m.was ? m.was.p.id === m.p.id ? `现在 ${m.was.lv} 级` : `从${m.was.p.name}练` : "")))) : null,
     z.path.length ? el("p", { className: "hint", textContent: "进去要先连打 4 场野生，中间不回血，也算进去了。" }) : z.roam ? el("p", { className: "hint", textContent: "时间只算碰上以后在打的时间，等它出现的时间没算。" }) : null,
-    el("p", { className: "hint", textContent: "没算抓捕果子。蔓莓果能让抓到的机会多 25%，金蔓莓果多 50%，准备连着打的时候再吃。" }),
-    el("button", { textContent: "看全部神兽", onclick: () => { state.dexView = "legend"; $("#q").value = ""; switchTab("dex"); } })].filter(Boolean));
+    el("p", { className: "hint", textContent: "没算抓捕果子。蔓莓果能让抓到的机会多 25%，金蔓莓果多 50%，准备连着打的时候再吃。" })].filter(Boolean));
 }
 function needList(needs) {
   return el("ul", {}, needs.map(n => { const ok = n.have >= n.need; return el("li", { className: ok ? "good" : "" }, `${ok ? "✓ " : ""}${n.t}`, n.need > 1 && !ok ? `（${n.have.toLocaleString()} / ${n.need.toLocaleString()}）` : "", !ok && n.how ? el("small", { className: "because", textContent: n.how }) : null,
     !ok && n.miss?.length ? n.miss.length <= 6 ? el("small", { className: "because" }, "还缺：", missLinks(n.miss)) : el("details", {}, el("summary", { textContent: `还缺哪 ${n.miss.length} 只` }), el("small", {}, missLinks(n.miss))) : null); }));
 }
 const missLinks = ids => ids.flatMap((i, k) => { const p = byId.get(i), z = zoneOf(i); return [k ? "、" : "", el("a", { href: "#", textContent: p?.name || z?.name || i, onclick: e => { e.preventDefault(); z ? huntFor(z.id) : p && showDex(p); } })]; });
-function huntFor(id) { state.huntId = id; state.huntWhat = "legend"; state.mode = "hunt"; state.modeAsk = false; save(); drawMode(); switchTab("team"); }
-$("#huntWhat").onchange = e => { state.huntWhat = e.target.value; save(); drawHunt(); };
-$("#huntPick").onchange = e => { state.huntId = +e.target.value; save(); drawHunt(); };
-$("#huntGo").onclick = async () => { const b = $("#huntGo"); b.disabled = true; try { if (!await freshen()) toast(STALE); } finally { b.disabled = false; } drawHunt(true); };
+function huntFor(id) { const r = zoneRows().find(r => r.z.id === id); state.huntId = id; if (r) state.legendShow = r.own ? "own" : r.open ? "open" : "lock"; state.mode = "hunt"; state.modeAsk = false; save(); drawMode(); switchTab("legend"); $(`[data-zone="${id}"]`)?.scrollIntoView({ block: "start" }); }
 
-// 速查里的神兽清单：能去的先写上大概赢面和时间，一只一只算出来就填上
+// 神兽页：一张清单，点一行就在下面展开怎么配队。能去的先写上大概赢面和时间，一只一只算出来就填上
 const quickMemo = new Map();
-function drawLegends(out) {
-  const h = huntInfo(), run = ++listRun; if (!h) return out.replaceChildren(needBox("先读取一次游戏，才知道你有谁、能去哪。"));
+function drawLegends() {
+  const out = $("#legend"), h = huntInfo(), run = ++listRun; huntRun++; if (!h) return out.replaceChildren(needBox("先读取一次游戏，才知道你有谁、能去哪。"));
   const rows = zoneRows(), show = state.legendShow || "open", sets = { open: rows.filter(r => r.open && !r.own), lock: rows.filter(r => !r.open && !r.own).sort((a, b) => b.near - a.near), own: rows.filter(r => r.own) }, list = sets[show];
   const val = r => quickMemo.get(r.z.id + "|" + poolSign(huntPool(r.z)));
-  const say = (r, v) => !v ? r.wait ? "排队算…" : "" : v.win < 0.005 ? "现在打不过" : `${v.win >= 0.995 ? "几乎必赢" : `打赢 ${winText(v.win)}`}，${avg(huntMs(r.z, v, triesOf(r.z)))}`;
+  const say = (r, v) => !v ? "排队算…" : v.win < 0.005 ? "现在打不过" : `${v.win >= 0.995 ? "几乎必赢" : `打赢 ${winText(v.win)}`}，${avg(huntMs(r.z, v, triesOf(r.z)))}抓到`;
   if (show === "open") list.sort((a, b) => { const x = val(a), y = val(b); return (x ? huntMs(a.z, x, triesOf(a.z)) : 9e15) - (y ? huntMs(b.z, y, triesOf(b.z)) : 9e15) || 0; });
-  const seg = el("fieldset", { className: "seg", id: "legendSeg" }, el("legend", { textContent: "看" }), [["open", "能去的"], ["lock", "还没开放"], ["own", "已经有"]].map(([k, t]) => el("label", {}, el("input", { type: "radio", name: "lgs", value: k, checked: k === show, onchange: () => { state.legendShow = k; save(); drawLegends(out); } }), el("span", { textContent: `${t} ${sets[k].length}` }))));
-  const row = r => { const v = val(r); r.wait = show === "open"; r.cell = el("small", { textContent: show === "open" ? say(r, v) : show === "lock" ? "差：" + r.left.map(n => n.t + (n.need > 1 ? ` ${n.have.toLocaleString()}/${n.need.toLocaleString()}` : "")).join("；") : "" });
-    return el("button", { className: "lrow", onclick: () => huntFor(r.z.id) }, pic(r.z.p), el("span", { className: "main" }, el("b", { textContent: r.z.name }), el("small", { textContent: placeOf(r.z) + (r.z.when ? `，${WHEN_TXT[r.z.when].replace(/（.*/, "")}` : "") }), r.cell), el("span", { className: "arrow", textContent: "›" })); };
-  out.replaceChildren(seg, el("p", { className: "hint", textContent: show === "open" ? "时间是一直用最快速度打，平均多久抓到一只，按你手上最好的六只粗算。点进去看配队和准数。到处跑的没算等它出现的时间。" : show === "lock" ? "快做完的排前面。点进去看还差什么。" : "点进去可以再抓一只，比如换只更好的。" }),
+  const seg = el("fieldset", { className: "seg", id: "legendSeg" }, el("legend", { hidden: true, textContent: "看哪些" }), [["open", "能去的"], ["lock", "还没开放"], ["own", "已经有"]].map(([k, t]) => el("label", {}, el("input", { type: "radio", name: "lgs", value: k, checked: k === show, onchange: () => { state.legendShow = k; save(); drawLegends(); } }), el("span", { textContent: `${t} ${sets[k].length}` }))));
+  const row = r => {
+    const on = state.huntId === r.z.id; r.cell = el("small", { textContent: show === "open" ? say(r, val(r)) : show === "lock" ? "差：" + r.left.map(n => n.t + (n.need > 1 ? ` ${n.have.toLocaleString()}/${n.need.toLocaleString()}` : "")).join("；") : "" });
+    const b = el("button", { className: "lrow" + (on ? " on" : ""), ariaExpanded: String(on), onclick: () => { const y = b.getBoundingClientRect().top; state.huntId = on ? 0 : r.z.id; save(); drawLegends(); const n = $(`[data-zone="${r.z.id}"]`); if (n) scrollBy(0, n.getBoundingClientRect().top - y); } }, pic(r.z.p), el("span", { className: "main" }, el("b", { textContent: r.z.name }), state.huntGoal === r.z.id ? el("span", { className: "tag best", textContent: "★ 正在抓" }) : null, el("small", { textContent: placeOf(r.z) + (r.z.when ? `，${WHEN_TXT[r.z.when].replace(/（.*/, "")}` : "") }), r.cell), el("span", { className: "arrow", textContent: on ? "▾" : "›" }));
+    b.dataset.zone = r.z.id; return on ? [b, huntOut] : [b];
+  };
+  out.replaceChildren(seg, el("p", { className: "hint", textContent: show === "open" ? "点一只，看怎么配队。时间按手上最好的六只、一直用最快速度打粗算，到处跑的没算等它出现的时间。" : show === "lock" ? "快做完的排前面。点一只，看还差什么、现在能不能打过。" : "点一只可以再抓，比如换只更好的。" }),
     list.length ? el("div", { className: "list" }, list.map(row)) : el("p", { textContent: show === "open" ? "现在能去的都抓到了。看看“还没开放”里哪只最近。" : show === "lock" ? "全部开放了。" : "还没有神兽。" }));
+  if (list.some(r => r.z.id === state.huntId)) drawHunt();
   if (show !== "open") return;
   (async () => {
     let fresh = 0; for (const r of [...list]) {
       const pool = huntPool(r.z), k = r.z.id + "|" + poolSign(pool); if (quickMemo.has(k)) continue; if (!pool.length) { r.cell.textContent = "这个地区没有能用的宝可梦"; continue; }
-      r.cell.textContent = "正在算…"; const g = await huntSim(huntSteps(r.z, pool, false), () => run === listRun && !$("#dex").hidden); if (run !== listRun || !g) return;
+      r.cell.textContent = "正在算…"; const g = await huntSim(huntSteps(r.z, pool, false), () => run === listRun && pageNow === "legend"); if (run !== listRun || !g) return;
       quickMemo.set(k, g.r); fresh++; r.cell.textContent = say(r, g.r);
     }
-    if (fresh && run === listRun) drawLegends(out); // 全部算完再按时间排一次，算的时候不跳来跳去
+    if (fresh && run === listRun && !state.huntId) drawLegends(); // 全部算完再按时间排一次；正开着看的不动，免得跳走
   })();
 }
-
-// 指引页在收集模式下的步骤
-function renderHuntGuide() {
-  const h = huntInfo(), rows = zoneRows(), n = f => rows.filter(f).length, go = n(r => r.open && !r.own), z = zoneOf(state.huntId);
-  const steps = [
-    { ok: gameOpen, name: "打开游戏", did: "游戏已经打开", how: "在 Edge 里打开游戏并进入你的存档。", btn: "打开游戏", run: () => chrome.tabs.create({ url: "https://pokecatch-online.app/" }) },
-    { ok: !!h, name: "读取游戏", did: `神兽有了 ${n(r => r.own)} 种，现在能去抓的还有 ${go} 种`, how: "点一下，就知道你有哪些神兽、哪些地方开了。", btn: "读取游戏", run: async () => { await readHere(false); renderGuide(); } },
-    { ok: !!z, name: "挑一只神兽", did: `在抓：${z?.name}`, how: go ? "清单里写着每只大概多久能抓到，挑一只想要的。" : "现在能去的都有了，看看还没开放的里哪只最近。", btn: "看神兽清单", run: () => { state.dexView = "legend"; $("#q").value = ""; switchTab("dex"); } },
-    { ok: state.done.raid === parisDay(), name: "看今天的异色团体战", did: "今天看过了", how: "每天一只异色首领，今天不打就换了。去看值不值得打、出哪两只。", btn: "看今天打谁", run: () => { state.done.raid = parisDay(); state.huntWhat = "raid"; save(); switchTab("team"); } },
-    { ok: state.done.egg === parisDay(), name: "看看培育屋", did: "今天看过了", how: "让异色一直下蛋，补图鉴最稳。去看现在放得对不对、接下来孵谁。", btn: "看培育屋", run: () => { state.done.egg = parisDay(); state.dexView = "shiny"; state.shinyShow = "egg"; $("#q").value = ""; save(); switchTab("dex"); } },
-    { ok: false, name: "照着配队去抓神兽", how: "队伍页写着换哪六只、打赢的机会、平均多久抓到。换好以后开着打就行。", btn: "去队伍页", run: () => { state.huntWhat = "legend"; save(); switchTab("team"); } }
-  ], cur = steps.findIndex(x => !x.ok);
-  $("#steps").replaceChildren(...steps.map((x, i) => el("li", { className: x.ok ? "ok" : i === cur ? "cur" : "" }, el("span", { className: "mark", textContent: x.ok ? "✓" : i + 1 }),
-    el("div", {}, el("b", { textContent: x.name }), x.ok ? el("small", { textContent: x.did }) : i === cur ? [el("p", { textContent: x.how }), el("button", { className: "primary", textContent: x.btn, onclick: x.run })] : null),
-    x.ok && i ? el("button", { className: "again", textContent: i === 2 ? "换一只" : "再来一次", onclick: x.run }) : null)));
-}
+// 停在收集模式的哪一页就重画哪一页
+function redrawHunt() { if (pageNow === "today") drawToday(); if (pageNow === "legend") drawLegends(); if (pageNow === "shiny") drawShiny(); if (modeNow() === "hunt") renderCtx(); }

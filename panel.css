@@ -156,7 +156,13 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 #mode{display:flex;margin:2px 14px 4px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
 #mode button{flex:1;border:0;border-radius:0;background:none;padding:3px 0;font-size:13px;color:var(--mute)}#mode button[aria-pressed=true]{background:var(--main);color:var(--on);font-weight:700}
 #modeAsk{max-width:532px;margin:10px 14px}#modeAsk button{margin:4px 8px 2px 0}
-.pickHunt{display:flex;align-items:center;gap:10px;margin:0 0 8px;white-space:nowrap;font-size:13px;color:var(--mute)}.pickHunt select{flex:1;color:var(--text);font-size:14px}
+.pickHunt{margin:10px 0 8px}
 .lrow{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:0;background:none;text-align:left;white-space:normal}.lrow+.lrow{border-top:1px solid var(--line)}.lrow:hover{background:light-dark(#f4f5f1,#2d313a)}.lrow .arrow{color:var(--mute)}
 #huntOut .why .because{color:var(--mute)}#huntOut .why details{font-size:13px}
-#huntWhat{margin-bottom:10px}#dexGrid .pickHunt{margin-top:10px}
+#tools{display:flex;gap:6px;flex:none}#find{display:grid;place-items:center;padding:4px 8px!important}#find svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+#backBar{max-width:560px;margin:0 auto;padding:10px 14px 0}#backBar button{padding:3px 11px;font-size:13px}
+#legendSeg,#shinySeg{margin-top:0}.lrow.on{background:light-dark(#eef3fc,#2b3344)}.lrow .tag{margin-left:6px}
+#huntOut{padding:4px 12px 12px;border-top:1px solid var(--line);border-bottom:3px solid var(--line)}#huntOut .score,#huntOut .mem{background:var(--bg)}#goal{margin:8px 0 4px;font-size:13px}#raidOut{margin-top:2px}
+.todo{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;padding:12px;margin:0 0 10px;background:var(--card);border:1px solid var(--line);border-radius:10px}.todo small{display:block;color:var(--mute);font-size:12px}.todo b{font-size:15.5px}.todo p{margin:2px 0 0;font-size:13px}.todo>button{font-size:13px;padding:5px 11px}.todo.ok{opacity:.75;padding:9px 12px}
+.plain{border:0;background:none;color:var(--mute);font-size:12.5px;text-decoration:underline;padding:8px 0}
+.lrow{scroll-margin-top:136px}

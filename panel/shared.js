@@ -92,6 +92,9 @@ function whyLines(team, foes, cap) {
 }
 const foeName = () => state.region === "自定义" ? (state.title || "自定义对手") : LEADERS.filter(l => l[0] === state.region)[state.leader][1].replace(/^\d+ /, "");
 function renderCtx() {
+  if (modeNow() === "hunt") {
+    const h = huntInfo(); return $("#ctxText").replaceChildren(el("b", { textContent: "收集模式" }), el("small", { textContent: h ? `神兽 ${ZONES.filter(z => zoneMine(z, h)).length} / ${ZONES.length}　异色 ${Object.values(shinyDex(shinyBase(h.shiny))).reduce((a, x) => a + x.n, 0)} 种` : "还没读取" }));
+  }
   const auto = state.follow && state.title;
   $("#ctxText").replaceChildren(el("b", { textContent: state.region === "自定义" ? foeName() : `${state.region} · ${foeName()}` }),
     el("small", { textContent: (auto ? `正在打：${state.title}` : "手动选的对手") + `，按 Lv.${currentFoes().length ? capFor(currentFoes()) : "?"} 算` }));
