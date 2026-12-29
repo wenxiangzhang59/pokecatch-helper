@@ -25,6 +25,7 @@
     <button role="tab" data-tab="berry">提醒</button>
   </nav>
 </div>
+<div id="oops" class="note" role="alert" hidden></div>
 <div id="backBar" hidden><button></button></div>
 <div id="modeAsk" class="note" hidden></div>
 <details id="foeBox" class="fold"><summary>对手阵容</summary>
@@ -167,6 +168,7 @@
   <div class="note" id="tryNote" hidden><p id="tryBad" hidden><b>浏览器没让弹。</b>去 Windows 设置 → 系统 → 通知，把 Microsoft Edge 打开。</p>
     <p>看到弹窗了就没问题。只听到声音、没看到弹窗，多半是 Windows 开了“请勿打扰”，通知被直接收进了通知中心。</p>
     <p>玩全屏游戏时 Windows 会自动开勿扰。想照样弹：设置 → 系统 → 通知 → “自动打开请勿打扰”，把“玩游戏时”和“全屏使用应用时”取消。不想改的话，留着“响一声”就行。</p></div>
+  <div id="huntBells" hidden></div>
   <div class="headset"><h2>挂机提醒</h2><label class="bell"><input type="checkbox" id="afkAll" aria-label="挂机提醒总开关"> 开启</label></div>
   <p class="lead">游戏看不见时算挂机：回来会补算经验，但不会打馆主。离开前点一下，练得差不多了就叫你。</p>
   <fieldset id="afkGoal" class="seg"><legend>叫我的时机</legend>
@@ -203,7 +205,7 @@
   <details class="fold"><summary>说明</summary>
     <p class="hint">经验果子是凰梨果，金币果子是兰萨果，各 +25%。</p>
     <p class="hint">自动吃果子、自动打馆主会被游戏规则算作弊，所以这里只提醒。</p>
-    <p class="hint">挂机时间按游戏的经验公式估算，路上的对手用常见的，误差可能有几成。每次挂机回来再算一次，会按实际涨的经验校准。</p>
+    <p class="hint">时间按游戏的经验公式和这一章真实的路线估算，一般差一成上下。小参谋开着、游戏也露在外面时，每分钟看一眼存档，跟着实际进度改。到点叫你之前也会先看一眼，已经打过了就不叫。</p>
     <p class="hint">浏览器在运行才会弹通知。每件事只叫一次；电脑睡着时错过的，醒来会补叫。没弹的话，点最上面的“试弹一个”看看。</p>
   </details>
 </section>

@@ -164,5 +164,5 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 #legendSeg,#shinySeg{margin-top:0}.lrow.on{background:light-dark(#eef3fc,#2b3344)}.lrow .tag{margin-left:6px}
 #huntOut{padding:4px 12px 12px;border-top:1px solid var(--line);border-bottom:3px solid var(--line)}#huntOut .score,#huntOut .mem{background:var(--bg)}#goal{margin:8px 0 4px;font-size:13px}#raidOut{margin-top:2px}
 .todo{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center;padding:12px;margin:0 0 10px;background:var(--card);border:1px solid var(--line);border-radius:10px}.todo small{display:block;color:var(--mute);font-size:12px}.todo b{font-size:15.5px}.todo p{margin:2px 0 0;font-size:13px}.todo>button{font-size:13px;padding:5px 11px}.todo.ok{opacity:.75;padding:9px 12px}
-.plain{border:0;background:none;color:var(--mute);font-size:12.5px;text-decoration:underline;padding:8px 0}
+.footlink{border:0;background:none;color:var(--mute);font-size:12.5px;text-decoration:underline;padding:8px 0}
 .lrow{scroll-margin-top:136px}

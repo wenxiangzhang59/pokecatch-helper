@@ -1,8 +1,15 @@
 // 公用的小工具、记下来的数据
 const $ = s => document.querySelector(s);
+// 哪里出错了就写在最上面，附一键复制。不写的话画面只画一半，看着像没内容
+function oops(err) {
+  const text = String(err?.stack || err?.message || err || ""); if (!text || /ResizeObserver|Extension context|message channel|Receiving end/.test(text)) return; const box = document.querySelector("#oops"); if (!box || !box.hidden) return;
+  const ver = chrome.runtime.getManifest().version, all = `小参谋 ${ver}\n${text.replace(/chrome-extension:\/\/\w+\//g, "")}`, copy = Object.assign(document.createElement("button"), { textContent: "复制错误内容", onclick: () => navigator.clipboard.writeText(all).then(() => { copy.textContent = "复制好了"; }) }), shut = Object.assign(document.createElement("button"), { textContent: "知道了", onclick: () => { box.hidden = true; } });
+  box.replaceChildren(Object.assign(document.createElement("b"), { textContent: "小参谋这里出错了，下面可能没画完整" }), Object.assign(document.createElement("p"), { textContent: "先点一次“读取游戏”试试。还不行的话，点复制，发给帮你做插件的人。" }), copy, " ", shut); box.hidden = false;
+}
+addEventListener("error", e => oops(e.error || e.message)); addEventListener("unhandledrejection", e => oops(e.reason));
 const COLORS = ["#6f6f5c","#a8372f","#5f6fc0","#8a3f8a","#94712a","#7d6c2f","#66761a","#5e4c86","#5c6f7c","#bd4f14","#2c68bd","#3c7a30","#8d6b00","#c03a68","#2b7f86","#5a3fc4","#54453a","#b0457f"];
 const HOSTS = /^https:\/\/pokecatch-online\.(app|pages\.dev|netlify\.app)\//;
-const state = { mons: {}, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, found: [], far: null, mood: null, autoOff: false, dex: [], money: null, budget: null, thrift: false, candy: null, keepSix: false, slow: false, teamAt: 0, afk: null, afkGoal: "auto", goalFix: "90", goalCustom: false, goalLast: null, dexOwn: "all", afkMute: false, afkOff: false, berryOff: false, xpRate: 1, buddy: null, buddyMute: false, dexView: "here", leagueTop: null, want: [], skip: [], gems: { n: [], s: [] }, mode: "road", modeAsk: false, hunt: null, huntId: 0, huntGoal: 0, shinyShow: "raid", shinyReg: "", legendShow: "open", link: null };
+const state = { mons: {}, box: {}, locked: {}, team: [], cap: null, follow: false, title: "", berries: null, notify: true, tab: null, done: {}, goBy: "now", tView: "all", ahead: 5, region: "关都", leader: 0, tSort: "rec", tNo: false, tSil: false, items: {}, itemsAt: 0, found: [], far: null, mood: null, autoOff: false, dex: [], money: null, budget: null, thrift: false, candy: null, keepSix: false, slow: false, teamAt: 0, afk: null, afkGoal: "auto", goalFix: "90", goalCustom: false, goalLast: null, dexOwn: "all", afkMute: false, afkOff: false, berryOff: false, xpRate: 1, paceV: 0, track: null, seen: null, buddy: null, buddyMute: false, dexView: "here", leagueTop: null, want: [], skip: [], gems: { n: [], s: [] }, mode: "road", modeAsk: false, hunt: null, huntId: 0, huntGoal: 0, shinyShow: "raid", shinyReg: "", huntBell: { egg: true, raid: true, zone: true }, huntPlans: [], legendShow: "open", link: null };
 
 // 小工具：全部用 DOM 接口拼，不用 innerHTML，页面文字不会被当成代码
 function el(tag, props = {}, ...kids) {

@@ -15,7 +15,7 @@ function switchTab(id, back = null) {
   redrawHunt();
   if (id === "dex") renderDex();
   if (id === "trade") drawMood();
-  if (id === "berry") { // 有旧结论时顺手看一眼队伍，换过人就重算
+  if (id === "berry") { drawHuntBells(); // 有旧结论时顺手看一眼队伍，换过人就重算
     renderBerries(); renderAfk(); drawLast(); chrome.runtime.sendMessage({ to: "back", do: "seen" }).catch(() => {});
     if (state.afk && state.tab !== "berry") freshen().then(() => renderAfk());
   }
@@ -31,6 +31,7 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
 (async () => {
   Object.assign(state, await chrome.storage.local.get(Object.keys(state)));
   if (!["here", "mine"].includes(state.dexView)) state.dexView = "here"; // 3.2 起神兽、异色有自己的页。要赶在画任何一页之前改
+  if (state.paceV !== 3) { state.paceV = 3; state.xpRate = 1; state.track = null; } // 3.3 起经验速度换了算法，旧的校准作废
   state.team = state.team.slice(0, 6);
   rebuildBox();
   thumbs = (await chrome.storage.local.get("thumbs")).thumbs || {};

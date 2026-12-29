@@ -2,7 +2,7 @@
 // 通关以后用：挑一只神兽，看能不能去、还差什么、手上最好的六只是谁、平均多久抓到
 const modeNow = () => state.mode === "hunt" ? "hunt" : "road";
 function setMode(m) {
-  state.mode = m; if (m === "hunt") state.modeAsk = false; save(); drawMode(); renderCtx(); switchTab(NAV[m].includes(state.tab) ? state.tab : NAV[m][0]);
+  state.mode = m; if (m === "hunt") state.modeAsk = false; planHunt(); save(); drawMode(); renderCtx(); switchTab(NAV[m].includes(state.tab) ? state.tab : NAV[m][0]);
 }
 function drawMode() {
   const m = modeNow(); document.body.dataset.mode = m;
@@ -56,7 +56,7 @@ const huntOut = el("div", { id: "huntOut", ariaLive: "polite" }); // 点开的�
 async function drawHunt() {
   const out = huntOut, run = ++huntRun, r0 = zoneRows().find(r => r.z.id === state.huntId); if (!r0) return;
   const { z, needs, own, open } = r0, tries = triesOf(z), goal = state.huntGoal === z.id;
-  const head = [el("button", { id: "goal", className: goal ? "" : "primary", textContent: goal ? "★ 正在抓它，点这里取消" : "就抓它，放到“今天”", onclick: () => { state.huntGoal = goal ? 0 : z.id; save(); drawLegends(); } }), z.when ? el("p", { textContent: whenNote(z) }) : null,
+  const head = [el("button", { id: "goal", className: goal ? "" : "primary", textContent: goal ? "★ 正在抓它，点这里取消" : "就抓它，放到“今天”", onclick: () => { state.huntGoal = goal ? 0 : z.id; planHunt(); save(); drawLegends(); } }), z.when ? el("p", { textContent: whenNote(z) }) : null,
     !open && !own && el("div", { className: "why" }, el("b", { textContent: "还差什么" }), needList(needs))].filter(Boolean);
   if (!huntPool(z).length) return out.replaceChildren(...head, el("p", { textContent: "这个地区现在没有你能用的宝可梦。" }));
   out.replaceChildren(...head, simBox("从你的宝可梦里挑打它最好的六只，要几秒"));

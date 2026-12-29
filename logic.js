@@ -777,7 +777,6 @@ function roadFoes(lv, { type = null, wild = false, maxId = 721 } = {}) {
 }
 // 挂机时队里每只每小时大约得多少经验 xp（单位和 xpNeed 相同）、打倒几只 kos。lo–hi：这一章路上的等级
 // 全部章节平均下来：一圈约 8.5 场野生、7.8 场训练家（约 14 只），再加 4 步回血和捡东西
-const xpPerHour = (...a) => roadPace(...a).xp;
 // 联盟里打一遍这一章：四个训练家和本人各给多少经验、要走几步
 function leaguePass(team, l) {
   const out = { men: { xp: 0, kos: 0, steps: 5 }, boss: { xp: 0, kos: 0, steps: 1 } }, seg = foesOf(l).segs[0], cut = seg.pool.length - seg.boss, scale = 1.5 * (1 + 0.1 / team.length) / 15 / (REGION_XP[l[0]] || 1);
@@ -788,20 +787,21 @@ function leaguePass(team, l) {
   });
   return out;
 }
-// 开着游戏挂联盟，从第 from 个打到冠军要多久。赢了接着打下一个、上限跟着放开；输了退回第一个。随机打很多遍取中间那次
+// 开着游戏一直打，要多久打过。list 是整个联盟，或者只有普通的一章。联盟：从第 from 个打到冠军。赢了接着打下一个、上限跟着放开；输了退回第一个。随机打很多遍取中间那次
 // top：打到过第几个（决定等级上限）；swap：伙伴练到上限后换成谁
-function* runSteps(team, list, from, top, { rate = 1, boost = () => 1, buddy = null, swap = null, runs = 24, limit = 48 * 3600000 } = {}) {
+function* runSteps(team, list, from, top, { rate = 1, boost = () => 1, buddy = null, swap = null, runs = 24, limit = 48 * 3600000, fast = 1 } = {}) {
   const region = list[0][0], ends = [], swaps = [], pass = runSteps.memo ||= new Map(); if (pass.size > 5e4) pass.clear();
   for (let q = 0; q < runs; q++) {
     const rnd = rng(q * 104729 + 71); let t = team.map(m => ({ ...m, from: m.from ?? m.lv, got: (m.xp || 0) / 100 * needOf(m.src, m.lv) })), at = from, open = Math.max(top, from), ms = 0, who = buddy, swapped = false, sig = "", now, win;
     while (at < list.length && ms < limit) {
-      const cap = capOf(list[open]), key = SIM.scan + "|" + at + region + t.map(m => keyOf(formOf(m)) + "." + m.lv).join();
+      const cap = capOf(list[open]), key = SIM.scan + "|" + list[at][3] + region + t.map(m => keyOf(formOf(m)) + "." + m.lv).join();
       if (key !== sig) { sig = key; now = pass.get(key);
-        if (!now) { yield ""; const fit = asFit(t), lost = { n: 0, kos: 0, cap: 60 }, x = leaguePass(fit, list[at]), p = Math.round(segRate([...fit].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv), foesOf(list[at]).segs[0], SIM.scan, lost) * 100) / 100, k = lost.n ? lost.kos / lost.n : x.men.kos, a = Math.min(1, k / x.men.kos), b = Math.max(0, k - x.men.kos) / x.boss.kos;
-          pass.set(key, now = { p, win: { xp: x.men.xp + x.boss.xp, kos: x.men.kos + x.boss.kos, steps: x.men.steps + x.boss.steps }, lose: { xp: a * x.men.xp + b * x.boss.xp, kos: k, steps: 6 + a * x.men.steps + b * x.boss.steps } }); }
+        if (!now) { yield ""; const fit = asFit(t); if (!leagueOf(list[at])) { const x = chapterPass(fit, list[at]), p = winRate(fit, foesOf(list[at]), SIM.mid) / 100; pass.set(key, now = { p, win: { xp: x.men.xp + x.boss.xp, kos: x.men.kos + x.boss.kos, steps: x.men.steps + x.boss.steps }, lose: { xp: x.men.xp + 0.4 * x.boss.xp, kos: x.men.kos + 0.4 * x.boss.kos, steps: x.men.steps + 0.6 * x.boss.steps } }); } else {
+          const lost = { n: 0, kos: 0, cap: 60 }, x = leaguePass(fit, list[at]), p = Math.round(segRate([...fit].sort((a, b) => a.p.id - b.p.id || a.lv - b.lv), foesOf(list[at]).segs[0], SIM.scan, lost) * 100) / 100, k = lost.n ? lost.kos / lost.n : x.men.kos, a = Math.min(1, k / x.men.kos), b = Math.max(0, k - x.men.kos) / x.boss.kos;
+          pass.set(key, now = { p, win: { xp: x.men.xp + x.boss.xp, kos: x.men.kos + x.boss.kos, steps: x.men.steps + x.boss.steps }, lose: { xp: a * x.men.xp + b * x.boss.xp, kos: k, steps: 6 + a * x.men.steps + b * x.boss.steps } }); } }
         win = now.p; }
       if (swap && !swapped && (t.find(m => m.src.id === who)?.lv ?? 0) >= cap) { who = swap; swapped = true; swaps.push(ms); }
-      const ok = rnd() < win, one = ok ? now.win : now.lose, xp = one.xp * rate * boost(ms), kos = one.kos; ms += one.steps * AWAY.stepMs;
+      const ok = rnd() < win, one = ok ? now.win : now.lose, xp = one.xp * rate * boost(ms), kos = one.kos; ms += one.steps * AWAY.stepMs / fast;
       t = t.map(m => {
         if (m.lv >= cap) return m; let { lv, got } = m; const mine = m.src.id === who;
         got += (xp * (mine ? BUDDY_XP : 1) + (mine ? kos * rate / buddyGoal(m.src.id, lv) * 3 * (0.8 * Math.pow(lv, 2.4) + 10) / (REGION_XP[region] || 1) : 0));
@@ -872,15 +872,42 @@ function* leagueSteps(team, list, from, top, opt, { buddy = null, relay = true }
 function tripMs(team, l) {
   const boss = foesOf(l), last = boss.reduce((n, f) => { const b = team.reduce((a, m) => { const v = edge(m.p, m.lv, f); return !a || v > a.v ? { v, m } : a; }, null).m; return n + 2 * Math.ceil(stat(f.p, f.lv, 0) * (f.hp || 1) / damage(b.p, b.lv, f.p, f.lv)) + 0.5; }, 1);
   if (leagueOf(l)) { const x = leaguePass(team, l); return (x.men.steps + x.boss.steps) * AWAY.stepMs; }
-  const runs = (((ROAD[l[0]] || [])[l[3] - 1]) || "").split(/[/,]/).filter(c => c[0] === "r").map(c => c.slice(1).split(".").map(Number)); if (!runs.length) return last * AWAY.stepMs;
-  const most = Math.min(2, Math.floor((l[3] - 1) / 2) + 1), wild = runs.reduce((a, r) => a + r[0], 0), kos = runs.reduce((a, r) => a + r[0] + r[1] * (1 + most) / 2, 0), lv = Math.round((Math.min(...runs.map(r => r[2])) + Math.max(...runs.map(r => r[3]))) / 2);
-  return (kos * (2 * roadHits(team, lv) + 0.5) + 20.3 + wild * 0.6 + last) * AWAY.stepMs;
+  if (!hasRoad(l)) return last * AWAY.stepMs; const x = chapterPass(team, l); return (x.men.steps + x.boss.steps) * AWAY.stepMs;
 }
 // 路上的一只平均要打几下
 function roadHits(team, lv) {
   const foes = roadFoes(lv); return foes.reduce((n, p) => { const best = team.reduce((a, m) => { const v = edge(m.p, m.lv, { p, lv }); return !a || v > a.v ? { v, m } : a; }, null).m; return n + Math.ceil(stat(p, lv, 0) / damage(best.p, best.lv, p, lv)); }, 0) / foes.length;
 }
-function roadPace(team, lo, hi, region) {
+// 这一章平均下来路上会遇到谁、各几只（按模拟战斗用的同一份路线抽 16 遍）；守关的单独放
+const hasRoad = l => !leagueOf(l) && foesOf(l).segs?.length > 0;
+function roadTally(l) {
+  const f = foesOf(l); if (f.tally) return f.tally; const N = 16, segs = f.segs, foes = [], boss = []; let fights = 0, wild = 0;
+  segs.forEach((s, i) => { const n = new Map(); for (let k = 0; k < N; k++) roadRun(s, k).forEach((x, j, run) => {
+    const last = i === segs.length - 1 && j === run.length - 1; if (last) { if (!k) x.foes.forEach(y => boss.push({ f: s.pool[y], n: 1, men: true, all: x.all })); return; }
+    const own = s.slots[j].a === 1 && s.slots[j].b === 1 && s.pool[x.foes[0]].hit === 0.85; fights++; wild += own;
+    for (const y of x.foes) { const o = n.get(y) || { f: s.pool[y], n: 0, men: !own, all: x.all }; o.n += 1 / N; n.set(y, o); }
+  }); foes.push(...n.values()); });
+  return f.tally = { foes, boss, fights: fights / N, wild: wild / N, segs: segs.length };
+}
+// 走一趟这一章：路上 men、守关 boss 各给多少经验、打倒几只、走几步，wild 是几场野生。和游戏引擎实测的每小时经验比，误差多在一成以内
+function chapterPass(team, l) {
+  const t = roadTally(l), memo = foesOf(l).passes ||= new Map(), key = team.map(m => `${keyOf(m.p)}.${m.lv}`).join(); let out = memo.get(key); if (out) return out;
+  const scale = (1 + 0.1 / team.length) / 15 / (REGION_XP[l[0]] || 1), sum = (list, steps) => { const o = { xp: 0, kos: 0, steps };
+    for (const { f, n, men, all } of list) {
+      let v = -Infinity, b; for (const m of team) { const e = edge(m.p, m.lv, f); if (e > v) { v = e; b = m; } }
+      const h = bestHit(b.p, b.lv, f.p, f.lv), hits = Math.ceil(stat(f.p, f.lv, 0) * (f.hp || 1) / Math.max(1, Math.floor(h.d * 0.925))) / h.ac;
+      o.steps += n * (all ? 1.2 * hits : 2 * hits - (stat(b.p, b.lv, 5) >= stat(f.p, f.lv, 5) ? 1 : 0)); o.kos += n;
+      o.xp += n * (0.8 * Math.pow(f.lv, 2.4) + 10) * (f.lv < 10 ? 1 + 2 * Math.min(1, (10 - f.lv) / 8) : 1) * scale * Math.sqrt(Math.max(40, Math.min(306, 58 + (f.p.bst - 300) * 0.75)) / 60) * (men ? 1.5 : 1);
+    } return o; };
+  out = { men: sum(t.foes, t.fights * 1.5 + t.segs * 2), boss: sum(t.boss, 1.5), wild: t.wild }; if (memo.size > 3000) memo.clear(); memo.set(key, out); return out;
+}
+// open：这段时间里有几成是开着看的（0 是切走挂）；fast：开着时的速度，最快是 1
+// 切走挂不打守关的，而且每打赢一场野生，抓捕要多花 3 步；开着看没有这两条，所以快得多
+function roadPace(team, lo, hi, region, open = 0, fast = 1) {
+  if (Array.isArray(region) && !leagueOf(region)) {
+    const { men, boss, wild } = chapterPass(team, region), h = 3600000 / AWAY.stepMs, a = men.steps + 3 * wild, b = men.steps + 0.7 * boss.steps, mix = k => h * ((1 - open) * men[k] / a + open * fast * (men[k] + 0.6 * boss[k]) / b);
+    return { xp: mix("xp"), kos: mix("kos") };
+  }
   if (Array.isArray(region)) { const { men } = leaguePass(team, region), h = 3600000 / AWAY.stepMs / men.steps; return { xp: men.xp * h, kos: men.kos * h }; } // 联盟：切走时只在这个房间反复打四个训练家
   const lv = Math.max(2, Math.round((lo + hi) / 2)), foes = roadFoes(lv); let hits = 0, worth = 0;
   for (const p of foes) {
@@ -895,11 +922,11 @@ function roadPace(team, lo, hi, region) {
 }
 // 一路挂下去，每次有谁升级就记一笔：[{ms, team, bench}]。team：[{src, lv, xp 百分比}]；boost(ms)：那时的经验果子倍数
 // buddy：伙伴的编号；bench：伙伴不在队里时传它，它只拿打倒奖励
-function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit = 72 * 3600000, buddy = null, bench = null } = {}) {
+function awayPlan(team, lo, hi, cap, region, { rate = 1, boost = () => 1, limit = 72 * 3600000, buddy = null, bench = null, open = 0, fast = 1 } = {}) {
   const land = Array.isArray(region) ? region[0] : region, wrap = m => ({ ...m, from: m.from ?? m.lv, got: m.lv >= cap ? 0 : (m.xp || 0) / 100 * needOf(m.src, m.lv) }), out = m => ({ ...m, xp: m.lv >= cap ? 0 : m.got / needOf(m.src, m.lv) * 100 });
   let t = [...team, ...(bench ? [bench] : [])].map(wrap), pace = null; const n = team.length, log = [{ ms: 0, team, bench }], tick = 60000, who = bench ? n : team.findIndex(m => m.src.id === buddy);
   for (let ms = tick; ms <= limit && t.some(m => m.lv < cap); ms += tick) {
-    if (!pace) { const p = roadPace(asFit(t.slice(0, n)), lo, hi, region), k = rate * tick / 3600000; pace = { xp: p.xp * k, kos: p.kos * k }; }
+    if (!pace) { const p = roadPace(asFit(t.slice(0, n)), lo, hi, region, open, fast), k = rate * tick / 3600000; pace = { xp: p.xp * k, kos: p.kos * k }; }
     let up = false;
     t = t.map((m, i) => {
       if (m.lv >= cap) return m; let { lv, got } = m;
@@ -1035,7 +1062,7 @@ function whereChapters(p, team = null, region = "") {
     const sum = Object.values(w).reduce((x, y) => x + y, 0), most = Math.min(2, Math.floor((o.chapter - 1) / 2) + 1);
     let wild = 0, kos = 0, lo = 100, hi = 2; for (const c of runs) { const [a, b, x, y] = c.slice(1).split(".").map(Number); wild += a; kos += a + b * (1 + most) / 2; lo = Math.min(lo, x); hi = Math.max(hi, y); }
     const lv = Math.round((lo + hi) / 2), hits = team?.length && region === o.region ? roadHits(team, lv) : 2;
-    o.pace = wild && wild / (kos * (2 * hits + 0.5) + 20.3 + wild * 0.6) * 3600000 / AWAY.stepMs; o.odds = lineOdds(p, lv);
+    o.pace = wild && wild / (kos * (2 * hits - 0.5) + runs.reduce((a, c) => a + +c.slice(1).split(".")[1], 0) * 1.5 + runs.length + wild * 4.5) * 3600000 / AWAY.stepMs; o.odds = lineOdds(p, lv);
     for (const j in w) for (const m of WHERE.lists[j].split(",")) {
       const [, id, pct, on, off, sea] = m.match(/^(\d+):(\d+)([A-Z]*)(?:-([A-Z]+))?(?:~(\d+))?$/); if (+id !== p.id) continue;
       const t = whenText(on, off, sea), v = pct * w[j] / sum; if (t) o.when[t] = (o.when[t] || 0) + v; else o.any += v;

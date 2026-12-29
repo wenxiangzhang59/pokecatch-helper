@@ -241,7 +241,7 @@ function buddyStep({ r, lg, cap, foes, cur, later, low, after, fed, up, evoNow }
           + swapText(go, end) + (keep ? "" : `队里的伙伴战斗经验 +30%，${koText(src.id, lv)}。`);
       }
     } else if (wait.length) {
-      const args = [...roadBand(cap), cap, state.region], opt = { rate: state.xpRate, boost: expBerry(Date.now()) };
+      const args = [...roadBand(cap), cap, landNow()], opt = { rate: state.xpRate, boost: expBerry(Date.now()) };
       const b = wait.map(m => { const log = awayPlan(team, ...args, { ...opt, bench: { src: m.src, lv: m.lv, xp: m.xp || 0 } }), full = log.find(x => x.bench.lv >= cap); return { m, ms: full ? full.ms : Infinity }; }).sort((x, y) => x.ms - y.ms)[0];
       who = b.m; keep = who.src.id === state.buddy; text = `它现在还不能上场，但伙伴不在队里也能练：${koText(who.src.id, who.lv)}。${b.ms < 72 * 3600000 ? `一直打着，约 ${spanOf(b.ms)}能到 Lv.${cap}。` : "它的家族比较稀有，会慢一些。"}`;
     }

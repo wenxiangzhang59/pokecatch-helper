@@ -72,7 +72,7 @@ function collectSave(evoItems, keyItems = []) {
     const list = [...mons.map(m => slim(m, false)), ...(s.pension?.mons || []).map(x => slim(x?.mon, true)), ...(s.under?.slots || []).flatMap(x => x?.mons || []).map(m => slim(m, true)),
       ...[s.tradeOut, ...(s.worldOuts || []), ...(s.mktOut || [])].map(x => slim(x?.mon, true))].filter(Boolean);
     if (!list.length) return null;
-    return { mons: list, team: (s.team || []).map(String), buddy: s.buddy?.uid ? String(s.buddy.uid) : "", money: Number.isFinite(s.money) ? s.money : null,
+    return { tick: num(s.lastTick), awayMs: num(s.stats?.awayMs), speed: num(+s.adv?.speed) || 1, mons: list, team: (s.team || []).map(String), buddy: s.buddy?.uid ? String(s.buddy.uid) : "", money: Number.isFinite(s.money) ? s.money : null,
       items: Object.fromEntries(Object.entries(s.items || {}).filter(x => Number.isFinite(x[1]))), buffs: Object.values(s.buffs || {}).filter(b => b?.key && Number.isFinite(b.until) && (!b.side || !s.link || b.side === s.link.side)).map(b => ({ key: b.key, until: b.until })),
       link: s.link ? { to: s.link.to, side: s.link.side } : null, chapter: s.adv?.chapter ?? null, unlocked: s.adv?.unlocked ?? null, autoSwitch: s.autoSwitch !== false, gems: { n: Object.entries(s.mega?.g || {}), s: Object.entries(s.mega?.s || {}) }, dex: Object.keys(s.dex || {}).map(Number).filter(Boolean), found: evoItems.filter(k => s.adv?.gifts?.[k]),
       hunt: { own: [...new Set(list.map(m => +m.id))], tries: { ...s.legTries }, doors: Object.keys(s.zoneDoors || {}).filter(k => s.zoneDoors[k]), badges: s.adv?.badges || [], ko: num(s.stats?.ko), tally: Object.fromEntries(Object.entries(s.stats?.byReg || {}).map(([k, v]) => [k, num(v?.trainers)])), eggs: Number.isFinite(s.adv?.questFrom?.["legend:716"]) ? Math.max(0, num(s.stats?.hatched) - s.adv.questFrom["legend:716"]) : 0,
@@ -136,6 +136,7 @@ function takeSave(g, s) {
   const up = shinyDex((s.hunt?.shiny || []).map(baseId)); // 异色的能力加成看它是哪个地区的
   for (const m of s.mons) { const id = baseId(m.id), mega = megaFoe.has(+m.id) ? +m.id : 0; if (id && m.lv) mons[m.uid] = { id, lv: m.lv, lock: !onSide(m) ? "region" : m.out ? "out" : "", shiny: m.shiny, xp: pct(m), ...(m.shiny && up[regionOfId(id)]?.up ? { sh: up[regionOfId(id)].up } : {}), ...(mega ? { mega } : {}), ...(m.rank ? { rank: m.rank } : {}), ...(m.taste ? { taste: m.taste } : {}) }; }
   if (!Object.keys(mons).length) return;
+  state.seen = { tick: s.tick || 0, away: s.awayMs || 0, chap: s.chapter ?? null, fast: s.speed >= 4 ? 1 : (s.speed || 4) / 2.5 };
   g.saved = { all: Object.keys(mons).length, ok: Object.values(mons).filter(m => !m.lock).length };
   state.mons = mons; state.team = s.team.map(u => mons[u]).filter(Boolean).slice(0, 6).map(({ id, lv, xp, rank, taste, mega, shiny, sh }) => ({ id, lv, xp, ...(sh ? { sh } : {}), ...(mega ? { mega } : {}), ...(shiny ? { shiny } : {}), ...(rank ? { rank } : {}), ...(taste ? { taste } : {}) })); state.teamAt = Date.now();
   state.buddy = mons[s.buddy]?.id ?? null;
@@ -173,8 +174,23 @@ async function runInGame(btn) {
     if (g.mood >= 0) { state.mood = { lv: g.mood, at: Date.now() }; drawMood(); }
     if (state.follow) applyChapter(g); // 手动选了别的对手时不改动
     save(); // 先记下来，后面附带的步骤出错也不影响
-    if (g.saved) for (const after of [backFromAfk, freshAfk, renderDex, redrawHunt]) try { after(); } catch (e) { console.warn("读到了，但后续更新出错", after.name, e); }
+    if (g.saved) for (const after of [backFromAfk, learnPace, planHunt, freshAfk, renderDex, redrawHunt]) try { after(); } catch (e) { console.warn("读到了，但后续更新出错", after.name, e); }
     save(); return g;
   } catch (e) { console.warn(e); if (btn) warn(btn, el("b", { textContent: "读取失败" }), el("p", { textContent: "刷新一下游戏页面，再点一次。" })); else toast("读取失败：刷新游戏页后再试"); return null; }
 }
+// 小参谋开着时，每分钟看一眼存档：游戏正露在外面玩着，就跟着更新进度、换章节、修正提醒时间。只读这个浏览器里的存档，不联网、不碰游戏
+async function followGame() {
+  if (document.hidden || followGame.busy || planAfk.busy || !state.title || !Object.keys(state.mons).length) return; followGame.busy = true;
+  try {
+    const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || "") && !t.discarded), tab = tabs.find(t => t.active) || tabs[0]; if (!tab) return;
+    const s = await loadSave(tab.id); if (!s?.tick || s.tick === state.seen?.tick || Date.now() - s.tick > 3 * 60000) return; // 存档没在动：切走了或者停着，等回来再说
+    const [x] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => { const c = document.querySelector("#chapter-btn"), t = q => (c?.querySelector(q)?.textContent || "").replace(/\s+/g, " ").trim(); return document.body.classList.contains("titled") || !c ? null : { title: t("small") + " " + t("b"), titleLv: t(".ac-lvl") }; } });
+    if (!x?.result) return; const g = { ...x.result, page: {}, wild: [] }; takeSave(g, s); if (!g.saved) return;
+    if (state.follow && g.title !== state.title) { if (parseChapter(g.title)?.leader >= 0) applyChapter(g); else { await runInGame(); return; } }
+    backFromAfk(); learnPace(); planHunt(); freshAfk(); const a = state.afk;
+    if (a?.end > Date.now() && !planAfk.busy && a.key === chapKey() && Date.now() - (a.doneAt || 0) > 4 * 60000 && (a.follow || a.team).map(m => m.lv).join() !== state.team.map(m => m.lv).join()) planAfk(false, true);
+    if (!$("#berry").hidden) { renderBerries(); renderAfk(); } save();
+  } catch (e) { console.warn(e); } finally { followGame.busy = false; }
+}
+setInterval(followGame, 60000);
 const lvOf = s => levelIn(s) ?? (+(s.match(/(\d{1,3})\D*$/) || [])[1] || null);

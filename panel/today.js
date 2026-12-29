@@ -3,7 +3,7 @@
 let todayRun = 0;
 function drawToday() {
   const out = $("#today"), h = huntInfo(), run = ++todayRun, alive = () => run === todayRun && pageNow === "today";
-  const foot = el("button", { className: "plain", textContent: "说明、名词解释、清空重来", onclick: () => openPage("guide") });
+  const foot = el("button", { className: "footlink", textContent: "说明、名词解释、清空重来", onclick: () => openPage("guide") });
   if (!h) return out.replaceChildren(el("p", { className: "lead", textContent: "打开游戏、进入存档，然后读取一次。这里会写出今天该打谁、孵谁、抓谁。" }), needBox("还没读取过。"), foot);
   const todo = [], done = [], card = (p, title, tag, lines, btn, run, ok) => { const c = el("div", { className: "todo" + (ok ? " ok" : "") }, p ? pic(p) : el("span", { className: "pic" }), el("div", {}, el("small", { textContent: tag }), el("b", { textContent: title }), ...lines.filter(Boolean).map(t => typeof t === "string" ? el("p", { textContent: t }) : t)), btn ? el("button", { className: ok ? "" : "primary", textContent: btn, onclick: run }) : null); (ok ? done : todo).push(c); return c; };
   const later = (job, say) => { const p = el("p", { textContent: "正在算打赢的机会…" }); jobs.push(async () => { const r = await job(); if (alive()) r ? say(p, r) : p.remove(); }); return p; }, jobs = [];
@@ -30,4 +30,21 @@ function drawToday() {
     grow.length && el("h2", { textContent: "顺手能补的异色" }), grow.length && el("div", { className: "list" }, el("button", { className: "lrow", onclick: () => { state.shinyReg = grow[0].reg; shinyFor("gap"); } }, pic(grow[0].from), el("span", { className: "main" }, el("b", { textContent: `把手上的异色养上去，能多 ${grow.length} 种` }), el("small", { textContent: grow.slice(0, 3).map(y => `${y.from.name} → ${y.p.name}`).join("，") + (grow.length > 3 ? " 等" : "") })), el("span", { className: "arrow", textContent: "›" }))),
     done.length && el("h2", { textContent: "今天不用管的" }), ...done, foot].filter(Boolean));
   (async () => { for (const j of jobs) { if (!alive()) return; await j(); } })();
+}
+
+// ---------- 收集模式的提醒 ----------
+// 算出下面几件事各在什么时候，存下来由 background.js 到点弹。只在收集模式下排
+const HUNT_BELLS = { egg: "蛋能开了", raid: "今天的异色团体战快换了，还没抓到", zone: "想抓的神兽开门了" };
+function planHunt() {
+  const h = huntInfo(), on = state.huntBell, now = Date.now(), out = []; if (!h || modeNow() !== "hunt") { state.huntPlans = []; return; }
+  const e = eggState(h); if (on.egg && !e.ready && e.next) out.push({ name: "egg", at: e.next.at, title: `培育屋有蛋能开了`, message: `${e.full ? "孵蛋位满了，不开就不会再下蛋。" : ""}开完再放着就行。` });
+  const d = h.badges.includes(BADGE.关都) ? raidToday() : null, p = d?.id && byId.get(d.id);
+  if (on.raid && p && !d.done && !d.got.has(d.id)) { const z = raidZone(d.id), got = z && huntMemo.get(`raid${d.id}|${poolSign(huntPool({ reg: REG_ZH[d.reg] }))}|${poolSign(matesOf(d))}`), need = got && got.r.win > 0.005 ? raidMs(got.r, d.tried) : 3 * 36e5, at = now + parisLeft() - Math.max(1.5 * 36e5, Math.min(6 * 36e5, need * 1.3)); if (at > now) out.push({ name: "raid", at, title: `今天的异色${p.name}还没抓到`, message: `你缺这只，${clock(now + parisLeft())} 换下一只。平均要${got ? huntLong(need).replace(/^(?=\d)/, " ") : "几个小时"}，现在开始比较来得及。` }); }
+  if (on.zone) for (const r of zoneRows()) if (r.open && !r.own && r.z.when && !zoneOpen(r.z) && (r.z.id === state.huntGoal || "FW".includes(r.z.when))) { const at = zoneNext(r.z); if (at) out.push({ name: `zone${r.z.id}`, at, title: `${r.z.name}那里开门了`, message: `${placeOf(r.z)}，${WHEN_TXT[r.z.when]}。${"FW".includes(r.z.when) ? "错过要再等几天。" : ""}` }); }
+  state.huntPlans = out.map(x => ({ ...x, key: `${x.name}|${x.at}` }));
+}
+function drawHuntBells() {
+  const box = $("#huntBells"); box.hidden = modeNow() !== "hunt"; if (box.hidden) return; planHunt(); save();
+  const next = k => { const a = state.huntPlans.filter(x => x.name.startsWith(k)).sort((x, y) => x.at - y.at)[0]; return !state.huntBell[k] ? "关着" : a ? `下次 ${clockOf(a.at)}${k === "zone" ? `，${a.title.replace("那里开门了", "")}` : ""}` : { egg: "没有在孵的蛋，或者已经有能开的了", raid: "今天不用提醒", zone: "正在抓的那只一直能去，或者还没选" }[k]; };
+  box.replaceChildren(el("div", { className: "headset" }, el("h2", { textContent: "收集提醒" })), el("div", { className: "list" }, Object.entries(HUNT_BELLS).map(([k, t]) => el("label", { className: "item plain" }, el("span", { className: "main" }, el("b", { textContent: t }), el("small", { textContent: state.notify ? next(k) : "全部通知关着" })), el("input", { type: "checkbox", checked: state.huntBell[k], disabled: !state.notify, ariaLabel: t, onchange: e => { state.huntBell = { ...state.huntBell, [k]: e.target.checked }; drawHuntBells(); } })))));
 }
