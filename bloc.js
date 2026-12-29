@@ -2,7 +2,7 @@
 // 口味：五种能力各对一种味道和一种颜色的方块。彩虹方块随机定下讨厌的（−20%，喂别的改不了）和喜欢的（+10%），再喂颜色方块，最多 +20%
 const FLAVORS = [["atk", "辣", "红色", "攻击", "taste-spicy", "#d8453a"], ["def", "酸", "黄色", "防御", "taste-sour", "#c99a12"], ["spa", "涩", "蓝色", "特攻", "taste-dry", "#3a7fd0"], ["spd", "苦", "绿色", "特防", "taste-bitter", "#3a9b52"], ["spe", "甜", "粉红色", "速度", "taste-sweet", "#d9609f"]]
   .map(([k, taste, color, stat, item, hex], i) => ({ k, taste, color, stat, item, hex, i: i + 1 }));
-const flavorOf = k => FLAVORS.find(f => f.k === k), RAINBOW = "mystery-candy", BLOC_ITEMS = [...FLAVORS.map(f => f.item), RAINBOW], TASTE_CAP = 0.2, TASTE_MAX = 25;
+const flavorOf = k => FLAVORS.find(f => f.k === k), RAINBOW = "mystery-candy", TASTE_CAP = 0.2, TASTE_MAX = 25;
 const tasteUp = n => { const u = Math.min(TASTE_MAX, Math.max(0, n || 0)) / TASTE_MAX; return TASTE_CAP * (0.6 * (1 - (1 - u) ** 2) + 0.4 * u); };
 const tasteInv = v => { let a = 0, b = TASTE_MAX; for (let i = 0; i < 50; i++) { const m = (a + b) / 2; tasteUp(m) < v ? a = m : b = m; } return (a + b) / 2; };
 // 喂一个颜色方块以后的样子，照游戏的规则。讨厌的不吃，返回 null。最多两项加成，第三项会顶掉最低的；喂另一种时原来那项慢慢退掉
@@ -20,12 +20,6 @@ function tasteFeed(t, k) {
 // 一直喂 k 到 +20% 要几个
 function tasteLeft(t, k) { let n = 0; while (t && Math.round(tasteUp(t.up?.[k]) * 1000) < 200 && n < 60) { t = tasteFeed(t, k); n++; } return n; }
 const FRESH_LEFT = tasteLeft({ h: "def", up: { atk: tasteInv(0.1) } }, "atk"); // 抽到就喜欢想要的那种，还要喂几个
-// 这一只主要靠攻击还是特攻：看练成以后最疼的一招。两边差不多疼、又讨厌其中一种的，就靠另一种
-function mainAttack(p, hate) {
-  const best = [0, 0]; for (const m of MOVES[p.n].hit) { const v = m.pw * m.ac * (p.types.includes(m.t) ? 1.5 : 1) * p.stats[m.ph ? 1 : 3], i = m.ph ? 0 : 1; if (v > best[i]) best[i] = v; }
-  const lead = hate === "atk" && best[1] >= best[0] * 0.85 ? 1 : hate === "spa" && best[0] >= best[1] * 0.85 ? 0 : best[0] >= best[1] ? 0 : 1; return !lead ? { use: "atk", idle: "spa" } : { use: "spa", idle: "atk" };
-}
-
 // 首领：十只一起上，打 150 秒。每倒一条血，它站起来变得更强，掉方块。招式：[属性, 物理, 威力, 打全体]
 const BLOC_FOES = {143:[[0,1,85,0],[16,1,80,0],[4,1,100,1]],217:[[0,1,85,0],[16,1,80,0],[1,1,120,0]],463:[[0,1,85,0],[11,1,120,0],[4,1,100,1]],631:[[9,0,110,0],[9,0,95,1],[16,1,80,0]],317:[[3,0,90,0],[3,1,120,0],[4,1,100,1]],89:[[3,1,120,0],[3,0,90,0],[9,0,110,0]],518:[[13,0,90,0],[13,1,80,0],[0,0,90,1]],321:[[10,0,110,0],[10,0,150,1],[4,1,100,1]],71:[[11,1,120,0],[11,1,90,0],[3,0,90,0]],450:[[4,1,100,1],[5,1,100,0],[16,1,80,0]],306:[[5,1,150,0],[8,1,100,0],[4,1,100,1]],604:[[12,1,90,0],[12,0,90,0],[16,1,80,0]],473:[[14,1,85,0],[4,1,100,1],[14,1,40,0]],297:[[1,1,120,0],[1,1,75,0],[5,1,100,0]],214:[[6,1,120,0],[1,1,120,0],[5,1,100,0]],279:[[2,0,110,0],[10,0,110,0],[2,0,75,0]]};
 // 每条血：等级、进阶、倒了它换上这一条时给几个颜色方块、几个彩虹、血量倍数。周末是另一套
@@ -74,13 +68,36 @@ function blocRate(team, z, n = 200) {
 const blocWorth = r => r.g * BLOC_WORTH[0] + r.rb * BLOC_WORTH[1], blocBetter = (a, b) => blocWorth(a) - blocWorth(b) > 0.5 || Math.abs(blocWorth(a) - blocWorth(b)) <= 0.5 && a.dmg > b.dmg * 1.002;
 // 能不能一起上：同一种同一色只能一只，Mega 最多一只，两种合体酋雷姆不能和被合体的那只一起
 const blocOk = (t, m) => !t.some(x => x.p.id === m.p.id && !x.shiny === !m.shiny || x.p.mg && m.p.mg);
-function* blocSteps(z, pool, now = []) {
+function* blocSteps(z, pool, now = [], wide = true) {
   const rows = pool.map(m => { const u = blocUnit(z, m), h = u.hurt.reduce((a, x) => a + x[Math.min(4, x.length - 1)], 0) / u.hurt.length; return { m, out: u.hit[3], tough: u.hp / (1 + h) }; });
   const pick = f => { const t = []; for (const x of [...rows].sort((a, b) => f(b) - f(a))) if (t.length < 10 && blocOk(t, x.m)) t.push(x.m); const o = new Map(rows.map(x => [x.m, x.out])); return t.sort((a, b) => o.get(b) - o.get(a)); };
   const starts = [0, 0.25, 0.65].map(k => pick(x => x.out * x.tough ** k)); if (now.length) starts.push(now); let best = null; const bench = [...rows].sort((a, b) => b.out * b.tough ** 0.25 - a.out * a.tough ** 0.25).slice(0, 26).map(x => x.m);
   for (const t of starts) { const r = blocRate(t, z, 120); if (!best || blocBetter(r, best.r)) best = { t, r }; yield; }
+  if (!wide) return { team: best.t, r: best.r };
   for (let round = 0; round < 3; round++) { let moved = false;
     for (const m of bench) if (!best.t.includes(m)) for (let i = best.t.length - 1; i >= 0; i--) { const rest = best.t.filter((_, j) => j !== i); if (!blocOk(rest, m)) continue; const t = best.t.slice(); t[i] = m; const r = blocRate(t, z, 120); yield; if (blocBetter(r, best.r)) { best = { t, r }; moved = true; break; } }
     if (!moved) break; }
   const full = t => blocRate(t, z, 1000), a = { team: best.t, r: full(best.t) }; yield; if (now.length) { const r = full(now); if (!blocBetter(a.r, r) || now.length === a.team.length && blocWorth(a.r) - blocWorth(r) < 2) return { team: now, r }; } return a;
+}
+
+// ---------- 口味先养谁、养成什么 ----------
+// 每一场（没抓到的神兽、16 种方块首领）先按谁都没喂过，挑出最好的一队；再给队里每一只换上各种口味，看这一场快多少、多拿多少
+// 神兽比的是平均多久抓到，首领比的是方块值多少。两样都取“变成几倍”的对数，加起来就是喂它一共值多少
+const KEYS = FLAVORS.map(f => f.k), withTaste = (p, up, hate) => mineOf(byId.get(p.id), p.rank, KEYS.map(k => (k === up ? 20 : 0) - (k === hate ? 20 : 0)), p.mg || 0, p.sh || 0);
+function* tastePlan(pool, zones, foes, tell = () => {}) {
+  const use = new Map(), all = zones.length + foes.length; let done = 0;
+  const add = (m, x) => { if (!use.has(m)) use.set(m, []); use.get(m).push(x); };
+  for (const z of zones) { const b = yield* huntSteps(z, pool, false); tell(++done, all, 0); if (b && b.r.win >= 0.01) for (const m of b.team) add(m, { z, team: b.team, rate: t => { const r = bossRate(t, z, 500); return Math.log(Math.max(r.win, 1 / 1000) / (r.steps + 1)); } }); yield; }
+  for (const z of foes) { const b = yield* blocSteps(z, pool, [], false); tell(++done, all, 0); for (const m of b.team) add(m, { z, foe: true, team: b.team, rate: t => Math.log(Math.max(1, blocWorth(blocRate(t, z, 120)))) }); yield; }
+  // 出场多的先看；太多场的抽着算，免得没完没了
+  const rows = [...use].sort((a, b) => b[1].length - a[1].length).slice(0, 20), out = []; let at = 0;
+  for (const [m, list] of rows) {
+    const few = [true, false].flatMap(foe => { const a = list.filter(x => !!x.foe === foe), n = foe ? 6 : 8; return a.length <= n ? a.map(x => ({ ...x, w: 1 })) : Array.from({ length: n }, (_, i) => ({ ...a[Math.floor((i + 0.5) * a.length / n)], w: a.length / n })); });
+    const base = few.map(x => x.rate(x.team)), gain = function* (up, hate) { const p = withTaste(m.p, up, hate), g = { all: 0, hunt: 0, foe: 0 }; for (const [i, x] of few.entries()) { const d = (x.rate(x.team.map(y => y === m ? { ...m, p } : y)) - base[i]) * x.w; g.all += d; g[x.foe ? "foe" : "hunt"] += d; yield; } return g; };
+    const up = {}, hate = {}; for (const k of KEYS) up[k] = yield* gain(k, null);
+    const best = KEYS.reduce((a, k) => up[k].all > up[a].all ? k : a); for (const k of KEYS) if (k !== best) hate[k] = up[best].all - (yield* gain(best, k)).all;
+    const n = [list.filter(x => !x.foe).length, list.filter(x => x.foe).length];
+    out.push({ m, n, best, up: Object.fromEntries(KEYS.map(k => [k, up[k].all])), hate, all: up[best].all, hunt: n[0] ? up[best].hunt / n[0] : 0, foe: n[1] ? up[best].foe / n[1] : 0 }); tell(++at, rows.length, 1);
+  }
+  return out.filter(x => x.all > 0.02).sort((a, b) => b.all - a.all);
 }

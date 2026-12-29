@@ -21,11 +21,11 @@ async function blocCalc(d, alive) {
 }
 let blocRun = 0;
 function drawBloc() {
-  const out = $("#bloc"), run = ++blocRun, alive = () => run === blocRun && pageNow === "bloc", d = blocToday(); if (!d) return out.replaceChildren(el("h2", { textContent: "宝可方块" }), needBox("先读取一次游戏，才知道你有几个方块、该喂谁。"));
-  const foeOut = el("div", { id: "blocFoe", ariaLive: "polite" });
-  out.replaceChildren(el("p", { className: "lead", textContent: "宝可方块是喂给宝可梦的零食，能让它的一项能力最多多 20%，所有战斗都算。想要方块，每天打一次“宝可方块首领”。" }),
-    el("h2", { textContent: "今天的首领" }), foeOut, el("h2", { textContent: "手上的方块喂谁" }), ...blocFeed(), blocHelp());
-  drawBlocFoe(d, foeOut, alive);
+  if (pageNow !== "bloc") return; const out = $("#bloc"), run = ++blocRun, alive = () => run === blocRun && pageNow === "bloc", d = blocToday(); if (!d) return out.replaceChildren(needBox("先读取一次游戏，才知道你有几个方块、该喂谁。"));
+  const view = state.blocView, box = el("div", { id: view === "foe" ? "blocFoe" : "blocFeed", ariaLive: "polite" });
+  const seg = el("fieldset", { className: "seg", id: "blocSeg" }, el("legend", { hidden: true, textContent: "看哪些" }), [["foe", "今天的首领"], ["feed", "先养谁"]].map(([k, t]) => el("label", {}, el("input", { type: "radio", name: "bls", value: k, checked: k === view, onchange: () => { state.blocView = k; save(); drawBloc(); } }), el("span", { textContent: t }))));
+  out.replaceChildren(seg, el("p", { className: "hint", textContent: view === "foe" ? "宝可方块是喂给宝可梦的零食，能让一项能力最多多 20%。每天打一次首领就能拿到。" : "宝可方块能让一项能力最多多 20%。一只快一点点，整队都喂满就明显了。" }), box, blocHelp());
+  view === "foe" ? drawBlocFoe(d, box, alive) : drawFeed(box);
 }
 async function drawBlocFoe(d, out, alive) {
   if (!d.open) return out.replaceChildren(el("p", { textContent: "打通合众联盟后开放。" }));
@@ -47,39 +47,48 @@ async function drawBlocFoe(d, out, alive) {
     now.length && ins.length ? el("div", { className: "swaps" }, el("ol", {}, ins.map((m, i) => el("li", { textContent: outs[i] ? `${outs[i].p.name} → ${m.p.name}` : `加上${m.p.name}` })))) : null, reg].filter(Boolean));
 }
 
-// 一边背包：手上几个，喂给谁。自己队里的排前面，再按长期分
-function blocWants(home) {
-  const b = state.bloc, by = new Map();
-  for (const [uid, m] of Object.entries(state.mons)) {
-    if (!m.lv || m.id === 132 || m.lock === "out" || (m.lock !== "region") !== home) continue; const src = mineSrc(m), on = home && state.team.some(t => t.id === m.id && t.lv === m.lv && !t.shiny === !m.shiny), v = (on ? 1e6 : 0) + longOf(src) * 100 + ownPower(m) / 10, o = by.get(src.family); if (!o || v > o.v) by.set(src.family, { m, src, on, v, t: b.tastes[uid] || null });
-  }
-  return [...by.values()].filter(x => x.on || longOf(x.src) >= 50).map(x => {
-    const last = x.src.mg ? x.src : byId.get(LONG[x.src.id]?.[7]) || x.src, { use, idle } = mainAttack(last, x.t?.h), t = x.t; return { ...x, last, use, idle, bad: t?.h === use, left: t && t.h !== use ? tasteLeft(t, use) : 0 };
-  }).filter(x => !x.t || x.bad || x.left > 0).sort((a, b) => b.v - a.v);
+// ---------- 先养谁 ----------
+// 看的是练到 100 级以后，不管现在喂过什么、地区锁没锁。算一次要一两分钟，结果记着
+function feedPool() {
+  const best = new Map(); for (const [uid, m] of Object.entries(state.mons)) { if (!m.lv || m.id === 132 || m.lock === "out") continue; const k = `${m.id}|${m.mega || 0}|${m.shiny ? 1 : 0}`, v = ownPower(m), o = best.get(k); if (!o || v > o.v) best.set(k, { uid, v, ...maxed({ p: mineSrc({ ...m, taste: null }), lv: m.lv, shiny: !!m.shiny }), was: null }); }
+  return [...best.values()];
 }
-function blocRow(x, bag) {
-  const f = flavorOf(x.use), hate = x.t && flavorOf(x.t.h), n = bag[f.item] || 0, idle = flavorOf(x.idle), plus = x.t ? Math.round((tasteUp(x.t.up?.[x.use]) - (x.bad ? 0.2 : 0)) * 100) : 0;
-  const say = !x.t ? [dot(), `先喂 1 个彩虹，看它讨厌什么。最好讨厌${idle.taste}（${idle.stat}），反正它用不上。`]
-    : x.bad ? [dot(), `它讨厌${f.taste}，${f.stat}少了 20%，可它就靠${f.stat}。用彩虹重抽。`]
-    : [dot(f), `喂 ${x.left} 个${f.color}，${f.stat}从${plus > 0 ? ` +${plus}%` : "没有加成"} 到 +20%。${n >= x.left ? "手上够。" : n ? `手上 ${n} 个，还差 ${x.left - n} 个。` : "手上还没有。"}`];
-  return el("div", { className: "lrow plain" }, pic(x.src), el("span", { className: "main" }, el("b", { textContent: x.src.name }), x.on ? el("span", { className: "tag", textContent: "在队里" }) : null, x.last !== x.src && x.last.id !== x.src.id ? el("small", { textContent: `养成${x.last.name}，靠${f.stat}` }) : el("small", { textContent: `靠${f.stat}` }), el("p", {}, say),
-    x.t && !x.bad ? el("small", { textContent: x.t.h === x.idle ? `讨厌${hate.taste}（${hate.stat}），用不上，正好。` : `讨厌${hate.taste}（${hate.stat} −20%），能用。彩虹有多的话可以重抽，但喂过的会作废。` }) : null));
+const feedZones = () => { const r = zoneRows(), left = r.filter(x => !x.own); return (left.length ? left : r).map(x => x.z); };
+const feedSign = (pool, zones) => { let h = 7; for (const c of poolSign(pool) + zones.map(z => z.id).join()) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return h; };
+let feeding = null; // 正在算的那次：{ text, pct }
+async function runFeed() {
+  const pool = feedPool(), zones = feedZones(), me = feeding = { pct: 0 }, draw = () => { const n = $("#feedNow"); if (n) { n.style.width = `${Math.round(me.pct * 100)}%`; $("#feedSay").textContent = me.pct < 0.35 ? "先看每一场最该带谁" : "再给每一只换着口味试"; } };
+  drawBloc(); const rows = await huntSim(tastePlan(pool, zones, Object.keys(BLOC_FOES).map(i => blocFoe(+i, "all")), (n, all, two) => { me.pct = two ? 0.35 + 0.65 * n / all : 0.35 * n / all; draw(); }), () => feeding === me);
+  if (feeding !== me) return; feeding = null; if (!rows) return drawBloc();
+  state.feed = { at: Date.now(), sign: feedSign(pool, zones), caught: !zoneRows().some(x => !x.own), rows: rows.map(x => ({ uid: x.m.uid, to: x.m.p.id, n: x.n, best: x.best, hunt: x.hunt, foe: x.foe, up: Object.fromEntries(Object.entries(x.up).map(([k, v]) => [k, Math.round(v / x.all * 100) / 100])), hate: Object.fromEntries(Object.entries(x.hate).map(([k, v]) => [k, Math.round(v / x.all * 100) / 100])) })) };
+  save(); drawBloc();
 }
-function blocFeed() {
-  const b = state.bloc, side = (bag, home, title, note) => {
-    const list = blocWants(home), any = BLOC_ITEMS.some(k => bag[k] > 0), need = list.filter(x => !x.t || x.bad), grow = list.filter(x => x.t && !x.bad), show = [...need.slice(0, any ? 6 : 3), ...grow.slice(0, 6)].sort((x, y) => y.v - x.v);
-    return [title ? el("h3", { textContent: title }) : null, note ? el("p", { className: "hint", textContent: note }) : null,
-      el("div", { className: "blocs" }, el("span", {}, dot(), `彩虹 ×${bag[RAINBOW] || 0}`), FLAVORS.map(f => el("span", {}, dot(f), `${f.color} ×${bag[f.item] || 0}`))),
-      show.length ? el("div", { className: "list" }, show.map(x => blocRow(x, bag))) : el("p", { textContent: "这边值得养的都喂满了。" })].filter(Boolean);
-  };
-  if (!state.link) return side(b.bag, true);
-  // 有地区锁的时候背包分两份，各喂各的
-  const to = state.link.to, inTo = state.link.side === "to", rest = "打首领拿到的方块放在这里。", go = t => `要喂它们，先去打一下${t}的章节，背包才会换过来。`;
-  const A = side(b.bag, true, inTo ? `${to}的背包` : "其他地区的背包", inTo ? `现在用的就是这个，只能喂${to}的宝可梦。` : `现在用的就是这个，只能喂${to}以外的宝可梦。${rest}`), B = side(b.other || {}, false, inTo ? "其他地区的背包" : `${to}的背包`, inTo ? `${rest}${go("其他地区")}` : go(to));
-  return [...A, ...B];
+const HATE_OK = 0.2, HATE_BAD = 0.6; // 讨厌这一项丢掉的，占喂满好处的几成
+const listF = ks => ks.map(k => { const f = flavorOf(k); return `${f.taste}（${f.stat}）`; }).join("、");
+function feedRow(x, i) {
+  const m = state.mons[x.uid], p = mineSrc(m), t = state.bloc.tastes[x.uid], alike = KEYS.filter(k => k !== x.best && x.up?.[k] >= 0.7), kept = t && KEYS.find(k => k !== x.best && k !== t.h && x.up?.[k] >= 0.4 && !tasteLeft(t, k)), f = flavorOf(x.best), home = m.lock !== "region", bag = (home ? state.bloc.bag : state.bloc.other) || {}, have = bag[f.item] || 0, by = g => KEYS.filter(k => k !== x.best && g(x.hate[k] ?? 0));
+  const good = by(v => v <= HATE_OK), so = by(v => v > HATE_OK && v <= HATE_BAD), no = by(v => v > HATE_BAD), bad = t && (t.h === x.best || no.includes(t.h)), left = t && t.h !== x.best ? tasteLeft(t, x.best) : 0, fed = t && Object.values(t.up).some(v => tasteUp(v) > 0.102), h = t && flavorOf(t.h);
+  const enough = have >= left ? "手上够。" : have ? `手上 ${have} 个，还差 ${left - have} 个。` : "手上还没有。";
+  const next = kept ? [dot(flavorOf(kept)), `${flavorOf(kept).stat}已经喂满，${alike.includes(kept) ? "好处差不多，不用换" : `换成${f.stat}会再好一点，但要 ${left} 个，不急`}。`] : !t ? [dot(), `先喂 1 个彩虹，看它讨厌什么。${bag[RAINBOW] ? "" : "手上还没有。"}`] : !left && t.h !== x.best ? [dot(f), bad ? `${f.stat}已经喂满。讨厌的不理想，彩虹很多再考虑重抽。` : "养好了。"]
+    : bad ? [dot(), `它讨厌${h.taste}（${h.stat}），用彩虹重抽。${fed ? "以前喂的会作废。" : ""}`] : [dot(f), `讨厌的是${h.taste}（${h.stat}），${good.includes(t.h) ? "正好" : "能用"}。再喂 ${left} 个${f.color}。${enough}`];
+  const pct = v => Math.round((Math.exp(v) - 1) * 100), win = [x.n[0] && pct(x.hunt) > 0 && `抓神兽平均快 ${pct(x.hunt)}%`, x.n[1] && pct(x.foe) > 0 && `打首领方块多 ${pct(x.foe)}%`].filter(Boolean).join("，");
+  return el("div", { className: "lrow plain" }, el("span", { className: "rank", textContent: i + 1 }), pic(p), el("span", { className: "main" }, el("b", { textContent: p.name }), x.to !== m.id ? el("span", { className: "tag", textContent: `养成${byId.get(x.to).name}` }) : null, m.lv < 100 ? el("span", { className: "tag", textContent: `现在 Lv.${m.lv}` }) : null,
+    el("small", { textContent: `该带它的：${[x.n[0] && `${x.n[0]} 只神兽`, x.n[1] && `${x.n[1]} 种方块首领`].filter(Boolean).join("、")}` }), el("p", {}, dot(f), el("b", { textContent: `加${f.stat}（${f.taste}）` }), win ? `，${win}` : "", alike.length ? `。加${alike.map(k => flavorOf(k).stat).join("、")}也差不多` : ""),
+    el("small", { textContent: [good.length && `讨厌${listF(good)}都行`, so.length && `${listF(so)}能用`, no.length && `${listF(no)}就重抽`].filter(Boolean).join("；") }), el("p", { className: "next" }, next)));
+}
+function drawFeed(out) {
+  const b = state.bloc, r = state.feed, pool = feedPool(), rows = (r?.rows || []).filter(x => state.mons[x.uid] && byId.has(x.to)), old = r && r.sign !== feedSign(pool, feedZones());
+  const bagOf = (bag, name) => el("div", { className: "blocs" }, name ? el("b", { textContent: name }) : null, el("span", {}, dot(), `彩虹 ×${bag?.[RAINBOW] || 0}`), FLAVORS.map(f => el("span", {}, dot(f), `${f.color} ×${bag?.[f.item] || 0}`))), to = state.link?.to, inTo = state.link?.side === "to";
+  const go = el("button", { id: "runFeed", className: rows.length && !old ? "wide" : "primary wide", textContent: rows.length ? "重新算一遍" : "算算先养谁", onclick: runFeed });
+  out.replaceChildren(...[el("p", { className: "hint", textContent: r?.caught ? "神兽都抓齐了，按再打一遍算。" : "按你还没抓到的神兽和 16 种方块首领，一场一场算：练到 100 级后该带谁，喂什么好处最大。越靠前越值得先喂。" }),
+    state.link ? [bagOf(inTo ? b.bag : b.other, `${to}的`), bagOf(inTo ? b.other : b.bag, "其他地区的"), el("p", { className: "hint", textContent: `打通${to}联盟之前背包分两份，各喂各的，首领掉的放进“其他地区的”。要喂哪边，先去打一下哪边的章节。` })] : bagOf(b.bag),
+    feeding ? el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), el("small", { id: "feedSay", textContent: "先看每一场最该带谁" }), el("span", { className: "bar" }, el("i", { id: "feedNow", style: `width:${Math.round(feeding.pct * 100)}%` })))) : null,
+    !feeding && (!rows.length || old) ? [rows.length ? el("p", { textContent: "你的宝可梦或神兽有变化，可以重新算。" }) : null, go, rows.length ? null : el("p", { className: "hint", textContent: "要一两分钟，可以先去看别的页，侧边栏别关。算好会记住。" })] : null,
+    !feeding && r && !rows.length && !old ? el("p", { textContent: "现在没有哪一只喂了会明显变好。先多练几只。" }) : null,
+    rows.length ? el("div", { className: "list", id: "feedList" }, rows.map(feedRow)) : null, rows.length && !old && !feeding ? go : null].flat().filter(Boolean));
 }
 const blocHelp = () => el("details", { className: "fold" }, el("summary", { textContent: "口味是怎么回事" }),
   el("table", {}, el("tr", {}, ["口味", "方块", "加哪项"].map(t => el("th", { textContent: t }))), FLAVORS.map(f => el("tr", {}, el("td", { textContent: f.taste }), el("td", {}, dot(f), f.color), el("td", { textContent: f.stat })))),
-  el("ul", {}, ["每只宝可梦有一种讨厌的口味和一种喜欢的口味，喂过彩虹方块才知道。", "讨厌的那项少 20%，喂颜色方块改不回来。喜欢的那项先多 10%。", `之后喂颜色方块，最多到 +20%，越往后加得越慢。从 +10% 喂满要 ${FRESH_LEFT} 个。`, "喜欢的不是想要的也没关系，一直喂想要的颜色就会变过来，只是要多喂几个。", "所以彩虹只看一件事：讨厌的是不是它用不上的。抽到什么是随机的，五种机会一样。", "再喂一个彩虹会重新抽，以前喂的都作废。换给别人的宝可梦，口味也会清空。", "进化后口味还在，不用等进化完再喂。"].map(t => el("li", { textContent: t }))),
+  el("ul", {}, ["每只宝可梦有一种讨厌的口味和一种喜欢的口味，喂过彩虹方块才知道。", "讨厌的那项少 20%，喂颜色方块改不回来。喜欢的那项先多 10%。", `之后喂颜色方块，最多到 +20%，越往后加得越慢。从 +10% 喂满要 ${FRESH_LEFT} 个。`, "喜欢的不是想要的也没关系，一直喂想要的颜色就会变过来，只是要多喂几个。", "所以彩虹主要看讨厌什么。抽到什么是随机的；重抽不会抽到和刚才一样的讨厌口味。", "再喂一个彩虹会重新抽，以前喂的都作废，所以先把讨厌的抽到满意，再喂颜色。换给别人的宝可梦，口味也会清空。", "进化后口味还在，不用等进化完再喂。"].map(t => el("li", { textContent: t }))),
   el("p", { className: "hint", textContent: `方块从哪来：每天的首领；对战塔柜台，颜色的 ${BLOC_WORTH[0]} 点一个，彩虹 ${BLOC_WORTH[1]} 点一个（打通合众联盟后才卖）；合众路上能捡到 3 个彩虹。打通卡洛斯联盟后首领每天能打两次。` }));
-$("#openBloc").onclick = $("#teamBloc").onclick = () => openPage("bloc");
+$("#openBloc").onclick = () => openPage("bloc");

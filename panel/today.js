@@ -17,8 +17,8 @@ function drawToday() {
   // 宝可方块首领
   const bf = blocToday(); if (bf?.open) {
     const p = bf.z?.p; if (!p) card(byId.get(143), "还没读到今天是谁", "宝可方块首领", ["在游戏里打开团体战页看一眼，再读取一次。"], "看看方块", () => openPage("bloc"));
-    else if (!bf.left) card(p, "今天打过了", "宝可方块首领", [bf.b.last?.day === bf.day ? `拿到 ${blocGot(bf.b.last)}。` : ""], "看看喂谁", () => openPage("bloc"), null, true);
-    else card(p, `${p.name}，${blocTaste(bf.foe.taste)}`, "宝可方块首领", [`今天还能打 ${bf.left} 次，${clock(Date.now() + parisLeft())} 前有效。`, blocPool().length && later(() => blocCalc(bf, alive), (el, { best }) => { el.textContent = `大概能拿 ${blocGot(best.r)}。`; })], "看怎么配队", () => openPage("bloc"));
+    else if (!bf.left) card(p, "今天打过了", "宝可方块首领", [bf.b.last?.day === bf.day ? `拿到 ${blocGot(bf.b.last)}。` : ""], "看看喂谁", () => { state.blocView = "feed"; openPage("bloc"); }, null, true);
+    else card(p, `${p.name}，${blocTaste(bf.foe.taste)}`, "宝可方块首领", [`今天还能打 ${bf.left} 次，${clock(Date.now() + parisLeft())} 前有效。`, blocPool().length && later(() => blocCalc(bf, alive), (el, { best }) => { el.textContent = `大概能拿 ${blocGot(best.r)}。`; })], "看怎么配队", () => { state.blocView = "foe"; openPage("bloc"); });
   }
   // 2. 培育屋
   const e = eggState(h), first = e.inside.find(m => m.shiny)?.p || e.inside[0]?.p || byId.get(DITTO), full = e.full && e.ready;
