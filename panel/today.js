@@ -14,6 +14,12 @@ function drawToday() {
     else if (d.done) card(p, `异色${p.name}抓到了`, tag, ["明天换下一只。"], null, null, true);
     else card(p, `异色${p.name}`, tag, [have ? "这只异色你已经有了，看看要不要重抽。" : `你缺这只，${clock(Date.now() + parisLeft())} 前有效。`, raidZone(d.id) && later(() => raidCalc(d, alive), (el, { r }) => { el.textContent = r.win < 0.005 ? "手上的还打不过它。" : `${r.win >= 0.995 ? "几乎必赢" : `打赢 ${winText(r.win)}`}，${avg(raidMs(r, d.tried))}抓到。`; })], "怎么打", go, false);
   }
+  // 宝可方块首领
+  const bf = blocToday(); if (bf?.open) {
+    const p = bf.z?.p; if (!p) card(byId.get(143), "还没读到今天是谁", "宝可方块首领", ["在游戏里打开团体战页看一眼，再读取一次。"], "看看方块", () => openPage("bloc"));
+    else if (!bf.left) card(p, "今天打过了", "宝可方块首领", [bf.b.last?.day === bf.day ? `拿到 ${blocGot(bf.b.last)}。` : ""], "看看喂谁", () => openPage("bloc"), null, true);
+    else card(p, `${p.name}，${blocTaste(bf.foe.taste)}`, "宝可方块首领", [`今天还能打 ${bf.left} 次，${clock(Date.now() + parisLeft())} 前有效。`, blocPool().length && later(() => blocCalc(bf, alive), (el, { best }) => { el.textContent = `大概能拿 ${blocGot(best.r)}。`; })], "看怎么配队", () => openPage("bloc"));
+  }
   // 2. 培育屋
   const e = eggState(h), first = e.inside.find(m => m.shiny)?.p || e.inside[0]?.p || byId.get(DITTO), full = e.full && e.ready;
   card(first, e.ready ? `${e.ready} 个蛋能开了` : e.warn ? "放得不太对" : "正在下蛋，不用管", "培育屋", [full && "孵蛋位满了，不开就不会再下蛋。", e.warn, !e.ready && e.next && `下一个蛋 ${clock(e.next.at)} 能开。`], e.warn ? "怎么放" : "看看", () => shinyFor("egg"), !e.ready && !e.warn);

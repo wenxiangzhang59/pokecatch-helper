@@ -75,6 +75,11 @@ function collectSave(evoItems, keyItems = []) {
     return { tick: num(s.lastTick), awayMs: num(s.stats?.awayMs), speed: num(+s.adv?.speed) || 1, mons: list, team: (s.team || []).map(String), buddy: s.buddy?.uid ? String(s.buddy.uid) : "", money: Number.isFinite(s.money) ? s.money : null,
       items: Object.fromEntries(Object.entries(s.items || {}).filter(x => Number.isFinite(x[1]))), buffs: Object.values(s.buffs || {}).filter(b => b?.key && Number.isFinite(b.until) && (!b.side || !s.link || b.side === s.link.side)).map(b => ({ key: b.key, until: b.until })),
       link: s.link ? { to: s.link.to, side: s.link.side } : null, chapter: s.adv?.chapter ?? null, unlocked: s.adv?.unlocked ?? null, autoSwitch: s.autoSwitch !== false, gems: { n: Object.entries(s.mega?.g || {}), s: Object.entries(s.mega?.s || {}) }, dex: Object.keys(s.dex || {}).map(Number).filter(Boolean), found: evoItems.filter(k => s.adv?.gifts?.[k]),
+      // 宝可方块：每只的口味、两边背包各有几个、今天的首领（写在游戏每天取回来的名单里）、打过没有、现在选的十只
+      bloc: { tastes: Object.fromEntries(mons.concat((s.pension?.mons || []).map(x => x?.mon)).filter(m => m?.uid && m.taste?.h).map(m => [String(m.uid), { h: m.taste.h, up: { ...m.taste.up }, sw: { ...m.taste.sw } }])),
+        ...(() => { const f = b => Object.fromEntries(["taste-spicy", "taste-sour", "taste-dry", "taste-bitter", "taste-sweet", "mystery-candy"].map(k => [k, num(b?.[k])])); return { bag: f(s.items), other: s.link ? f(s.link.stash?.items) : null }; })(),
+        foe: (() => { try { const b = JSON.parse(localStorage.getItem("pokecatch.dayfile"))?.bloc; return b?.day ? { day: b.day, id: +b.boss, taste: String(b.taste) } : null; } catch { return null; } })(),
+        played: s.bloc?.played || "", runs: num(s.bloc?.runs ?? (s.bloc?.played ? 1 : 0)), last: s.bloc?.last ? { day: s.bloc.last.day, step: num(s.bloc.last.step), g: num(s.bloc.last.got), rb: num(s.bloc.last.rb) } : null, team: (s.eventTeams?.bloc || []).map(String).slice(0, 10) },
       hunt: { own: [...new Set(list.map(m => +m.id))], tries: { ...s.legTries }, doors: Object.keys(s.zoneDoors || {}).filter(k => s.zoneDoors[k]), badges: s.adv?.badges || [], ko: num(s.stats?.ko), tally: Object.fromEntries(Object.entries(s.stats?.byReg || {}).map(([k, v]) => [k, num(v?.trainers)])), eggs: Number.isFinite(s.adv?.questFrom?.["legend:716"]) ? Math.max(0, num(s.stats?.hatched) - s.adv.questFrom["legend:716"]) : 0,
         elite: Object.fromEntries(Object.entries(s.elite || {}).map(([k, v]) => [k, num(v?.r ? v.r.t : v?.t)])), keys: Object.fromEntries(keyItems.map(k => [k, num(s.items?.[k]) + num(s.link?.stash?.items?.[k])])),
         // 异色图鉴、今天的团体战、培育屋。蛋只带回来是谁、几点能开，不看也不猜里面是不是异色
@@ -143,6 +148,7 @@ function takeSave(g, s) {
   // 还没打通卡洛斯联盟时，石头只能给卡洛斯这边的用
   const gemOk = !s.link || (s.link.side === "from") !== (s.link.to === "kalos"), left = a => gemOk ? (a || []).filter(([k, v]) => MEGA_GEMS[k] && +v?.[0] > 0).map(([k]) => k) : [];
   state.gems = { n: left(s.gems?.n), s: left(s.gems?.s) };
+  state.bloc = s.bloc || null;
   if (s.money !== null) state.money = s.money;
   state.items = Object.fromEntries([...Object.keys(CANDY), RARE, ...Object.keys(EVO_ITEMS)].map(k => [k, s.items[k] || 0])); state.itemsAt = Date.now(); state.found = s.found; state.autoOff = s.autoSwitch === false; state.dex = s.dex || []; state.link = s.link ? { to: REG_ZH[s.link.to] || "", side: s.link.side } : null;
   if (s.hunt) { const first = !state.hunt?.badges?.includes(BADGE.卡洛斯) && s.hunt.badges.includes(BADGE.卡洛斯); state.hunt = { ...s.hunt, dex: state.dex }; if (first && state.mode !== "hunt") state.modeAsk = true; drawMode(); }

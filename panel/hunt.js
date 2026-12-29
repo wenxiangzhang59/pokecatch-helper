@@ -113,4 +113,4 @@ function drawLegends() {
   })();
 }
 // 停在收集模式的哪一页就重画哪一页
-function redrawHunt() { if (pageNow === "today") drawToday(); if (pageNow === "legend") drawLegends(); if (pageNow === "shiny") drawShiny(); if (modeNow() === "hunt") renderCtx(); }
+function redrawHunt() { if (pageNow === "today") drawToday(); if (pageNow === "legend") drawLegends(); if (pageNow === "shiny") drawShiny(); if (pageNow === "bloc") drawBloc(); if (modeNow() === "hunt") renderCtx(); }
