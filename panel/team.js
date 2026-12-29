@@ -289,6 +289,12 @@ function prefSay({ pref, keep6, stay, before, after, lg }) {
     pref.lost.length ? el("p", { textContent: `${namesOf(pref.lost)}现在用不了（盒子里没有、不属于这个地区，或者没读到等级），这次没算。` }) : null,
     pref.twin.length ? el("p", { textContent: `${namesOf(pref.twin)}和前面选的不能同队（同一家族，或者传说超过 1 只），这次没放。` }) : null);
 }
+const lvNow = m => Math.max(...Object.values(state.mons).filter(x => !x.lock && x.id === m.src.id).map(x => x.lv), state.team.find(x => x.id === m.src.id)?.lv || 0) || m.lv;
+// 同一家族在别的地区还有一只：说清楚用的是哪只
+function twinSay(team) {
+  const far = Object.values(state.mons).filter(m => m.lock === "region"), a = team.filter(m => far.some(x => byId.get(x.id).family === m.src.family)).map(m => ({ m, x: far.filter(x => byId.get(x.id).family === m.src.family).reduce((p, q) => q.lv > p.lv ? q : p) })); if (!a.length) return null;
+  return el("p", { className: "hint", id: "twinSay", textContent: `${a.map(({ m, x }) => `${m.src.name}说的是这个地区 Lv.${lvNow(m)} 的那只，不是别的地区 Lv.${x.lv} 的${byId.get(x.id).name}`).join("；")}。别的地区的现在上不了场，不会拿来推荐。` });
+}
 function drawPlan(d) {
   if (d.none) { finish("grow"); return $("#growOut").replaceChildren(el("p", { className: "note", id: "prefNone", textContent: "照这些要求凑不出队伍。在上面“想用谁、不想用谁”里取消几个再算。" })); }
   const { lg, cap, foes, by, opt, cur, keep6, candy, r, before, after, up, later, target, idealGrade, swap, prize, evoNow, fed, low, pref, stay, gem } = d;
@@ -315,13 +321,14 @@ function drawPlan(d) {
   for (const m of r.team) for (const q of m.p.next) if (q.party && !hasMate(q.party) && q.minLv <= m.lv) tips.push(`${m.p.name}还能进化成${q.name}，但${evoNeed(q)}。想要的话先去抓一只，“速查”里写了在哪里抓。`);
   const warnFull = stay && before && up.length && before.full - after.full > SLACK ? `换完以后，练满反而比现在的队伍低（${before.full}% → ${after.full}%）。只适合急着马上打；有空练级的话别换，或者选“边过边养”。` : by === "long" && after.full < 75 ? "这六只是为以后养的，眼前这一章可能过不去。急着过关就选“过这一章”。" : "";
   finish("grow"); drawPref();
-  const card = (p, lv, tag, was, id) => el("div", { className: "mem" }, pic(p), el("b", { textContent: p.name }), el("small", { textContent: was && was !== lv ? `Lv.${was} → ${lv}` : `Lv.${lv}` }), tag && el("span", { className: "tag have-yes", textContent: tag }),
-    keep6 ? null : pref.must.includes(id) ? el("small", { textContent: "你指定的" }) : el("button", { className: "nope", textContent: "不想用", ariaLabel: `不想用${p.name}，重新算`, onclick: () => { setPref(id, "skip"); regrow(); } }));
+  // 名字写现在手上的那只，会养成谁另写一行。只写养成以后的名字，会以为说的是别的地区那只
+  const card = (p, lv, tag, was, id) => el("div", { className: "mem" }, pic(p), el("b", { textContent: p.id !== id ? byId.get(id).name : p.name }), p.id !== id && el("small", { className: "into", textContent: `养成${p.name}` }), el("small", { textContent: was && was !== lv ? `Lv.${was} → ${lv}` : `Lv.${lv}` }), tag && el("span", { className: "tag have-yes", textContent: tag }),
+    keep6 ? null : pref.must.includes(id) ? el("small", { textContent: "你指定的" }) : el("button", { className: "nope", textContent: "不想用", ariaLabel: `不想用${byId.get(id).name}，重新算`, onclick: () => { setPref(id, "skip"); regrow(); } }));
   const changed = up.length || evoNow.length || fed.length || gem;
   $("#growOut").replaceChildren(...[
     el("h2", { textContent: changed ? "调整后的阵容" : keep6 || candy === "none" ? "照你选的，没有别的要做" : "不用调整" }), el("p", { id: "planSay", textContent: planSay(d) }),
     changed || !cur.length ? el("div", { className: "lineup" }, r.team.map(m => card(m.p, m.lv, cur.length && !opt.current.includes(m.src.id) ? "换上" : m === gem && m.p.mega && m.p === m.src ? "用超级石" : m.p !== m.src ? "进化" : m.lv !== old(m).lv ? "升级" : null, old(m).lv, m.src.id))) : null,
-    prefSay(d), compareTable(d), tripDiff(d), warnFull ? el("p", { className: "note", id: "warnFull", textContent: warnFull }) : null,
+    twinSay(r.team), prefSay(d), compareTable(d), tripDiff(d), warnFull ? el("p", { className: "note", id: "warnFull", textContent: warnFull }) : null,
     changed && low.length ? el("p", { className: "hint", textContent: "“马上打”是换人、进化、喂完糖果就去，不算之后打怪练的级。" }) : null,
     swap ? el("p", { id: "swapSay", className: "note" }, swap.win ? ["要是愿意换，练满后约能到 ", el("b", { textContent: `${swap.rate}%` }), `：换上${swap.ins.map(m => m.src.name).join("、")}。想看怎么换，上面选“可以换”。`] : "这一章换人也不会更好，用现在的六只就行。") : null,
     ...steps, tips.length ? el("ul", { className: "tips" }, tips.map(t => el("li", { textContent: t }))) : null,
