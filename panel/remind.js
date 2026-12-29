@@ -134,7 +134,7 @@ function drawGoal() {
 const OPEN_WHY = "一直开着更快：不用等练够，边练边试，输了也有经验，多打几次就过了。";
 const LEAGUE_HOW = first => `要开着游戏挂：停在冒险画面、一直看得见、开最快速度，并把设置里的“黑屏时间”关掉。赢一个会自动打下一个，输了退回${first}自动重来，等级不会掉。`;
 // 记进提醒里的队伍：以后要靠它认出换没换人，所以会影响能力的都要带上。只有这一处写法
-const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp, rank: m.src.rank, taste: m.src.taste, mega: m.src.mg || 0 }));
+const slim = t => t.map(m => ({ id: m.src.id, lv: m.lv, xp: m.xp, rank: m.src.rank, taste: m.src.taste, mega: m.src.mg || 0, ...(m.src.sh ? { sh: m.src.sh } : {}) }));
 function* planLeague() {
   const seen = myMons(capFor(currentFoes())).current, team = seen.map(m => ({ src: m.src, lv: m.lv, xp: m.xp })), g = yield* leagueNowSteps(team), { now: n, swap, move, from } = g, ok = n.ms < Infinity;
   const nameId = id => byId.get(id).name;

@@ -97,8 +97,11 @@
 </section>
 
 <section id="hunt" hidden>
-  <p class="lead">想抓哪只神兽，就从你的宝可梦里挑打它最好的六只。</p>
-  <label class="pickHunt">抓谁 <select id="huntPick"></select></label>
+  <fieldset class="seg" id="huntWhat"><legend>打什么</legend>
+    <label><input type="radio" name="hwhat" value="legend"><span>神兽</span></label>
+    <label><input type="radio" name="hwhat" value="raid"><span>今天的异色团体战</span></label>
+  </fieldset>
+  <label class="pickHunt" id="huntWho">抓谁 <select id="huntPick"></select></label>
   <button id="huntGo" class="primary wide">读最新的，重新算</button>
   <div id="huntOut" aria-live="polite"></div>
 </section>
@@ -156,6 +159,7 @@
       <label><input type="radio" name="dexv" value="here"><span>这一地区</span></label>
       <label><input type="radio" name="dexv" value="mine"><span>我的宝可梦</span></label>
       <label><input type="radio" name="dexv" value="legend"><span>神兽</span></label>
+      <label><input type="radio" name="dexv" value="shiny"><span>异色</span></label>
     </fieldset>
     <div id="dexGrid"></div>
   </div>
@@ -216,7 +220,9 @@
 <script src="where.js"></script>
 <script src="logic.js"></script>
 <script src="hunt.js"></script>
+<script src="raid.js"></script>
 <script src="boss.js"></script>
+<script src="shiny.js"></script>
 <script src="panel/base.js"></script>
 <script src="panel/read.js"></script>
 <script src="panel/shared.js"></script>
@@ -225,6 +231,7 @@
 <script src="panel/dex.js"></script>
 <script src="panel/remind.js"></script>
 <script src="panel/hunt.js"></script>
+<script src="panel/shiny.js"></script>
 <script src="panel/guide.js"></script>
 <script src="panel.js"></script>
 </body>

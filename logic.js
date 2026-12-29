@@ -37,18 +37,19 @@ const strongVs = p => TYPES.map((_, t) => t).filter(t => p.types.some(a => EFF[a
 
 // 自己养过的：进阶每级六项能力都 ×1.15、升级要的经验 ×1.5；口味喜欢的能力加、讨厌的减（血不受影响）。对手没有这些，所以给自己那只单独做一份，进化以后还在
 // t：口味给 攻击、防御、特攻、特防、速度 各加百分之几，没有就是 null。u 是缓存用的编号，key 是传给后台计算时用的名字
-const mineMemo = new Map(), keyOf = p => p.key || p.id, byKey = k => { if (typeof k === "number") return byId.get(k); const [id, r, t, g] = k.split("|"); return mineOf(byId.get(+id), +r, t ? t.split(",").map(Number) : null, +g || 0); }, needOf = (p, lv) => xpNeed(lv) * 1.5 ** (p.rank || 0);
+const mineMemo = new Map(), keyOf = p => p.key || p.id, byKey = k => { if (typeof k === "number") return byId.get(k); const [id, r, t, g, sh] = k.split("|"); return mineOf(byId.get(+id), +r, t ? t.split(",").map(Number) : null, +g || 0, +sh || 0); }, needOf = (p, lv) => xpNeed(lv) * 1.5 ** (p.rank || 0);
 let mineNo = 2000;
 // g：Mega 编号，已经是 Mega，或者打算给它用超级石。编号 id 还是原来那只，到了最终形态才换成 Mega 的能力、属性和招式；mg 一路带着，用来保证一队最多一只
-function mineOf(p, r, t, g = 0) {
+// sh：异色的能力加成（百分之几），看那个地区的异色图鉴集了多少，最多 20
+function mineOf(p, r, t, g = 0, sh = 0) {
   const to = g && megaFoe.get(g); if (!to || !p || !isFrom(byId.get(to.base), p.id)) g = 0;
-  r = Math.min(5, Math.max(0, Math.floor(r || 0))); if (!p || p.key || !r && !t && !g) return p;
-  const key = `${p.id}|${r}|${t ? t.join() : ""}${g ? "|" + g : ""}`, on = g && to.base === p.id; let q = mineMemo.get(key); if (q) return q;
-  q = Object.create(p); mineMemo.set(key, q); const mul = [1, ...(t || [0, 0, 0, 0, 0]).map(x => 1 + x / 100)].map(x => x * 1.15 ** r);
-  for (const [k, v] of Object.entries({ rank: r, taste: t, key, u: mineNo++, mul, mg: g, ...(on ? { mega: true, base: p.id, name: to.name, types: to.types, stats: to.stats, bst: to.bst, n: to.n } : {}) })) Object.defineProperty(q, k, { value: v });
-  Object.defineProperty(q, "next", { value: on ? [] : p.next.map(x => mineOf(x, r, t, g)) }); return q;
+  r = Math.min(5, Math.max(0, Math.floor(r || 0))); if (!p || p.key || !r && !t && !g && !sh) return p;
+  const key = `${p.id}|${r}|${t ? t.join() : ""}${g || sh ? "|" + g : ""}${sh ? "|" + sh : ""}`, on = g && to.base === p.id; let q = mineMemo.get(key); if (q) return q;
+  q = Object.create(p); mineMemo.set(key, q); const mul = [1, ...(t || [0, 0, 0, 0, 0]).map(x => 1 + x / 100)].map(x => x * 1.15 ** r * (1 + sh / 100));
+  for (const [k, v] of Object.entries({ rank: r, sh, taste: t, key, u: mineNo++, mul, mg: g, ...(on ? { mega: true, base: p.id, name: to.name, types: to.types, stats: to.stats, bst: to.bst, n: to.n } : {}) })) Object.defineProperty(q, k, { value: v });
+  Object.defineProperty(q, "next", { value: on ? [] : p.next.map(x => mineOf(x, r, t, g, sh)) }); return q;
 }
-const armed = (p, g) => mineOf(byId.get(p.id), p.rank, p.taste, g), twoMega = (t, of) => t.filter(m => of(m).mg).length > 1;
+const armed = (p, g) => mineOf(byId.get(p.id), p.rank, p.taste, g, p.sh || 0), twoMega = (t, of) => t.filter(m => of(m).mg).length > 1;
 // 能力值、伤害、血量、招式都照游戏的公式
 const statMemo = new Map(), dmgMemo = new Map();
 function stat(p, lv, i) {

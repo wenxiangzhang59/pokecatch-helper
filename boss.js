@@ -5,7 +5,8 @@
 const BOSS_RAGE = 8, LEGEND_P = 3 / 255, ROAM_P = 0.04, STEP_MS = 1120;
 ZONES.forEach((z, i) => { z.u = 1900 + i; z.memo = new Map(); z.p = byId.get(z.base); z.name ||= z.p.name; z.bst = z.stats.reduce((a, b) => a + b, 0); });
 const zoneOf = id => ZONES.find(z => z.id === id);
-const bossStat = (z, i) => i ? Math.floor(2 * z.stats[i] * z.lv / 100) + 5 : Math.floor(2 * z.stats[0] * z.lv / 100) + z.lv + 10;
+// z.k：异色首领能力多一成
+const bossStat = (z, i) => Math.floor((Math.floor(2 * z.stats[i] * z.lv / 100) + (i ? 5 : z.lv + 10)) * (z.k || 1));
 // 神兽区域里，自己的血没有平时冒险那 1.1 倍；到处跑的是在路上打，有
 const allyHp = (p, lv, road) => { const b = Math.floor((Math.floor(2 * p.stats[0] * lv / 100) + lv + 10) * (p.mul ? p.mul[0] : 1)); return p.id === 292 ? 1 : Math.floor(b * Math.min(2.5, 1 + 1.5 * lv / 100) * (road ? 1.1 : 1)); };
 // 自己这一只对这个首领：打它多疼、它各招打我多疼
@@ -16,11 +17,11 @@ function versusBoss(z, m) {
   if (!out.length) out.push({ base: L * 50 * stat(p, lv, 1) / bossStat(z, 2) / 50, k: gap, ph: true, ac: 0.98, s: 1, fx: null, t: -1 });
   const main = out.reduce((a, b) => b.s > a.s ? b : a);
   const inc = z.hit.map(([t, ph, pw, ac, fx, fp], i) => { const h = hurt(LB, t, ph, pw, bossStat(z, ph ? 1 : 3), stat(p, lv, ph ? 2 : 4), z.types, p.types, 1 / gap); return { ...h, ac, i, t, pw, s: h.k ? (h.base + 2) * h.k * ac : 0, fx: fx && (fx === "t" || canSick(p, SICK[fx])) ? SICK[fx] : 0, fp: (fp || 0) / 100 }; });
-  const can = inc.filter(x => x.k > 0), worst = can.reduce((a, b) => !a || b.s > a.s ? b : a, null), stab = can.filter(x => z.types.includes(x.t)).sort((a, b) => a.pw - b.pw), rest = can.filter(x => x !== worst).sort((a, b) => z.types.includes(a.t) - z.types.includes(b.t) || a.pw - b.pw);
-  return { hp: allyHp(p, lv, z.roam), spe: stat(p, lv, 5), self: Math.floor((2 * lv / 5 + 2) * 40 * stat(p, lv, 1) / stat(p, lv, 2) / 50 + 2), main, out, inc, worst, back: (z.roam ? rest[0] : stab[(stab.length - 1) >> 1] || rest[0]) || worst,
+  const can = inc.filter(x => x.k > 0), worst = can.reduce((a, b) => !a || b.s > a.s ? b : a, null) || { base: LB * bossStat(z, 1) / stat(p, lv, 2), k: 1 / gap, ph: true, ac: 0.98, s: 1, fx: 0, pw: 50, t: -1 }, stab = can.filter(x => z.types.includes(x.t)).sort((a, b) => a.pw - b.pw), rest = can.filter(x => x !== worst).sort((a, b) => z.types.includes(a.t) - z.types.includes(b.t) || a.pw - b.pw);
+  return { hp: allyHp(p, lv, z.roam || z.raid), spe: stat(p, lv, 5), self: Math.floor((2 * lv / 5 + 2) * 40 * stat(p, lv, 1) / stat(p, lv, 2) / 50 + 2), main, out, inc, worst, back: (z.roam || z.raid ? rest[0] : stab[(stab.length - 1) >> 1] || rest[0]) || worst,
     casts: MOVES[p.n].cast.filter(x => x.lv <= lv && eff(x.t, z.types)).reverse().map(x => [SICK[x.fx[0]], x.fx[1]]).filter(x => !z.types.some(t => SICK_NO[x[0]].includes(t))), hexes: z.cast.filter(x => eff(x[2], p.types)).map(([f, c]) => [SICK[f], c / 100]).filter(x => canSick(p, x[0])).reverse() };
 }
-const auraOf = t => t.reduce((a, m) => a + (m.shiny ? 1 : Math.max(1, m.lv / 100 * 1.15 ** (m.p.rank || 0))), 0) / t.length;
+const auraOf = t => t.reduce((a, m) => a + (m.shiny || m.bot ? 1 : Math.max(1, m.lv / 100 * 1.15 ** (m.p.rank || 0))), 0) / t.length;
 const WILD_HIT = 0.85;
 // 首领前那几场野生的名单：同一格里等级往上浮动 0–6
 function trailOf(z) {
@@ -30,9 +31,9 @@ function trailOf(z) {
 // 打 n 局：win 赢几成，steps 平均走多少步（一步约 1.1 秒，按最快速度），left 输的时候首领还剩几成血
 function bossRate(team, z, n = 1000) {
   const T = team.length; if (!T) return { win: 0, steps: 1, left: 1, alive: 0 };
-  const key = n + "|" + team.map(m => `${keyOf(m.p)}.${m.lv}${m.shiny ? "s" : ""}`).sort().join(), old = z.memo.get(key); if (old) return old;
+  const key = n + "|" + team.map(m => `${keyOf(m.p)}.${m.lv}${m.shiny ? "s" : m.bot ? "b" : ""}`).sort().join(), old = z.memo.get(key); if (old) return old;
   const aura = z.roam ? 1 : auraOf(team), A = team.map(m => { const c = z.vs ||= new Map(), k = keyOf(m.p) + "." + m.lv; let v = c.get(k); if (!v) c.set(k, v = versusBoss(z, m)); return v; });
-  const PW = z.pw * aura ** 2, NORMAL = PW * (z.roam ? 0.85 : 1), MAX = Math.floor(bossStat(z, 0) * 2.5 * 4.5 * z.hp * aura * (z.roam ? 1.1 : 1)), SPE = bossStat(z, 5), SELF = Math.floor((2 * z.lv / 5 + 2) * 40 * bossStat(z, 1) / bossStat(z, 2) / 50 + 2);
+  const PW = z.pw * (z.raid ? 1 : aura ** 2), NORMAL = PW * (z.roam ? 0.85 : 1), MAX = Math.floor(bossStat(z, 0) * 2.5 * 4.5 * z.hp * aura * (z.roam || z.raid ? 1.1 : 1)), SPE = bossStat(z, 5), SELF = Math.floor((2 * z.lv / 5 + 2) * 40 * bossStat(z, 1) / bossStat(z, 2) / 50 + 2);
   const hp = new Float64Array(T), st = new Uint8Array(T), nn = new Uint8Array(T), age = new Uint8Array(T), cf = new Uint8Array(T), tr = new Uint8Array(T), miss = new Uint8Array(T), order = new Int8Array(T + 1), key2 = new Float64Array(T + 1);
   let wins = 0, stepSum = 0, steps = 0, left = 0, up = 0, r, B, bs, bn, ba, bc, bcf, btr, block, bmiss, rage, alive;
   const live = () => { let k = Math.floor(r() * alive); for (let i = 0; i < T; i++) if (hp[i] > 0 && k-- === 0) return i; return 0; };
@@ -56,7 +57,7 @@ function bossRate(team, z, n = 1000) {
     if (rage < BOSS_RAGE - 1e-9) { const i = live(), h = A[i].back; if (!h) return; if (!bmiss && r() > h.ac) { bmiss = 1; return; } bmiss = 0; strike(i, h, PW * 0.3); return; }
     rage = 0; let no = z.burst;
     if (no < 0) { let top = -1; for (let k = 0; k < z.hit.length; k++) { let sum = 0; for (let i = 0; i < T; i++) if (hp[i] > 0) { const x = A[i].inc[k]; if (x.k) sum += bs >= 4 || st[i] === 1 || st[i] === 2 ? (x.base * modB(x.ph) * softA(i, x.ph) + 2) * x.k * x.ac : x.s; } if (sum > top) { top = sum; no = k; } } }
-    for (let i = 0; i < T; i++) if (hp[i] > 0) { let h = A[i].inc[no]; if (!h.k) { if (z.burst < 0) { bmiss = !bmiss && r() > h.ac ? 1 : 0; continue; } h = A[i].worst; if (!h) continue; } if (!bmiss && r() > h.ac) { bmiss = 1; continue; } bmiss = 0; strike(i, h, PW); }
+    for (let i = 0; i < T; i++) if (hp[i] > 0) { let h = no < 0 ? A[i].worst : A[i].inc[no]; if (!h.k) { if (z.burst < 0) { bmiss = !bmiss && r() > h.ac ? 1 : 0; continue; } h = A[i].worst; if (!h) continue; } if (!bmiss && r() > h.ac) { bmiss = 1; continue; } bmiss = 0; strike(i, h, PW); }
   };
   // 首领前的 4 场野生：一次上一只，派最合适的；掉的血和中的异常都带进首领战
   const trail = z.path.length ? trailOf(z) : null, rows = trail && team.map(m => rowOf(trail, m));
@@ -159,6 +160,28 @@ function* huntSteps(z, pool, wide = true) {
     if (!moved) break;
   }
   return { team, r: bossRate(team, z, wide ? 1000 : 300) };
+}
+
+// ---------- 每日异色团体战 ----------
+// 自己出 2 只，另外 4 只是帮手。每赢一次投一个球，1% 抓到；同一天扔到第 150 个必中，隔天从头数
+const RAID_CATCH = 0.01, RAID_PITY = 150, raidMemo = new Map(), raidTxt = new Map(RAID_TXT.split(" ").map(x => x.split(":")).map(([a, b]) => [+a, b]));
+function raidZone(id) {
+  let z = raidMemo.get(id); if (z) return z; const p = byId.get(id), txt = raidTxt.get(id); if (!p || txt === undefined || id === 132) return null; // 百变怪会变成对手的样子，算不了
+  const C = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", all = (txt.match(/../g) || []).map(m => RAID_HIT[C.indexOf(m[0]) * 62 + C.indexOf(m[1])]), t = p.types.find(t => RAID_SKY[t]), w = t === undefined ? {} : { ...SKY_W[RAID_SKY[t]] };
+  if (t !== undefined) for (const x of p.types) w[x] = (w[x] || 1) * 1.2; const q = 500 / p.bst, adj = RAID_ADJ[id] ?? 1;
+  z = { id, base: id, p, name: p.name, raid: true, k: 1.1, types: p.types, stats: p.stats, lv: 100, w, hp: 3.3 * q ** 1.8 * adj, pw: 0.7 * q * adj, burst: -1, path: [], hit: all.filter(m => m[2]), cast: all.filter(m => !m[2]).map(m => [m[4], m[5], m[0]]), memo: new Map() };
+  raidMemo.set(id, z); return z;
+}
+const raidBalls = tried => { const n = Math.max(1, RAID_PITY - tried); return (1 - (1 - RAID_CATCH) ** n) / RAID_CATCH; };
+const raidMs = (r, tried) => r.win < 0.005 ? Infinity : raidBalls(tried) * (r.steps + 1) / r.win * STEP_MS;
+// 从能用的里面挑两只：先按单只的本事排，前 14 只两两试，再把最好的几对打仔细
+function* raidSteps(z, pool, helpers) {
+  const worth = m => { const v = versusBoss(z, m); return v.main.s * Math.sqrt(v.hp / (v.worst ? v.worst.s * z.pw : 1)) / (m.shiny ? 1 : 1.15 ** ((m.p.rank || 0) / 6)); };
+  const list = pool.map(m => ({ m, v: worth(m) })).sort((a, b) => b.v - a.v).map(x => x.m).slice(0, 14), out = [], score = r => r.win > 0.04 ? 1 + r.win / (r.steps + 1) * 100 : r.win + 0.5 * (1 - r.left);
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (huntOk([list[i]], list[j]) && !(list[i].p.legend && list[j].p.legend)) { const t = [list[i], list[j]]; out.push({ t, s: score(bossRate([...t, ...helpers], z, 60)) }); yield; }
+  if (!out.length) { if (!list.length) return null; out.push({ t: [list[0]], s: 0 }); }
+  out.sort((a, b) => b.s - a.s); let best = null; for (const x of out.slice(0, 8)) { const s = score(bossRate([...x.t, ...helpers], z, 400)); if (!best || s > best.s) best = { t: x.t, s }; yield; }
+  return { team: best.t, r: bossRate([...best.t, ...helpers], z, 1000) };
 }
 
 // ---------- 能不能去 ----------

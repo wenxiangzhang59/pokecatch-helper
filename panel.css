@@ -159,3 +159,4 @@ dl{margin:4px 0;font-size:13px}dt{font-weight:700;margin-top:8px}dd{margin:0;col
 .pickHunt{display:flex;align-items:center;gap:10px;margin:0 0 8px;white-space:nowrap;font-size:13px;color:var(--mute)}.pickHunt select{flex:1;color:var(--text);font-size:14px}
 .lrow{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:0;background:none;text-align:left;white-space:normal}.lrow+.lrow{border-top:1px solid var(--line)}.lrow:hover{background:light-dark(#f4f5f1,#2d313a)}.lrow .arrow{color:var(--mute)}
 #huntOut .why .because{color:var(--mute)}#huntOut .why details{font-size:13px}
+#huntWhat{margin-bottom:10px}#dexGrid .pickHunt{margin-top:10px}

@@ -107,7 +107,7 @@ function reason(m, foes) {
 const capFor = foes => state.region === "自定义" ? Math.max(...foes.map(f => f.lv)) : capOf(leadersLeft()[0]);
 // 我有哪些、现在几级：每种取等级最高、能用的那一只，队伍里的以队伍读到的为准。所有页面都从这里取
 // unk：没读到等级。current：队伍，按位置
-const mineSrc = m => mineOf(byId.get(m.id), m.rank, m.taste, m.mega), ownPower = m => (m.lv || 1) * 1.15 ** (m.rank || 0) * (m.mega ? 1.25 : 1); // 同一种有好几只时，比等级和进阶
+const mineSrc = m => mineOf(byId.get(m.id), m.rank, m.taste, m.mega, m.sh || 0), ownPower = m => (m.lv || 1) * 1.15 ** (m.rank || 0) * (1 + (m.sh || 0) / 100) * (m.mega ? 1.25 : 1); // 同一种有好几只时，比等级和进阶
 function myMons(cap) {
   const own = new Map(); for (const [id, lv] of Object.entries(state.box)) own.set(+id, { src: byId.get(+id), lv: lv || 1, xp: 0, unk: !lv });
   for (const m of Object.values(state.mons)) { const o = own.get(m.id), v = ownPower(m); if (o && !m.lock && m.lv && v > (o.v || 0)) Object.assign(o, { src: mineSrc(m), lv: m.lv, xp: m.xp || 0, unk: false, shiny: !!m.shiny, v }); }

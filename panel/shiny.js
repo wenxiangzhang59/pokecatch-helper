@@ -1,0 +1,94 @@
+// ---------- 收集模式：今天的异色团体战、异色缺口、培育屋 ----------
+const parisDay = (t = Date.now()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
+const parisLeft = (t = Date.now()) => { let k = t; const d = parisDay(t); for (const s of [36e5, 6e4]) while (parisDay(k + s) === d) k += s; return k + 6e4 - t; }; // 离巴黎的零点还有多久
+const shinyBase = ids => [...new Set((ids || []).map(baseId).filter(Boolean))];
+const clock = t => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+// 今天打哪只：地区由游戏每天抽，首领写在游戏每天取回来的名单里
+function raidToday() {
+  const h = huntInfo(), r = h?.raid, today = parisDay(); if (!r) return null;
+  const boss = r.file?.day === today ? r.file.boss : null, draw = r.draw?.day === today ? r.draw : null, reg = draw?.reg || (r.now?.date === today ? r.now.reg : null), key = reg && `${reg}|${today}`, got = new Set(shinyBase(h.shiny));
+  return { boss, reg, draw, got, today, id: reg && boss ? baseId(boss[reg]) : null, tried: reg ? Math.max(r.pity[reg]?.date === today ? r.pity[reg].n : 0, 0) : 0, done: !!key && r.done.includes(key), going: r.now?.date === today && r.now.reg === reg,
+    mates: (r.now?.date === today && r.now.reg === reg && r.allies.length ? r.allies : r.bots[reg] || []).filter(m => byId.has(baseId(m.id))).slice(0, 4) };
+}
+const mateSrc = m => ({ p: mineOf(byId.get(baseId(m.id)), m.rank), lv: m.lv || 98, shiny: m.shiny, bot: true });
+const catchToday = (r, tried) => { const n = Math.floor(parisLeft() / ((r.steps + 1) / Math.max(r.win, 1e-6) * STEP_MS)); return n >= RAID_PITY - tried ? 1 : 1 - (1 - RAID_CATCH) ** n; };
+
+async function drawRaid(force) {
+  const out = $("#huntOut"), run = ++huntRun, h = huntInfo(); if (!h) return out.replaceChildren(needBox("先读取一次游戏，才知道今天打哪只。"));
+  if (!h.badges.includes(BADGE.关都)) return out.replaceChildren(el("p", { textContent: "打通关都联盟以后，游戏才开放异色团体战。" }));
+  const d = raidToday();
+  if (!d?.boss || !d.reg) return out.replaceChildren(el("div", { className: "note" }, el("b", { textContent: d?.boss ? "还没读到今天抽到哪个地区" : "还没读到今天的名单" }), el("p", { textContent: "在游戏里打开团体战页看一眼，再点上面的按钮。名单每天巴黎时间零点换。" })));
+  const reg = REG_ZH[d.reg], p = byId.get(d.id), z = p && raidZone(d.id), have = d.got.has(d.id), kin = p && DEX.filter(q => q.family === p.family && d.got.has(q.id)).length > 0;
+  const others = (d.draw?.regs || []).filter(k => k !== d.reg && d.boss[k]), lack = others.filter(k => !d.got.has(baseId(d.boss[k]))).length, canAgain = d.draw && !d.draw.again && others.length && !d.done && !d.tried && !d.going;
+  if (!p) return out.replaceChildren(el("p", { textContent: "今天的首领没认出来，可能是游戏更新了。" }));
+  const head = [el("div", { className: "score" }, pic(p), el("div", {}, el("b", { textContent: `异色${p.name}` }), " ", d.done ? el("span", { className: "tag have-yes", textContent: "✓ 今天抓到了" }) : have ? el("span", { className: "tag have-yes", textContent: "这只异色你有了" }) : el("span", { className: "tag best", textContent: "你缺这只异色" }),
+    el("p", { textContent: `今天抽到${reg}，每天只打一个地区` }), el("small", { textContent: `${clock(Date.now() + parisLeft())} 换下一只` })))];
+  if (d.done) return out.replaceChildren(...head, el("p", { textContent: "今天的已经抓到了，明天再来。" }));
+  if (canAgain) head.push(el("div", { className: "note" }, have ? el("b", { textContent: lack ? "可以考虑重抽" : "不用重抽" }) : el("b", { textContent: "不建议重抽" }), el("p", { textContent: have ? `每天能重抽一次，换成别的地区随机一个。另外 ${others.length} 个地区里，有 ${lack} 个是你缺的。${lack ? "开打以后就不能重抽了。" : ""}` : `你正好缺它。重抽是随机换别的地区，另外 ${others.length} 个里有 ${lack} 个是你缺的。` })));
+  if (!z) return out.replaceChildren(...head, el("p", { textContent: "它会变成对手的样子，这一只算不了胜率。" }));
+  const pool = huntPool({ reg }), mates = d.mates.map(mateSrc); if (!pool.length) return out.replaceChildren(...head, el("p", { textContent: "这个地区现在没有你能用的宝可梦。" }));
+  const guess = mates.length < 4; while (mates.length < 4) mates.push({ p: mineOf(byId.get([6, 130, 248, 445][mates.length]), 2), lv: 98, bot: true });
+  const sign = `raid${d.id}|${poolSign(pool)}|${poolSign(mates)}`; let best = !force && huntMemo.get(sign);
+  if (!best) {
+    out.replaceChildren(...head, el("div", { className: "sim", role: "status" }, el("i"), el("span", {}, el("b", { textContent: "模拟中…" }), el("small", { textContent: "从你的宝可梦里挑最合适的两只，要几秒" }))));
+    best = await huntSim(raidSteps(z, pool, mates), () => run === huntRun); if (!best || run !== huntRun) return; huntMemo.set(sign, best);
+  }
+  const r = best.r, ms = raidMs(r, d.tried), left = RAID_PITY - d.tried, odds = catchToday(r, d.tried), weak = r.win < 0.005;
+  out.replaceChildren(...[...head,
+    el("div", { className: "score" }, el("div", {}, el("b", { className: r.win >= 0.7 ? "good" : r.win >= 0.3 ? "mid" : "bad", textContent: weak ? "这几只还打不过它" : r.win >= 0.995 ? "几乎必赢" : `打赢的机会 ${winText(r.win)}` }),
+      weak ? el("p", { textContent: `它平均还剩 ${Math.max(1, Math.round(r.left * 100))}% 的血。` }) : el("p", { textContent: `一直用最快速度打，${avg(ms)}抓到。今天剩下的时间都打，约 ${Math.min(99, Math.max(1, Math.round(odds * 100)))}% 能抓到。` }),
+      weak ? null : el("small", { textContent: `打赢一次投一个球，1% 抓到。${d.tried ? `今天扔了 ${d.tried} 个，` : ""}${left > 1 ? `再扔 ${left - 1} 个没中，下一个必中` : "下一个必中"}；换天就从头数。` }))),
+    el("h2", { textContent: "你出这两只" }), el("div", { className: "lineup" }, best.team.map(m => el("div", { className: "mem" }, pic(m.p), el("b", { textContent: m.p.name }), el("small", { textContent: `Lv.${m.lv}${m.p.rank ? ` ${m.p.rank} 阶` : ""}${m.shiny ? " 异色" : ""}` })))),
+    el("p", { className: "hint", textContent: guess ? "另外 4 只是帮手。还没读到游戏给你配了谁，先用一般水平的帮手算，进团体战页看一眼再重算会更准。" : `另外 4 只是帮手，按游戏配给你的算：${mates.map(m => m.p.name).join("、")}。换了帮手就重新算一次。` }),
+    r.aura > 1.02 ? el("p", { className: "hint", textContent: `你出的有进阶过的普通宝可梦，首领的血会多 ${Math.round((r.aura - 1) * 100)}%，已经算进去了。` }) : null,
+    kin && !have ? el("p", { className: "hint", textContent: `你有同一家的异色，不打也能补：在“速查 → 异色”看怎么补。` }) : null].filter(Boolean));
+}
+
+// 速查 → 异色：一个地区一个地区看还缺谁、怎么补；另一栏是培育屋
+function drawShiny(out) {
+  const h = huntInfo(); if (!h?.shiny) return out.replaceChildren(needBox("先读取一次游戏，才知道你有哪些异色。"));
+  const got = shinyBase(h.shiny), held = shinyBase(h.held), dex = shinyDex(got), show = state.shinyShow, seg = el("fieldset", { className: "seg", id: "shinySeg" }, el("legend", { textContent: "看" }), [["gap", "还缺谁"], ["egg", "培育屋"]].map(([k, t]) => el("label", {}, el("input", { type: "radio", name: "shs", value: k, checked: k === show, onchange: () => { state.shinyShow = k; save(); drawShiny(out); } }), el("span", { textContent: t }))));
+  if (show === "egg") return out.replaceChildren(seg, ...eggBox(h, dex, held));
+  const reg = REG_DEX[state.shinyReg] ? state.shinyReg : REG_DEX[state.region] ? state.region : "关都", x = dex[reg], w = shinyWays(x.miss, held), today = raidToday();
+  const pick = el("select", { id: "shinyReg", ariaLabel: "地区", onchange: e => { state.shinyReg = e.target.value; save(); drawShiny(out); } }, Object.keys(REG_DEX).map(r => el("option", { value: r, textContent: `${r}　${dex[r].n} / ${dex[r].all}`, selected: r === reg })));
+  // 野外直接碰异色要多久：抓一只普通的时间 × 2048（这个地区图鉴集齐后减半）
+  const [lo, hi] = REG_DEX[reg], seen = new Set(h.dex), full = DEX.every(p => p.id < lo || p.id > hi || MYTH.has(p.id) || seen.has(p.id)), wild = p => Math.min(Infinity, ...whereChapters(p, roadTeam(), state.region).map(c => catchRow(c)).filter(c => c.any).map(c => c.ms)) * WILD_SHINY / (full ? 2 : 1);
+  const evo = ({ p, from }) => { const path = pathTo(from, p).slice(1); return path.map(q => q.item ? `用${EVO_ITEMS[q.item][0]}` : q.party ? "" : q.minLv > 1 ? `练到 Lv.${q.minLv}` : "").filter(Boolean).join("，再") + (evoNeeds(from, p) ? `（${evoNeeds(from, p)}）` : ""); };
+  const line = (p, name, a, b, onclick) => el("button", { className: "lrow", onclick: onclick || (() => { dexTop = scrollY; showDex(p); }) }, pic(p), el("span", { className: "main" }, el("b", { textContent: name }), a ? el("small", { textContent: a }) : null, b ? el("small", { textContent: b }) : null), el("span", { className: "arrow", textContent: "›" }));
+  const boss = today?.id && !today.done && x.miss.some(p => p.id === today.id) ? byId.get(today.id) : null;
+  const rare = w.none.map(g => ({ ...g, ms: Math.min(...[g.root, ...g.miss].map(wild)) })).sort((a, b) => a.ms - b.ms || a.root.id - b.root.id);
+  const names = a => a.map(p => p.name).join("、");
+  out.replaceChildren(...[seg, el("div", { className: "pickHunt" }, pick),
+    el("p", { textContent: x.miss.length ? `${reg}的异色集了 ${x.n} 种，还缺 ${x.miss.length} 种。` : `${reg}的异色集齐了！` }),
+    el("p", { className: "hint", textContent: `现在${reg}的异色宝可梦能力都多 ${x.up}%${x.need ? `，再集 ${x.need} 种变成 ${x.up + 2}%` : "，已经到顶"}。` }),
+    boss && el("div", { className: "note" }, el("b", { textContent: `今天的团体战就是异色${boss.name}` }), el("p", {}, el("button", { textContent: "看怎么打", onclick: () => { state.huntWhat = "raid"; state.mode = "hunt"; save(); drawMode(); switchTab("team"); } }))),
+    w.grow.length && el("h2", { textContent: `把手上的异色养上去就有，${w.grow.length} 种` }), w.grow.length && el("div", { className: "list" }, w.grow.map(g => line(g.p, g.p.name, `从异色${g.from.name}${evo(g) ? "：" + evo(g) : "进化"}`))),
+    w.grow.some(a => w.grow.some(b => a !== b && a.from === b.from && !isFrom(a.p, b.p.id) && !isFrom(b.p, a.p.id))) ? el("p", { className: "hint", textContent: "同一只只能进化成一种，分叉的要多孵几只。" }) : null,
+    w.egg.length && el("h2", { textContent: `家里有异色，孵一只再养，${w.egg.reduce((a, g) => a + g.miss.length, 0)} 种` }), w.egg.length && el("p", { className: "hint", textContent: "把那只异色和百变怪放进培育屋，每个蛋 1/16 是异色，平均不到三天一只。能补得多的排前面。" }),
+    w.egg.length && el("div", { className: "list" }, w.egg.map(g => line(g.root, `孵${g.root.name}`, `放异色${names(g.kin)}`, `能补：${names(g.miss)}`))),
+    rare.length && el("h2", { textContent: `这一家还没有异色，${rare.reduce((a, g) => a + g.miss.length, 0)} 种` }), rare.length && el("p", { className: "hint", textContent: "先弄到一家里的任意一只，别的就能孵。最快是等它当上每日团体战的首领，或者拿多出来的异色去换。下面写的是在野外一直打，平均多久碰上并抓到，快的在前。" }),
+    rare.length && el("div", { className: "list" }, rare.slice(0, shinyAll ? 999 : 12).map(g => line(g.root, g.root.name, g.miss.length > 1 || g.miss[0] !== g.root ? `缺：${names(g.miss)}` : "", g.ms < Infinity ? `野外约 ${huntLong(g.ms)}` : "野外碰不到或说不准"))),
+    rare.length > 12 && !shinyAll ? el("button", { className: "wide", textContent: `显示剩下的 ${rare.length - 12} 家`, onclick: () => { shinyAll = true; drawShiny(out); } }) : null].filter(Boolean));
+}
+let shinyAll = false;
+
+function eggBox(h, dex, held) {
+  const n = h.pension, now = Date.now(), at = id => byId.get(baseId(id)), inside = n.in.map(m => ({ p: at(m.id), shiny: m.shiny })).filter(m => m.p), ditto = inside.some(m => m.p.id === DITTO), lay = inside.filter(m => canEgg(m.p)), good = lay.filter(m => m.shiny), rate = lay.length ? good.length / lay.length / EGG_SHINY + (lay.length - good.length) / lay.length / EGG_PLAIN : 0;
+  const ready = n.eggs.filter(e => e.at <= now).length, next = n.eggs.filter(e => e.at > now).sort((a, b) => a.at - b.at)[0], full = n.eggs.length >= n.slots, fast = n.berry || h.keys["belue-berry"], got = new Set(shinyBase(h.shiny)), days = EGG_MS / rate / 864e5;
+  const warn = !inside.length ? "培育屋是空的。放一只异色和一只百变怪进去，就会一直下蛋。" : !ditto ? "没有百变怪就不会下蛋，放一只进去（普通的就行）。" : !lay.length ? "里面的都不会下蛋，再放一只异色进去。" : good.length && good.length < lay.length ? `每个蛋随机是其中一只下的。想要异色，就把不是异色的${lay.filter(m => !m.shiny).map(m => m.p.name).join("、")}拿出来。` : !good.length ? "里面没有异色，每个蛋只有 1/512。换成异色的话是 1/16，快 32 倍。" : "";
+  // 推荐孵谁：一个蛋能补的种类多的在前，差一点就能升加成的地区加分
+  const best = Object.entries(dex).flatMap(([r, x]) => shinyWays(x.miss, held).egg.map(g => ({ ...g, r, near: x.need && x.need <= g.gain ? 1 : 0 }))).sort((a, b) => b.gain + b.near - a.gain - a.near || longOf(finals(b.root)[0]) - longOf(finals(a.root)[0])).slice(0, 6);
+  const plan = good.filter(m => !best.some(g => g.root.family === m.p.family)).map(m => m.p).filter(p => DEX.filter(q => q.family === p.family && !q.legend).every(q => got.has(q.id)));
+  return [el("div", { className: "score" }, el("div", {}, el("b", { textContent: inside.length ? inside.map(m => (m.shiny ? "异色" : "") + m.p.name).join("、") : "现在是空的" }),
+    ditto && lay.length ? el("p", { textContent: `每 4 小时一个蛋，每个蛋${good.length === lay.length ? " 1/16 " : good.length ? `约 1/${Math.round(1 / rate)} ` : " 1/512 "}是异色，平均${days < 3 ? "不到三天" : ` ${Math.round(days)} 天`}孵出一只。` }) : null,
+    n.eggs.length ? el("small", { textContent: `孵蛋位 ${n.eggs.length} / ${n.slots}${ready ? `，${ready} 个能开了` : ""}${next ? `，下一个 ${clock(next.at)} 能开` : ""}` }) : null)),
+    warn && el("div", { className: "note" }, el("p", { textContent: warn })),
+    full && ready ? el("p", { className: "hint", textContent: "孵蛋位满了就不会再下蛋，先去把能开的开掉。" }) : null,
+    plan.length && ditto ? el("p", { className: "hint", textContent: `${plan.map(p => p.name).join("、")}这一家的异色你已经齐了，可以换成下面的。` }) : null,
+    el("h2", { textContent: "接下来孵谁" }), best.length ? el("p", { className: "hint", textContent: "放进这只异色，再加一只百变怪。一个蛋能补的种类多的排前面。" }) : el("p", { textContent: held.length ? "手上有异色的那几家都齐了。先靠团体战或交换弄到新的一家。" : "你还没有异色。先靠团体战或野外弄到第一只，再拿它来孵。" }),
+    best.length && el("div", { className: "list" }, best.map(g => el("button", { className: "lrow", onclick: () => { state.shinyShow = "gap"; state.shinyReg = g.r; save(); drawShiny($("#dexGrid")); } }, pic(g.root), el("span", { className: "main" }, el("b", { textContent: `放异色${g.kin[0].name}${state.team.some(m => m.id === g.kin[0].id && m.shiny) ? "（先从队伍里拿出来）" : ""}` }), el("small", { textContent: `孵出异色${g.root.name}，一路养上去能补 ${g.gain} 种` }), el("small", { textContent: g.near ? `${g.r}，补上能力加成就升一档` : g.r }))))),
+    el("details", { className: "fold" }, el("summary", { textContent: "孵蛋怎么更快" }), el("ul", {},
+      el("li", { textContent: `靛莓果喂给百变怪，下一个蛋翻倍变 1/8。${fast ? `你${n.berry ? `已经喂了 ${n.berry} 个` : `背包里有 ${h.keys["belue-berry"]} 个`}。` : "对战塔 75 层以上的商店能换。"}` }),
+      el("li", { textContent: `一个蛋要孵 4 小时，你开了 ${n.slots} 个孵蛋位，离开超过 ${n.slots * 4} 小时就会停下来等你。多开几个位不会变快，只是能离开更久。` }),
+      el("li", { textContent: "培育屋里的宝可梦不能上场。进化过的也行，下的蛋都是这一家最小的那只。" }))) ].filter(Boolean);
+}

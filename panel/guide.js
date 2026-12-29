@@ -8,7 +8,7 @@ async function checkGame() {
   if (now !== gameOpen) { gameOpen = now; renderGuide(); }
 }
 function renderGuide() {
-  const hunt = modeNow() === "hunt"; $("#guideLead").textContent = hunt ? "通关以后用的：帮你挑抓哪只神兽、配哪支队、平均多久抓到。只看不改，也不会替你点游戏。" : "小参谋会读你的游戏存档，帮你挑队伍、挑交换。只看不改，也不会替你点游戏。跟着下面做一遍就会用了。";
+  const hunt = modeNow() === "hunt"; $("#guideLead").textContent = hunt ? "通关以后用的：帮你抓神兽、打每日异色团体战、补异色图鉴。只看不改，也不会替你点游戏。" : "小参谋会读你的游戏存档，帮你挑队伍、挑交换。只看不改，也不会替你点游戏。跟着下面做一遍就会用了。";
   if (hunt) return renderHuntGuide();
   const boxN = Object.keys(state.box).length;
   const steps = [
