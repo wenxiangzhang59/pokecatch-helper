@@ -1,7 +1,7 @@
 // ---------- 启动 ----------
 const WITH_FOES = ["team", "trade"]; // 这几页的结果和对手有关
 // 两种模式各自的页签。不在页签里的页（比如收集模式下查宝可梦）从别处打开，最上面有返回
-const NAV = { road: ["guide", "team", "trade", "dex", "berry"], hunt: ["today", "legend", "bloc", "shiny", "trade", "dex", "berry"] }, PAGE_NAMES = { guide: "指引", team: "队伍", trade: "交换", dex: "速查", berry: "提醒", today: "今天", legend: "神兽", shiny: "异色", diary: "手账", bloc: "方块" };
+const NAV = { road: ["guide", "team", "trade", "dex", "berry"], hunt: ["today", "legend", "bloc", "shiny", "trade", "dex", "berry"] }, PAGE_NAMES = { guide: "指引", team: "队伍", trade: "交换", dex: "速查", berry: "提醒", today: "今天", legend: "神兽", shiny: "异色", diary: "手账", bloc: "方块", mon: "养成档案" };
 let pageNow = "", backTo = null; // backTo：{id, top} 从哪一页、滚到哪过来的
 function openPage(id) { const from = { id: pageNow, top: scrollY }; switchTab(id, from.id && from.id !== id ? from : null); }
 function switchTab(id, back = null) {
@@ -13,7 +13,7 @@ function switchTab(id, back = null) {
   $("#foeBox").hidden = modeNow() === "hunt" && id !== "team" || !WITH_FOES.includes(id);
   if (id === "team") { drawGrowOpts(); renderRes(); }
   redrawHunt(); $("#openDiary").hidden = id === "diary"; if (id === "diary") drawDiary(); $("#openBloc").hidden = id === "bloc" || modeNow() === "hunt";
-  if (id === "dex") renderDex();
+  if (id === "dex") renderDex(); if (id === "mon") drawMon();
   if (id === "trade") { drawMood(); drawSwapKind(); }
   if (id === "berry") { drawHuntBells(); // 有旧结论时顺手看一眼队伍，换过人就重算
     renderBerries(); renderAfk(); drawLast(); chrome.runtime.sendMessage({ to: "back", do: "seen" }).catch(() => {});

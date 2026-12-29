@@ -90,13 +90,18 @@ function* blocSteps(z, pool, now = [], wide = true) {
 // 每一场（没抓到的神兽、16 种方块首领）先按谁都没喂过，挑出最好的一队；再给队里每一只换上各种口味，看这一场快多少、多拿多少
 // 神兽比的是平均多久抓到，首领比的是方块值多少。两样都取“变成几倍”的对数，加起来就是喂它一共值多少
 const KEYS = FLAVORS.map(f => f.k), withTaste = (p, up, hate) => mineOf(byId.get(p.id), p.rank, KEYS.map(k => (k === up ? 20 : 0) - (k === hate ? 20 : 0)), p.mg || 0, p.sh || 0);
-function* tastePlan(pool, zones, foes, tell = () => {}) {
+// 每一场（没抓到的神兽、16 种首领）练满以后该带谁：每一只 → 用得上它的那些场
+function* usageSteps(pool, zones, foes, tell = () => {}) {
   const use = new Map(), all = zones.length + foes.length; let done = 0;
   const add = (m, x) => { if (!use.has(m)) use.set(m, []); use.get(m).push(x); };
   for (const z of zones) { const b = yield* huntSteps(z, pool, false); tell(++done, all, 0); if (b && b.r.win >= 0.01) for (const m of b.team) add(m, { z, team: b.team, rate: t => { const r = bossRate(t, z, 500); return Math.log(Math.max(r.win, 1 / 1000) / (r.steps + 1)); } }); yield; }
   for (const z of foes) { const b = yield* blocSteps(z, pool, [], false); tell(++done, all, 0); for (const m of b.team) add(m, { z, foe: true, team: b.team, rate: t => Math.log(Math.max(1, blocWorth(blocRate(t, z, 120)))) }); yield; }
+  return use;
+}
+function* tastePlan(pool, zones, foes, tell = () => {}) {
+  const use = yield* usageSteps(pool, zones, foes, tell), out = []; let at = 0;
   // 出场多的先看；太多场的抽着算，免得没完没了
-  const rows = [...use].sort((a, b) => b[1].length - a[1].length).slice(0, 20), out = []; let at = 0;
+  const rows = [...use].sort((a, b) => b[1].length - a[1].length).slice(0, 20);
   for (const [m, list] of rows) {
     const few = [true, false].flatMap(foe => { const a = list.filter(x => !!x.foe === foe), n = foe ? 6 : 8; return a.length <= n ? a.map(x => ({ ...x, w: 1 })) : Array.from({ length: n }, (_, i) => ({ ...a[Math.floor((i + 0.5) * a.length / n)], w: a.length / n })); });
     const base = few.map(x => x.rate(x.team)), gain = function* (up, hate) { const p = withTaste(m.p, up, hate), g = { all: 0, hunt: 0, foe: 0 }; for (const [i, x] of few.entries()) { const d = (x.rate(x.team.map(y => y === m ? { ...m, p } : y)) - base[i]) * x.w; g.all += d; g[x.foe ? "foe" : "hunt"] += d; yield; } return g; };
@@ -106,4 +111,15 @@ function* tastePlan(pool, zones, foes, tell = () => {}) {
     out.push({ m, n, best, up: Object.fromEntries(KEYS.map(k => [k, up[k].all])), hate, all: up[best].all, hunt: n[0] ? up[best].hunt / n[0] : 0, foe: n[1] ? up[best].foe / n[1] : 0 }); tell(++at, rows.length, 1);
   }
   return out.filter(x => x.all > 0.02).sort((a, b) => b.all - a.all);
+}
+
+// ---------- 一只宝可梦往后每一步值多少 ----------
+// stages：现在、练满、口味喂满……一档一档的样子；fights：用得上它的几场。返回每一档平均多快（对数）和赢面
+function* growSteps(m, stages, zones, pool) {
+  const sum = stages.map(() => ({ v: 0, win: 0 })); let n = 0;
+  for (const z of zones) {
+    const b = yield* huntSteps(z, pool, false); if (!b || !b.team.includes(m)) continue; n++;
+    for (const [i, s] of stages.entries()) { const r = bossRate(b.team.map(x => x === m ? s : x), z, 500); sum[i].v += Math.log(Math.max(r.win, 1 / 1000) / (r.steps + 1)); sum[i].win += r.win; yield; }
+  }
+  return n ? sum.map(x => ({ v: x.v / n, win: x.win / n })) : null;
 }
