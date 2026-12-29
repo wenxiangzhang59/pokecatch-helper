@@ -30,6 +30,7 @@ $("#find").onclick = () => { if (pageNow !== "dex") openPage("dex"); $("#q").val
 $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en })));
 (async () => {
   Object.assign(state, await chrome.storage.local.get(Object.keys(state)));
+  if (!["here", "mine"].includes(state.dexView)) state.dexView = "here"; // 3.2 起神兽、异色有自己的页。要赶在画任何一页之前改
   state.team = state.team.slice(0, 6);
   rebuildBox();
   thumbs = (await chrome.storage.local.get("thumbs")).thumbs || {};
@@ -48,6 +49,5 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   if (state.tab === "grow") state.tab = "team"; if (state.tab === "box") { state.tab = "dex"; state.dexView = "mine"; } // 2.6 起变强并进队伍，盒子并进速查
   if (state.afkGoal === "50" && !state.goalCustom) state.afkGoal = "auto"; // 2.8.1 短暂有过的 50% 一档换成“建议”
   fillLeaders(); renderFoes(); drawMode();
-  if (!["here", "mine"].includes(state.dexView)) state.dexView = "here"; // 3.2 起神兽、异色有自己的页
   const nav = NAV[modeNow()]; switchTab(nav.includes(state.tab) && Object.keys(state.box).length ? state.tab : nav[0]); // 没用过的人先看指引
 })();
