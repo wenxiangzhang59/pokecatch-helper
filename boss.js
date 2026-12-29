@@ -1,6 +1,6 @@
 // ---------- 打神兽 ----------
 // 六只一起上，打一只血很厚的首领；没有回血，也不换人。规则照游戏：
-// 每打疼它一下，它就随机还手一下（三成威力），同时攒一格怒气；攒满 8 格就打全队一次（人没带满攒得更快）
+// 每打疼它一下，它就随机还手一下（三成威力），同时攒一格怒气；攒满 8 格就打全队一次。还站着的越少攒得越快（v0.6.354 起按还站着几只算，以前按带了几只）
 // 进阶过、又不是异色的，会让首领的血和攻击一起变强（平均每只的“等级 ÷ 100 × 1.15 的阶数次方”，血乘一次，攻击乘两次）
 const BOSS_RAGE = 8, LEGEND_P = 3 / 255, ROAM_P = 0.04, STEP_MS = 1120;
 ZONES.forEach((z, i) => { z.u = 1900 + i; z.memo = new Map(); z.p = byId.get(z.base); z.name ||= z.p.name; z.bst = z.stats.reduce((a, b) => a + b, 0); });
@@ -53,7 +53,7 @@ function bossRate(team, z, n = 1000) {
   const wake = () => { bs = 0; block = 3; }, modB = ph => (bs === (ph ? 4 : 5) ? 0.75 : 1), modA = (i, ph) => (st[i] === (ph ? 4 : 5) ? 0.75 : 1), softB = ph => bs === (ph ? 1 : 2) ? 1 / 0.75 : 1, softA = (i, ph) => st[i] === (ph ? 1 : 2) ? 1 / 0.75 : 1;
   const strike = (i, h, f) => { hp[i] -= roll(h, modB(h.ph) * softA(i, h.ph), f); if (hp[i] <= 0) { hp[i] = 0; alive--; } };
   const back = () => { // 还手
-    if (bs === 1 || bs === 2 || bs === 3 && r() < 0.2) return; rage += 6 / T;
+    if (bs === 1 || bs === 2 || bs === 3 && r() < 0.2) return; rage += 6 / Math.max(1, alive);
     if (rage < BOSS_RAGE - 1e-9) { const i = live(), h = A[i].back; if (!h) return; if (!bmiss && r() > h.ac) { bmiss = 1; return; } bmiss = 0; strike(i, h, PW * 0.3); return; }
     rage = 0; let no = z.burst;
     if (no < 0) { let top = -1; for (let k = 0; k < z.hit.length; k++) { let sum = 0; for (let i = 0; i < T; i++) if (hp[i] > 0) { const x = A[i].inc[k]; if (x.k) sum += bs >= 4 || st[i] === 1 || st[i] === 2 ? (x.base * modB(x.ph) * softA(i, x.ph) + 2) * x.k * x.ac : x.s; } if (sum > top) { top = sum; no = k; } } }
