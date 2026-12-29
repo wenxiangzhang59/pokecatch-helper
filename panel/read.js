@@ -68,7 +68,8 @@ function collectSave(evoItems, keyItems = []) {
     // 口味给攻、防、特攻、特防、速度各加减百分之几，和游戏同一个式子
     const TK = ["atk", "def", "spa", "spd", "spe"], tasteOf = t => { if (!t || !TK.includes(t.h)) return null; const v = TK.map(k => { const b = Math.min(25, Math.max(0, num(+t.up?.[k]))) / 25; return Math.round(20 * (0.6 * (1 - (1 - b) ** 2) + 0.4 * b)) - (k === t.h ? 20 : 0); }); return v.some(x => x) ? v : null; };
     const slim = (m, out) => m && m.id && m.uid && !m.lent ? { uid: String(m.uid), id: m.id, lv: num(m.level), raw: num(m.xp), rank: num(+m.rank), taste: tasteOf(m.taste), shiny: !!m.shiny, reg: m.reg === "kanto2" ? "johto" : m.reg || "kanto", out } : null;
-    const mate = m => ({ id: +m?.id, lv: num(m?.level), rank: num(+m?.rank), shiny: !!m?.shiny }), day = () => { try { const f = JSON.parse(localStorage.getItem("pokecatch.dayfile")); return f?.day ? { day: f.day, boss: f.raids?.days?.[f.day] || {} } : null; } catch { return null; } };
+    // 帮手：more 是异色加成和好友加成合起来多百分之几。只要宝可梦本身，不记是谁的
+    const mate = (m, lent) => ({ id: +m?.id, lv: num(m?.level), rank: num(+m?.rank), shiny: !!m?.shiny, taste: tasteOf(m?.taste), more: Math.round(((1 + (m?.shiny ? num(+m.sb) : 0) / 100) * (num(+m?.statMult) || 1) - 1) * 1e4) / 100, lent: lent === true }), day = () => { try { const f = JSON.parse(localStorage.getItem("pokecatch.dayfile")); return f?.day ? { day: f.day, boss: f.raids?.days?.[f.day] || {} } : null; } catch { return null; } };
     const list = [...mons.map(m => slim(m, false)), ...(s.pension?.mons || []).map(x => slim(x?.mon, true)), ...(s.under?.slots || []).flatMap(x => x?.mons || []).map(m => slim(m, true)),
       ...[s.tradeOut, ...(s.worldOuts || []), ...(s.mktOut || [])].map(x => slim(x?.mon, true))].filter(Boolean);
     if (!list.length) return null;
@@ -85,7 +86,12 @@ function collectSave(evoItems, keyItems = []) {
         // 异色图鉴、今天的团体战、培育屋。蛋只带回来是谁、几点能开，不看也不猜里面是不是异色
         shiny: Object.keys(s.dex || {}).filter(k => s.dex[k]?.shiny).map(Number), held: [...new Set(list.filter(m => m.shiny).map(m => +m.id))],
         raid: { file: day(), draw: s.dayDraw?.reg ? { day: s.dayDraw.day, reg: s.dayDraw.reg, again: !!s.dayDraw.rerolled, regs: s.dayDraw.regs || [] } : null, tried: { ...s.raids?.tried }, pity: Object.fromEntries(Object.entries(s.raids?.pity || {}).map(([k, v]) => [k, { n: num(v?.n), date: v?.date || "" }])), done: Object.keys(s.raids?.done || {}), now: s.adv?.event?.raid ? { reg: s.adv.event.reg, date: s.adv.event.date } : null,
-          bots: Object.fromEntries(Object.entries(s.raids?.bots || {}).filter(x => Array.isArray(x[1])).map(([k, v]) => [k, v.slice(0, 2).flatMap(b => (b?.mons || []).map(mate))])), allies: (s.raids?.allies || []).map(mate).slice(0, 4) },
+          bots: Object.fromEntries(Object.entries(s.raids?.bots || {}).filter(x => Array.isArray(x[1])).map(([k, v]) => [k, v.slice(0, 2).flatMap(b => (b?.mons || []).map(m => mate(m)))])), botsFor: { ...s.raids?.botsBoss },
+          // 好友借的和自己选的都在这支队伍的名单里。今天用过的、同一个好友借满三只的，开打时不算
+          ...(() => { const own = {}, lent = {}, fl = s.fl || {}, now = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now()), used = fl.day === now ? fl.used || {} : {};
+            const gone = u => { const from = u.slice(0, u.lastIndexOf(":") + 1); return used[u] || Object.keys(used).filter(k => k.startsWith(from)).length >= 3; };
+            for (const [k, v] of Object.entries(s.eventTeams || {})) if (k.startsWith("raid:") && Array.isArray(v)) { const r = k.slice(5), ids = v.map(String); own[r] = ids.filter(u => !u.startsWith("f:")).slice(0, 2); lent[r] = ids.filter(u => u.startsWith("f:") && fl.copies?.[u] && !gone(u)).slice(0, 4).map(u => mate(fl.copies[u], true)); } return { own, lent }; })(),
+          allies: (() => { const pals = new Set((s.raids?.allyFrom || []).filter(a => String(a?.key).startsWith("f-")).flatMap(a => a.mons || [])); return (s.raids?.allies || []).map(m => mate(m, pals.has(m?.uid))).slice(0, 4); })() },
         pension: { in: (s.pension?.mons || []).map(x => x?.mon && { id: +x.mon.id, shiny: !!x.mon.shiny }).filter(Boolean), eggs: (s.pension?.eggs || []).map(e => ({ id: +e?.id, at: num(e?.hatchAt) })).filter(e => e.id), slots: num(s.pension?.open?.eggs) || 1, room: num(s.pension?.open?.slots) || 1, berry: num(+s.pension?.bx) } } }; // found：哪些进化道具已经在冒险里找到过，找到过商店才卖
   } catch { return null; }
 }

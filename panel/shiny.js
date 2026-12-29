@@ -3,20 +3,28 @@ const parisDay = (t = Date.now()) => new Intl.DateTimeFormat("en-CA", { timeZone
 const parisLeft = (t = Date.now()) => { let k = t; const d = parisDay(t); for (const s of [36e5, 6e4]) while (parisDay(k + s) === d) k += s; return k + 6e4 - t; }; // 离巴黎的零点还有多久
 const shinyBase = ids => [...new Set((ids || []).map(baseId).filter(Boolean))];
 const clock = t => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+// 四个帮手：好友借的先占位，空位由训练家补。训练家是按首领配的，名单不是给今天这只配的就不算数
+function raidMates(r, reg, boss, going) {
+  const known = m => foeOf(m.id) || byId.has(baseId(m.id)), lent = (r.lent?.[reg] || []).filter(known), on = going ? r.allies.filter(known) : [], same = m => lent.some(x => x.id === m.id && x.shiny === m.shiny);
+  const fill = on.length ? [...on.filter(m => m.lent && !same(m)), ...on.filter(m => !m.lent)] : r.botsFor?.[reg] !== undefined && +r.botsFor[reg] !== +boss?.[reg] ? [] : (r.bots[reg] || []).filter(known);
+  return [...lent, ...fill].slice(0, 4);
+}
 // 今天打哪只：地区由游戏每天抽，首领写在游戏每天取回来的名单里
 function raidToday() {
   const h = huntInfo(), r = h?.raid, today = parisDay(); if (!r) return null;
   const boss = r.file?.day === today ? r.file.boss : null, draw = r.draw?.day === today ? r.draw : null, reg = draw?.reg || (r.now?.date === today ? r.now.reg : null), key = reg && `${reg}|${today}`, got = new Set(shinyBase(h.shiny));
   return { boss, reg, draw, got, today, id: reg && boss ? baseId(boss[reg]) : null, tried: reg ? Math.max(r.pity[reg]?.date === today ? r.pity[reg].n : 0, 0) : 0, done: !!key && r.done.includes(key), going: r.now?.date === today && r.now.reg === reg,
-    mates: (r.now?.date === today && r.now.reg === reg && r.allies.length ? r.allies : r.bots[reg] || []).filter(m => byId.has(baseId(m.id))).slice(0, 4) };
+    own: r.own?.[reg] || [], mates: raidMates(r, reg, boss, r.now?.date === today && r.now.reg === reg) };
 }
-const mateSrc = m => ({ p: mineOf(byId.get(baseId(m.id)), m.rank), lv: m.lv || 98, shiny: m.shiny, bot: true });
+const mateSrc = m => ({ p: mineOf(byId.get(baseId(m.id)), m.rank, m.taste, megaFoe.has(m.id) ? m.id : 0, m.more), lv: m.lv || 98, shiny: m.shiny, bot: true, lent: m.lent });
 const catchToday = (r, tried) => { const n = Math.floor(parisLeft() / ((r.steps + 1) / Math.max(r.win, 1e-6) * STEP_MS)); return n >= RAID_PITY - tried ? 1 : 1 - (1 - RAID_CATCH) ** n; };
 
 // 帮手没读到的用一般水平的补满
 const matesOf = d => { const a = d.mates.map(mateSrc); while (a.length < 4) a.push({ p: mineOf(byId.get([6, 130, 248, 445][a.length]), 2), lv: 98, bot: true }); return a; };
+// 好友借了的那种，自己就不能再出同一只
+const raidPool = (d, mates) => huntPool({ reg: REG_ZH[d.reg] }).filter(m => !mates.some(x => x.lent && x.p.id === m.p.id && !x.shiny === !m.shiny));
 async function raidCalc(d, alive) {
-  const z = raidZone(d.id), pool = huntPool({ reg: REG_ZH[d.reg] }), mates = matesOf(d); if (!z || !pool.length) return null; const sign = `raid${d.id}|${poolSign(pool)}|${poolSign(mates)}`, old = huntMemo.get(sign); if (old) return old;
+  const z = raidZone(d.id), mates = matesOf(d), pool = raidPool(d, mates); if (!z || !pool.length) return null; const sign = `raid${d.id}|${poolSign(pool)}|${poolSign(mates)}`, old = huntMemo.get(sign); if (old) return old;
   const best = await huntSim(raidSteps(z, pool, mates), alive); if (best) huntMemo.set(sign, best); return best;
 }
 async function drawRaid(out) {
@@ -32,16 +40,22 @@ async function drawRaid(out) {
   if (d.done) return out.replaceChildren(...head, el("p", { textContent: "今天的已经抓到了，明天再来。" }));
   if (canAgain) head.push(el("div", { className: "note" }, have ? el("b", { textContent: lack ? "可以考虑重抽" : "不用重抽" }) : el("b", { textContent: "不建议重抽" }), el("p", { textContent: have ? `每天能重抽一次，换成别的地区随机一个。另外 ${others.length} 个地区里，有 ${lack} 个是你缺的。${lack ? "开打以后就不能重抽了。" : ""}` : `你正好缺它。重抽是随机换别的地区，另外 ${others.length} 个里有 ${lack} 个是你缺的。` })));
   if (!z) return out.replaceChildren(...head, el("p", { textContent: "它会变成对手的样子，这一只算不了胜率。" }));
-  const mates = matesOf(d), guess = d.mates.length < 4; if (!huntPool({ reg }).length) return out.replaceChildren(...head, el("p", { textContent: "这个地区现在没有你能用的宝可梦。" }));
+  const mates = matesOf(d), guess = d.mates.length < 4; if (!raidPool(d, mates).length) return out.replaceChildren(...head, el("p", { textContent: "这个地区现在没有你能用的宝可梦。" }));
   out.replaceChildren(...head, simBox("从你的宝可梦里挑最合适的两只，要几秒"));
   const best = await raidCalc(d, () => run === huntRun && pageNow === "shiny"); if (!best || run !== huntRun) return;
   const r = best.r, ms = raidMs(r, d.tried), left = RAID_PITY - d.tried, odds = catchToday(r, d.tried), weak = r.win < 0.005;
+  // 游戏里现在选的两只也算一遍，好对照
+  const names = a => a.map(m => m.p.name).join("、"), real = mates.slice(0, d.mates.length), pals = real.filter(m => m.lent), npcs = real.filter(m => !m.lent), mine = d.own.map(u => state.mons[u]).filter(m => m?.lv && m.lock !== "out").map(m => ({ p: mineSrc(m), lv: m.lv, shiny: !!m.shiny }));
+  const now = mine.length ? { t: mine, same: mine.length === best.team.length && mine.every(m => best.team.some(x => x.p.id === m.p.id && !x.shiny === !m.shiny)), r: bossRate([...mine, ...mates], z, 1000) } : null;
   out.replaceChildren(...[...head,
     el("div", { className: "score" }, el("div", {}, el("b", { className: r.win >= 0.7 ? "good" : r.win >= 0.3 ? "mid" : "bad", textContent: weak ? "这几只还打不过它" : r.win >= 0.995 ? "几乎必赢" : `打赢的机会 ${winText(r.win)}` }),
       weak ? el("p", { textContent: `它平均还剩 ${Math.max(1, Math.round(r.left * 100))}% 的血。` }) : el("p", { textContent: `一直用最快速度打，${avg(ms)}抓到。今天剩下的时间都打，约 ${Math.min(99, Math.max(1, Math.round(odds * 100)))}% 能抓到。` }),
       weak ? null : el("small", { textContent: `打赢一次投一个球，1% 抓到。${d.tried ? `今天扔了 ${d.tried} 个，` : ""}${left > 1 ? `再扔 ${left - 1} 个没中，下一个必中` : "下一个必中"}；换天就从头数。` }))),
     el("h2", { textContent: "你出这两只" }), el("div", { className: "lineup" }, best.team.map(m => el("div", { className: "mem" }, pic(m.p), el("b", { textContent: m.p.name }), el("small", { textContent: `Lv.${m.lv}${m.p.rank ? ` ${m.p.rank} 阶` : ""}${m.shiny ? " 异色" : ""}` })))),
-    el("p", { className: "hint", textContent: guess ? "另外 4 只是帮手。还没读到游戏给你配了谁，先用一般水平的帮手算，进团体战页看一眼再读取会更准。" : `另外 4 只是帮手，按游戏配给你的算：${mates.map(m => m.p.name).join("、")}。换了帮手就再读取一次。` }),
+    now && el("p", { className: "hint", textContent: now.same ? "和你在游戏里选的一样。" : `你在游戏里选的是${now.t.map(m => m.p.name).join("、")}：${now.r.win < 0.005 ? "还打不过它" : `打赢的机会 ${winText(now.r.win)}，${avg(raidMs(now.r, d.tried))}抓到`}。` }),
+    el("h2", { textContent: "另外四只帮手" }), pals.length ? el("p", {}, el("b", { textContent: "好友借的：" }), names(pals)) : null,
+    npcs.length ? el("p", {}, el("b", { textContent: d.going ? "训练家：" : "训练家补的：" }), names(npcs)) : null,
+    el("p", { className: "hint", textContent: guess ? `还有 ${4 - d.mates.length} 只没读到，先按一般水平的训练家算。在游戏里打开今天的团体战看一眼，再读取一次会更准。` : "换了帮手就再读取一次。" }),
     r.aura > 1.02 ? el("p", { className: "hint", textContent: `你出的有进阶过的普通宝可梦，首领的血会多 ${Math.round((r.aura - 1) * 100)}%，已经算进去了。` }) : null,
     kin && !have ? el("p", { className: "hint", textContent: `你有同一家的异色，不打也能补：在“还缺谁”里看怎么补。` }) : null].filter(Boolean));
 }
