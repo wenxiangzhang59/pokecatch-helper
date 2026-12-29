@@ -106,7 +106,7 @@ function peekTrade() {
 // wants：想要我手上宝可梦的挂单 [得到谁, 给谁, 几单, 异色]，在交换页点过“你交出…”搜索框才有，15 分钟内有效
 // open：最近 5 分钟点开过的宝可梦，每条挂单要什么 [得到谁, 给谁, 几单, 异色]
 function collectBook() {
-  const out = { wants: [], wantsAt: [0, 0], open: [], openAt: 0, board: [], boardAt: 0, deals: [] }, now = Date.now(), read = head => Object.keys(localStorage).filter(k => k.startsWith(head)).map(k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } });
+  const out = { wants: [], wantsAt: [0, 0], open: [], openAt: 0, board: [], plain: [], boardAt: 0, deals: [] }, now = Date.now(), read = head => Object.keys(localStorage).filter(k => k.startsWith(head)).map(k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } });
   for (const box of read("pokecatch-trades-w-")) for (const [k, v] of Object.entries(box)) {
     const shiny = k.endsWith(":1") ? 1 : 0; if (!Array.isArray(v?.rows) || !(now - v.at < 15 * 60000)) continue;
     for (const x of v.rows) if (x?.[2] > 0) out.wants.push([+x[0], +x[1], +x[2], shiny]); out.wantsAt[shiny] = Math.max(out.wantsAt[shiny], v.at);
@@ -118,8 +118,8 @@ function collectBook() {
     if (k.endsWith(":1")) for (const o of v.offers) if (o && !(new Date(o.expires_at) <= now)) out.deals.push({ get: parseInt(k), want: +o.want_id || 0, have: +o.want_id ? [] : (o.have || []).map(Number) });
     for (const id in n) if (+id) out.open.push([parseInt(k), +id, n[id], k.endsWith(":1") ? 1 : 0]); out.openAt = Math.max(out.openAt, v.at);
   }
-  // 整块公告板上的异色：[谁, 几单, 其中你现在换得了几单]
-  for (const v of read("pokecatch-trades-sp-")) if (Array.isArray(v.species) && now - v.at < 60 * 60000) { for (const x of v.species) if (x?.[1] && +x[2] > 0) out.board.push([+x[0], +x[2], +x[3] || 0]); out.boardAt = Math.max(out.boardAt, v.at); }
+  // 整块公告板，异色放 board、普通放 plain：[谁, 几单, 其中你现在换得了几单]
+  for (const v of read("pokecatch-trades-sp-")) if (Array.isArray(v.species) && now - v.at < 60 * 60000) { for (const x of v.species) if (+x?.[2] > 0) out[x[1] ? "board" : "plain"].push([+x[0], +x[2], +x[3] || 0]); out.boardAt = Math.max(out.boardAt, v.at); }
   return out;
 }
 // 读之前先看游戏停在哪一页，不对就在按钮下面说清楚该去哪

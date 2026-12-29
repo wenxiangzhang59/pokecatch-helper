@@ -4,8 +4,10 @@ const swapOn = () => modeNow() === "hunt" && state.swapShiny;
 function drawSwapKind() {
   const hunt = modeNow() === "hunt", on = swapOn(); $("#swapKind").hidden = !hunt; $(`#swapKind [value="${state.swapShiny ? 1 : ""}"]`).checked = true;
   $("#tradeLead").textContent = on ? "拿多出来的异色，换你缺的异色。先在游戏里点“娱乐 → 交换”，再点下面的按钮。之后在游戏里点什么，这里会跟着更新。" : "挑出值得换的。先在游戏里点“娱乐 → 交换”，再点下面的按钮。之后在游戏里点什么，这里会跟着更新。";
-  $("#swapOut").hidden = !on; $("#plainTrade").hidden = on; if (on) drawSwap();
+  if (dexOn()) $("#tradeLead").textContent = "拿多出来的，换你图鉴缺的。先在游戏里点“娱乐 → 交换”，再点下面的按钮。之后在游戏里点什么，这里会跟着更新。";
+  $("#swapOut").hidden = !on; $("#swapDex").hidden = !dexOn(); $("#plainTrade").hidden = on || dexOn(); $("#toDex").hidden = !hunt; if (on) drawSwap(); else if (dexOn()) drawDexSwap();
 }
+$("#toDex").onclick = () => { state.swapFight = false; save(); drawSwapKind(); };
 $("#swapKind").onchange = e => { state.swapShiny = !!e.target.value; save(); drawSwapKind(); };
 async function readSwap(auto) {
   const g = await readPage("#readTrade", ["trade"]); if (!g) return false;

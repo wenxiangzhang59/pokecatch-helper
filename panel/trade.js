@@ -80,12 +80,13 @@ async function readTrades(auto = false) {
   if (swapOn()) return readSwap(auto);
   const g = await readPage("#readTrade", ["trade"]); if (!g) return false;
   book = null; try { const [x] = await chrome.scripting.executeScript({ target: { tabId: g.tab }, func: collectBook }); book = x?.result || null; } catch (e) { console.warn(e); }
+  if (book?.plain.length) boardPlain = { at: book.boardAt, list: book.plain };
   // 剪影不带异色标记：看“你交出…”那边是不是异色
   if (g.give ? g.give.shiny : g.wanted.length && g.wanted.every(w => w.shiny)) g.species.forEach(o => { o.get.shiny = true; });
   if (!g.wrong) keepPairs(g);
-  const all = { wants: [...(book?.wants || []), ...pairList()], open: book?.open || [] }, kept = all.wants.length || all.open.length;
+  const all = { wants: [...(book?.wants || []), ...pairList()], open: book?.open || [] }, kept = all.wants.length || all.open.length || dexOn() && book?.plain.length;
   if (g.wrong && !kept) { if (!auto) wrongPage("#readTrade", g, ["trade"]); return false; }
-  if (g.drawer && !auto) { showPick(g.drawer); return true; }
+  if (g.drawer && !auto && !dexOn()) { showPick(g.drawer); return true; }
   const mon = x => x?.id ? byId.get(baseId(x.id)) : null;
   const make = (o, i) => { const p = mon(o.get); return p && !p.legend && { p, q: mon(o.give), o, can: o.can, wait: o.wait, note: o.note, unknown: !!o.get.unknown, at: o.at ?? i }; };
   let rows = g.offers.map(make).filter(Boolean);
@@ -97,7 +98,7 @@ async function readTrades(auto = false) {
   }
   const seen = new Set(); rows = rows.sort((a, b) => b.can - a.can).filter(r => { const k = `${r.p.id}|${r.q?.id}|${isShiny(r.o)}`; return !seen.has(k) && seen.add(k); });
   if (kept) rows = addBook(rows, all);
-  tradeRows = rows; finish("trade"); if (!auto) setTradeView("all"); drawTrade(); return true;
+  tradeRows = rows; finish("trade"); if (!auto) setTradeView("all"); drawTrade(); if (dexOn()) drawDexSwap(); return true;
 }
 // 点过一次“读取交换页”以后，就跟着游戏画面更新：每秒多看一眼有没有变，变了才读。3 分钟没动静、离开这一页就停
 let follow = null;
