@@ -84,6 +84,7 @@ async function readTrades(auto = false) {
   // 剪影不带异色标记：看“你交出…”那边是不是异色
   if (g.give ? g.give.shiny : g.wanted.length && g.wanted.every(w => w.shiny)) g.species.forEach(o => { o.get.shiny = true; });
   if (!g.wrong) keepPairs(g);
+  keepOpened(g.drawer);
   const all = { wants: [...(book?.wants || []), ...pairList()], open: book?.open || [] }, kept = all.wants.length || all.open.length || dexOn() && book?.plain.length;
   if (g.wrong && !kept) { if (!auto) wrongPage("#readTrade", g, ["trade"]); return false; }
   if (g.drawer && !auto && !dexOn()) { showPick(g.drawer); return true; }
@@ -91,7 +92,7 @@ async function readTrades(auto = false) {
   const make = (o, i) => { const p = mon(o.get); return p && !p.legend && { p, q: mon(o.give), o, can: o.can, wait: o.wait, note: o.note, unknown: !!o.get.unknown, at: o.at ?? i }; };
   let rows = g.offers.map(make).filter(Boolean);
   if (!rows.length) rows = g.species.map(make).filter(Boolean);
-  if (!auto && !rows.length && !kept && !g.wanted.length) {
+  if (!auto && !(dexOn() && g.drawer) && !rows.length && !kept && !g.wanted.length) {
     if (g.picking) warn("#readTrade", el("b", { textContent: "游戏正开着选宝可梦的窗口" }), el("p", { textContent: "那里列的是你能要的种类，不是别人的挂单。先关掉它，回到公告板再点一次。" }));
     else if (g.page.id) warn("#readTrade", el("b", { textContent: "没看到挂单" }), el("p", { textContent: "如果停在“我的交换”，先切到公告板。也可能还在加载，或者筛选后一个都没有。等一下再点一次。" }));
     return false;
@@ -107,14 +108,15 @@ const drawFollow = () => { $("#follow").replaceChildren(follow ? el("div", { cla
 async function startFollow() {
   if (follow) clearInterval(follow.timer);
   const f = follow = { sig: null, last: Date.now(), busy: false }; drawFollow();
-  f.timer = setInterval(async () => {
+  const look = async () => {
     if (f.busy || follow !== f) return; if ($("#trade").hidden || Date.now() - f.last > 3 * 60000) return stopFollow(); f.busy = true;
     try {
       const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || "")), tab = tabs.find(t => t.active) || tabs[0]; if (!tab) return stopFollow();
       const [x] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: peekTrade }), sig = x?.result || "";
       if (sig && f.sig !== null && sig !== f.sig) { f.last = Date.now(); await readTrades(true); } if (sig) f.sig = sig;
     } catch (e) { console.warn(e); } finally { f.busy = false; }
-  }, 1200);
+  };
+  f.timer = setInterval(look, 1200); look(); // 马上看一眼记下现在的样子，刚读完就点开别的也跟得上
 }
 $("#readTrade").onclick = async () => { if (await readTrades()) startFollow(); };
 // 你的哪些有人想要。先列给出去最不心疼的，点过的打勾
