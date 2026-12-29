@@ -76,7 +76,7 @@ async function drawMon() {
     el("h2", { textContent: "现在养到哪了" }), el("ul", { id: "monNow" },
       mark(s.lvl, "等级", s.lvl ? "100 级，满了" : `${m.lv} 级，还没满`),
       mark(s.evo, "进化", s.evo ? (last.from ? "已经是最终的样子" : "不用进化") : `最后能养成${last.name}`),
-      mark(s.food, "口味", s.t ? [tasteLine(s.t), el("small", { className: TASTE_SAY[fit.k][1], textContent: ` ${TASTE_SAY[fit.k][0]}` })] : "还没喂过方块"),
+      mark(s.food, "口味", s.t ? [tasteLine(s.t), el("small", { className: TASTE_SAY[fit.k][1], textContent: ` ${fit.say}` })] : "还没喂过方块"),
       mark(s.rank >= 5, "进阶", s.rank ? `${s.rank} 阶，能力多 ${Math.round((1.15 ** s.rank - 1) * 100)}%${s.rank < 5 ? "，最高 5 阶" : ""}` : "0 阶，最高 5 阶"),
       src.mg ? mark(true, "Mega", "已经是 Mega") : s.gems.length ? mark(false, "Mega", `手上有${gemName(s.gems[0])}，还没用`) : null),
     el("h2", { textContent: "接下来怎么养" }), stepBox, side ? el("p", { className: "hint", textContent: "它那边的背包现在用不了。要喂它，先去打一下它那个地区的章节。" }) : null,
@@ -86,7 +86,7 @@ async function drawMon() {
   const best = flavorOf(fit?.best || state.feed?.rows.find(r => r.to === last.id)?.best || mainAttack(last).use), home = (side ? state.bloc?.other : state.bloc?.bag) || {}, bagN = home[best.item] || 0, bagR = home[RAINBOW] || 0;
   const steps = []; const needs = s.evo ? [] : [...pathTo(src, last).slice(1).filter(q => q.item).map(q => `要用${EVO_ITEMS[q.item][0]}`), evoNeeds(src, last)].filter(Boolean), evoText = s.evo ? "" : `${needs.join("，") || `到等级会进化成${last.name}`}。`;
   if (!s.lvl || !s.evo) steps.push({ k: "lv", name: s.lvl ? `进化成${last.name}` : `练到 100 级${s.evo ? "" : `，养成${last.name}`}`, how: [evoText, s.lvl ? "" : lp.reach >= 100 ? "手上的经验糖果够直接升满。" : lp.reach > m.lv ? `手上的糖果能升到 ${lp.reach} 级，剩下的靠挂机。把它设成伙伴或放进队里练。` : "放进队里挂机练，设成伙伴更快。"].join("") });
-  if (!s.food) steps.push({ k: "food", name: !s.t ? `喂方块，加${best.stat}（${best.taste}）` : fit.k === "bad" ? "用彩虹重抽口味" : `${!offTaste(s.t, best.k) ? "接着" : "改"}喂${best.color}方块${offTaste(s.t, best.k) ? `，别再喂${flavorOf(topTaste(s.t)).color}` : ""}`, how: !s.t ? `先喂 1 个彩虹（手上 ${bagR} 个），讨厌的合适再喂约 ${FRESH_LEFT} 个${best.color}（手上 ${bagN} 个）。` : fit.why + fit.more + (fit.k !== "bad" && bagN < tasteLeft(s.t, best.k) ? `手上 ${bagN} 个。` : "") });
+  if (!s.food) steps.push({ k: "food", name: !s.t ? `喂方块，加${best.stat}（${best.taste}）` : fit.k === "bad" ? "用彩虹重抽口味" : offTaste(s.t, best.k) ? `喂${best.color}方块，把${flavorOf(topTaste(s.t)).stat}换成${best.stat}` : `接着喂${best.color}方块`, how: !s.t ? `先喂 1 个彩虹（手上 ${bagR} 个），讨厌的合适再喂约 ${FRESH_LEFT} 个${best.color}（手上 ${bagN} 个）。` : fit.why + fit.more + (fit.k !== "bad" && bagN < tasteLeft(s.t, best.k) ? `手上 ${bagN} 个。` : "") });
   if (s.gems.length && !src.mg) steps.push({ k: "mega", name: `用上${gemName(s.gems[0])}`, how: foeOf(s.gems[0]).base === src.id ? "在游戏“收藏 → 超级石”里用。一队最多一只 Mega，用了就一直是 Mega。" : `要先养成${byId.get(foeOf(s.gems[0]).base).name}才能用。` });
   if (s.rank < 5) steps.push({ k: "rank", name: `升到 ${rp.next} 阶`, how: `要 100 级和 ${rp.need} 颗${rp.gem}，手上有 ${rp.have} 颗。能力多 15%，但升完掉回 5 级，重练要的经验也更多，所以放在最后。${m.shiny ? "" : "普通颜色的进阶以后，神兽也会跟着变强一点，抓神兽没看上去那么赚；异色的不会。"}升满 5 阶一共还要 ${rp.all} 颗。` });
   const drawSteps = g => stepBox.replaceChildren(...steps.length ? steps.map(x => el("li", {}, el("div", {}, el("b", { textContent: x.name }), g?.[x.k] ? el("span", { className: "tag best", textContent: g[x.k] }) : null, el("p", { textContent: x.how })))) : [el("li", {}, el("div", {}, el("b", { textContent: "都养满了，不用再花材料。" })))]);
