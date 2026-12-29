@@ -72,7 +72,7 @@ function feedRow(row, i) {
   const good = by(v => v <= HATE_OK), so = by(v => v > HATE_OK && v <= HATE_BAD), no = by(v => v > HATE_BAD), bad = t && (t.h === x.best || no.includes(t.h)), left = t && t.h !== x.best ? tasteLeft(t, x.best) : 0, fed = t && Object.values(t.up).some(v => tasteUp(v) > 0.102), h = t && flavorOf(t.h);
   const enough = have >= left ? "手上够。" : have ? `手上 ${have} 个，还差 ${left - have} 个。` : "手上还没有。";
   const next = kept ? [dot(flavorOf(kept)), `${flavorOf(kept).stat}已经喂满，${alike.includes(kept) ? "好处差不多，不用换" : `换成${f.stat}会再好一点，但要 ${left} 个，不急`}。`] : !t ? [dot(), `先喂 1 个彩虹，看它讨厌什么。${bag[RAINBOW] ? "" : "手上还没有。"}`] : !left && t.h !== x.best ? [dot(f), bad ? `${f.stat}已经喂满。讨厌的不理想，彩虹很多再考虑重抽。` : "养好了。"]
-    : bad ? [dot(), `它讨厌${h.taste}（${h.stat}），用彩虹重抽。${fed ? "以前喂的会作废。" : ""}`] : [dot(f), `讨厌的是${h.taste}（${h.stat}），${good.includes(t.h) ? "正好" : "能用"}。再喂 ${left} 个${f.color}。${enough}`];
+    : bad ? [dot(), `它讨厌${h.taste}（${h.stat}），用彩虹重抽。${fed ? "以前喂的会作废。" : ""}`] : [dot(f), `讨厌的是${h.taste}（${h.stat}），${good.includes(t.h) ? "没关系" : "能用"}。${offTaste(t, x.best) ? `喜欢的是${flavorOf(topTaste(t)).taste}（${flavorOf(topTaste(t)).stat}），还没加到${f.stat}上。` : ""}再喂 ${left} 个${f.color}。${enough}`];
   const pct = v => Math.round((Math.exp(v) - 1) * 100), win = [x.n[0] && pct(x.hunt) > 0 && `抓神兽平均快 ${pct(x.hunt)}%`, x.n[1] && pct(x.foe) > 0 && `打首领方块多 ${pct(x.foe)}%`].filter(Boolean).join("，");
   return el("div", { className: "lrow plain" }, el("span", { className: "rank", textContent: i + 1 }), pic(p), el("span", { className: "main" }, monLink(row.uid, p.name), x.to !== m.id ? el("span", { className: "tag", textContent: `养成${byId.get(x.to).name}` }) : null, m.lv < 100 ? el("span", { className: "tag", textContent: `现在 Lv.${m.lv}` }) : null,
     el("small", { textContent: `该带它的：${[x.n[0] && `${x.n[0]} 只神兽`, x.n[1] && `${x.n[1]} 种方块首领`].filter(Boolean).join("、")}` }), el("p", {}, dot(f), el("b", { textContent: `加${f.stat}（${f.taste}）` }), win ? `，${win}` : "", alike.length ? `。加${alike.map(k => flavorOf(k).stat).join("、")}也差不多` : ""),
@@ -93,21 +93,22 @@ function drawFeed(out) {
 // ---------- 现在的口味 ----------
 const tasteLine = t => el("span", { className: "tastes" }, el("span", {}, dot(flavorOf(t.h)), `讨厌${flavorOf(t.h).taste}，${flavorOf(t.h).stat} −20%`), KEYS.filter(k => tasteUp(t.up?.[k]) >= 0.005).sort((a, b) => t.up[b] - t.up[a]).map((k, i) => el("span", {}, dot(flavorOf(k)), `${i ? "还有" : "喜欢"}${flavorOf(k).taste}，${flavorOf(k).stat} +${Math.round(tasteUp(t.up[k]) * 100)}%`)));
 // 合不合适：“先养谁”里算过的用那边逐场算的结果，没算过的看它主要靠哪种攻击
-const TASTE_SAY = { done: ["养好了", "good"], good: ["合适", "good"], so: ["能用", "mid"], bad: ["不合适", "bad"] };
+const TASTE_SAY = { done: ["养好了", "good"], good: ["还没喂满", "mid"], off: ["还没加对", "mid"], so: ["能用", "mid"], bad: ["不合适", "bad"] };
+const topTaste = t => KEYS.reduce((a, b) => (t.up?.[b] || 0) > (t.up?.[a] || 0) ? b : a), offTaste = (t, best) => tasteUp(t.up?.[best]) < 0.005 && topTaste(t) !== best; // 加的还是别的那一项
 function tasteFit(uid) {
   const m = state.mons[uid], t = state.bloc?.tastes[uid]; if (!m || !t) return null; const src = mineSrc(m), last = src.mg ? src : stageAt(src, 100), rows = state.feed?.rows || [], at = rows.find(r => r.uid === uid) || rows.find(r => r.to === last.id), x = at && tuned(at, t), { use, idle } = mainAttack(last, t.h);
   let best = x ? x.best : use; const alt = x && KEYS.find(k => k !== best && k !== t.h && x.up?.[k] >= 0.4 && !tasteLeft(t, k)); if (alt) best = alt; // 别的已经喂满、好处也差不多的，就按那一项看
   const loss = t.h === best ? 2 : x ? x.hate[t.h] ?? (t.h === idle ? 0 : 0.4) : t.h === idle ? 0 : 0.4, f = flavorOf(best), h = flavorOf(t.h), left = t.h === best ? 0 : tasteLeft(t, best);
-  const k = loss > HATE_BAD ? "bad" : loss > HATE_OK ? "so" : left ? "good" : "done", top = KEYS.reduce((a, b) => (t.up?.[b] || 0) > (t.up?.[a] || 0) ? b : a);
-  const why = t.h === best ? `它主要靠${f.stat}，偏偏讨厌${h.taste}。用彩虹重抽才改得了。` : k === "bad" ? `少了${h.stat}亏得多，值得用彩虹重抽。` : [k === "so" ? `少了${h.stat}会亏一点，彩虹有多的再考虑重抽。` : `${h.stat}少了没关系。`, left ? `${tasteUp(t.up?.[best]) < 0.005 && top !== best ? `现在加的是${flavorOf(top).stat}，它更需要${f.stat}。` : ""}再喂 ${left} 个${f.color}，${f.stat}到 +20%。` : `${f.stat}已经喂满。`].join("");
+  const k = loss > HATE_BAD ? "bad" : loss > HATE_OK ? "so" : !left ? "done" : offTaste(t, best) ? "off" : "good", top = topTaste(t);
+  const why = t.h === best ? `它主要靠${f.stat}，偏偏讨厌${h.taste}。用彩虹重抽才改得了。` : k === "bad" ? `少了${h.stat}亏得多，值得用彩虹重抽。` : [k === "so" ? `少了${h.stat}会亏一点，彩虹有多的再考虑重抽。` : `${h.stat}少了没关系。`, left ? `${offTaste(t, best) ? `现在加的是${flavorOf(top).stat}，它更需要${f.stat}。` : ""}再喂 ${left} 个${f.color}，${f.stat}到 +20%。` : `${f.stat}已经喂满。`].join("");
   return { uid, m, t, src, last, k, why, best, left, plan: rows.indexOf(at), on: state.team.some(q => q.id === m.id && q.lv === m.lv && !q.shiny === !m.shiny) };
 }
 const tasteRow = x => el("div", { className: "lrow plain" }, pic(x.src), el("span", { className: "main" }, monLink(x.uid, (x.m.shiny ? "异色" : "") + x.src.name), el("span", { className: "tag", textContent: `Lv.${x.m.lv}` }), x.on ? el("span", { className: "tag", textContent: "在队里" }) : null, x.plan >= 0 ? el("span", { className: "tag", textContent: `先养第 ${x.plan + 1}` }) : null, x.m.lock === "out" ? el("span", { className: "tag", textContent: "不在身边" }) : null, el("p", {}, tasteLine(x.t)), el("small", { textContent: x.why })), el("span", { className: `num word ${TASTE_SAY[x.k][1]}`, textContent: TASTE_SAY[x.k][0] }));
 function drawTastes(out) {
   const ids = Object.keys(state.mons).filter(u => state.mons[u].lv), rows = ids.map(tasteFit).filter(Boolean).sort((a, b) => b.on - a.on || (a.plan < 0) - (b.plan < 0) || a.plan - b.plan || b.m.lv - a.m.lv);
   if (!rows.length) return out.replaceChildren(el("p", { textContent: `你的 ${ids.length} 只都还没喂过彩虹方块，口味还不知道。去“先养谁”挑一只先喂。` }));
-  const note = { done: "讨厌的合适，也喂满了", good: "讨厌的合适，接着喂颜色", so: "讨厌的会亏一点", bad: "想认真用它的话，先重抽再喂" };
-  out.replaceChildren(...["bad", "so", "good", "done"].flatMap(k => { const a = rows.filter(x => x.k === k); return a.length ? [el("h2", { className: TASTE_SAY[k][1], textContent: `${TASTE_SAY[k][0]} ${a.length} 只` }), el("p", { className: "hint", textContent: note[k] + "。" }), el("div", { className: "list" }, a.map(tasteRow))] : []; }),
+  const note = { done: "讨厌的合适，也喂满了", good: "讨厌的没关系，加的也对，接着喂满就行", off: "讨厌的没关系，不用重抽；但加的不是它最需要的那项，喂对的颜色能变过来", so: "讨厌的会亏一点", bad: "想认真用它的话，先重抽再喂" };
+  out.replaceChildren(...["bad", "so", "off", "good", "done"].flatMap(k => { const a = rows.filter(x => x.k === k); return a.length ? [el("h2", { className: TASTE_SAY[k][1], textContent: `${TASTE_SAY[k][0]} ${a.length} 只` }), el("p", { className: "hint", textContent: note[k] + "。" }), el("div", { className: "list" }, a.map(tasteRow))] : []; }),
     el("p", { className: "hint", textContent: `另外 ${ids.length - rows.length} 只还没喂过，口味是“???”。${rows.some(x => x.plan < 0) ? "没标“先养第几”的，是按它最疼的招式粗看的。" : ""}` }));
 }
 const blocHelp = () => el("details", { className: "fold" }, el("summary", { textContent: "口味是怎么回事" }),
