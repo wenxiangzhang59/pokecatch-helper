@@ -19,6 +19,8 @@ function tasteFeed(t, k) {
 }
 // 一直喂 k 到 +20% 要几个
 function tasteLeft(t, k) { let n = 0; while (t && Math.round(tasteUp(t.up?.[k]) * 1000) < 200 && n < 60) { t = tasteFeed(t, k); n++; } return n; }
+// 改喂 k，喂几个以后喜欢的就变成 k
+function tasteTurn(t, k) { let n = 0; while (t && n < 60 && Object.keys(t.up).some(x => x !== k && t.up[x] >= (t.up[k] || 0))) { t = tasteFeed(t, k); n++; } return n; }
 // 没逐场算过的，照最疼的那一招粗看：主要靠攻击还是特攻，另一种就是用不上的
 function mainAttack(p, hate) { // 两种差不多疼、又讨厌其中一种的，就靠另一种
   const v = [0, 0]; for (const m of MOVES[p.n].hit) { const i = m.ph ? 0 : 1; v[i] = Math.max(v[i], m.pw * m.ac * (p.types.includes(m.t) ? 1.5 : 1) * p.stats[m.ph ? 1 : 3]); }
