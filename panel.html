@@ -107,10 +107,16 @@
 <section id="shiny" hidden></section>
 
 <section id="trade" hidden>
-  <p class="lead">挑出值得换的。先在游戏里点“娱乐 → 交换”，再点下面的按钮。之后在游戏里点什么，这里会跟着更新。</p>
+  <fieldset id="swapKind" class="seg" hidden><legend hidden>换什么</legend>
+    <label><input type="radio" name="sk" value="1" checked><span>异色</span></label>
+    <label><input type="radio" name="sk" value=""><span>普通</span></label>
+  </fieldset>
+  <p class="lead" id="tradeLead">挑出值得换的。先在游戏里点“娱乐 → 交换”，再点下面的按钮。之后在游戏里点什么，这里会跟着更新。</p>
   <button id="readTrade" class="primary wide">读取交换页</button>
   <div id="follow"></div>
   <div id="mood" aria-live="polite"></div>
+  <div id="swapOut" aria-live="polite" hidden></div>
+  <div id="plainTrade">
   <fieldset id="tView" class="seg"><legend>看</legend>
     <label><input type="radio" name="tv" value="all" checked><span>全部挂单</span></label>
     <label><input type="radio" name="tv" value="pick"><span>点开的这只</span></label>
@@ -135,6 +141,7 @@
     </div>
     <div id="verdict" aria-live="polite"></div>
   </details>
+  </div>
   <details class="fold"><summary>交换规则</summary>
     <table>
       <tr><th>稀有度</th><th>普通手续费</th><th>异色手续费</th><th>异色每天</th></tr>
@@ -230,6 +237,7 @@
 <script src="panel/shared.js"></script>
 <script src="panel/team.js"></script>
 <script src="panel/trade.js"></script>
+<script src="panel/swap.js"></script>
 <script src="panel/dex.js"></script>
 <script src="panel/remind.js"></script>
 <script src="panel/hunt.js"></script>

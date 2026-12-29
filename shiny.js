@@ -22,3 +22,24 @@ function shinyWays(miss, held) {
   for (const k of ["egg", "none"]) out[k] = [...out[k].values()].map(x => ({ ...x, gain: most(x.root, new Set(x.miss)) }));
   out.egg.sort((a, b) => b.gain - a.gain || a.root.id - b.root.id); return out;
 }
+
+// ---------- 异色交换 ----------
+// 稀有度：0 常见 1 少见 2 稀有 3 传说。异色只能换同一档的
+const TIERS = ["常见", "少见", "稀有", "传说"], TIER_RAW = "2222222220110110110101010101011011010101010110101010101010101101201101101011010101001010112012001010101012210111201010101122222102221222222222233322233222222222010101011010000201012101110110010012201001001202011222001010110102102101200122220233322233322222222201010111101101101011121101222011011010001110120101111100101010100100110101001101010122222221010111100101101110222222333333333322222222201101010110122220110100111011010111011010100012222112010101101201112112221221122111233333333333333322222222201011011212120101101011012220111111111101101010011012010100122220122010110112201101201010120101011112010112220120101210101212121022222333333333333222222222010110111211212011011122222121201120122222222222201121212333333", tierOf = p => +TIER_RAW[p.id - 1] || 0;
+const NO_SWAP = new Set([DITTO, ...SHINY_SKIP]), swapOk = p => p && !p.legend && !NO_SWAP.has(p.id);
+// 手上有这些异色时，这一家里还缺的有哪几只弄得到：能养上去的，和能孵的
+function shinyReach(family, held, miss) {
+  const kin = held.filter(q => q.family === family), lack = miss.filter(p => p.family === family); if (!kin.length) return [];
+  const up = p => { for (let q = p; q; q = byId.get(q.from)) if (kin.includes(q)) return true; return false; };
+  return lack.map(p => ({ p, by: up(p) ? "grow" : kin.some(canEgg) ? "egg" : "" })).filter(x => x.by);
+}
+// 换到 p 值多少：now 它本身就是缺的；fresh 有了它才弄得到的；not 本来就能自己弄到的
+function swapGain(p, held, miss) {
+  const now = miss.includes(p), before = shinyReach(p.family, held, miss).map(x => x.p), after = shinyReach(p.family, [...held, p], miss).map(x => x.p);
+  const fresh = after.filter(q => !before.includes(q)), quick = now && before.includes(p); return { now, fresh, quick, score: fresh.length * 10 + (now ? 4 : 0) + (fresh.length ? tierOf(p) * 3 : 0) };
+}
+// 换走一只 q 亏多少：lost 以后补不了的；slow 本来养上去就行、以后要孵的
+function swapLoss(q, held, miss) {
+  const i = held.indexOf(q), rest = held.filter((_, k) => k !== i), a = shinyReach(q.family, held, miss), b = shinyReach(q.family, rest, miss);
+  const lost = a.filter(x => !b.some(y => y.p === x.p)).map(x => x.p), slow = a.filter(x => x.by === "grow" && b.some(y => y.p === x.p && y.by === "egg")).map(x => x.p); return { lost, slow, more: rest.includes(q), cost: lost.length * 10 + slow.length * 3 };
+}

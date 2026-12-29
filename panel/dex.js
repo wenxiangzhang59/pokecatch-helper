@@ -33,6 +33,16 @@ function whereNode(p) {
 }
 const needTag = (p, q) => { const t = evoNeeds(p, q); return t ? `${q.name}${t}。` : ""; };
 function showDex(p) { if (p.mega) p = byId.get(p.base); if (pageNow !== "dex") { openPage("dex"); dexDirect = true; } $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
+// 收集时想知道的：图鉴登记了没、异色怎么来、神兽在哪抓
+function collectNode(p) {
+  const h = huntInfo(); if (!h) return null; const row = (k, v, btn) => el("p", {}, el("b", { textContent: k + "：" }), v, btn || null), link = (t, f) => el("button", { className: "inline", textContent: t, onclick: f });
+  if (p.legend) { const z = zoneRows().find(x => x.z.id === p.id); return el("div", { className: "note", id: "collect" }, row("神兽", state.dex.includes(p.id) ? "抓到过了。" : z ? z.open ? "现在就能去抓。" : `还不能去，${z.needs?.find(n => n.have < n.need)?.t || "条件没齐"}。` : "没有固定的地方。", z ? link("看怎么抓", () => huntFor(p.id)) : null)); }
+  const got = shinyBase(h.shiny), held = shinyBase(h.held), boss = raidToday(), lines = [row("普通", state.dex.includes(p.id) ? "图鉴登记过了。" : "图鉴里还没有。")];
+  if (got.includes(p.id)) lines.push(row("异色", "已经集到了。")); else if (SHINY_SKIP.has(p.id)) lines.push(row("异色", "这一只不算在异色图鉴里。"));
+  else { const w = shinyWays([p], held), g = w.grow[0], e = w.egg[0]; lines.push(row("异色", boss?.id === p.id && !boss.done ? "还缺，今天的团体战就是它。" : g ? `还缺。把手上的异色${g.from.name}养上去就有。` : e ? `还缺。家里有异色${e.kin[0].name}，和百变怪一起能孵。` : "还缺，这一家一只异色都没有。先靠团体战、交换或野外碰。", boss?.id === p.id && !boss.done ? link("看怎么打", () => shinyFor("raid")) : null)); }
+  if (swapOk(p)) { const b = state.sBook?.board.find(x => x[0] === p.id); lines.push(row("交换", `稀有度是${TIERS[tierOf(p)]}，异色只能换同一档的。${b && Date.now() - state.sBook.at < 36e5 ? `上次看公告板有 ${b[1]} 单异色。` : ""}`)); }
+  return el("div", { className: "note", id: "collect" }, lines);
+}
 let dexTop = 0, dexAll = false, dexDirect = false; // 从列表点进去之前滚到哪了；我的宝可梦是否全部展开；从别的页直接点过来的（用最上面的返回，不用再回列表）
 function dexTile(p, note, kind) {
   return el("button", { className: kind || "", onclick: () => { dexTop = scrollY; showDex(p); } }, pic(p), el("span", { textContent: p.name }), badges(p.types), note ? el("small", { textContent: note }) : null);
@@ -109,7 +119,7 @@ function renderDex() {
       kv("打谁疼", badges(strongVs(p))), kv("特别怕（4 倍）", badges(d.x4)), kv("怕（2 倍）", badges(d.x2)), kv("抗打", badges(d.half)), kv("完全免疫", badges(d.zero)),
       kv("进化家族", chain.flatMap(([n, k], i) => [i ? (k ? " → " : " / ") : "", n === p ? el("b", { textContent: n.name }) : el("a", { href: "#", textContent: n.name, onclick: e => { e.preventDefault(); showDex(n); } }), n.trade ? "（交换进化）" : "", k && evoNeed(n) ? `（${n.party ? "" : n.item ? "" : `Lv.${n.minLv}，`}${evoNeed(n).replace(/（.*）/, "")}）` : ""])),
       kv("我的盒子", haveTag(p))),
-    versus(p)?.node, longNode(p), whereNode(p),
+    modeNow() === "hunt" ? collectNode(p) : versus(p)?.node, longNode(p), whereNode(p),
     el("a", { href: `https://wiki.52poke.com/wiki/${encodeURIComponent(p.name)}`, target: "_blank", rel: "noreferrer", textContent: "看图片和详细资料（神奇宝贝百科）" })));
 }
 $("#q").oninput = () => { dexDirect = false; renderDex(); };

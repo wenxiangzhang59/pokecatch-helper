@@ -77,6 +77,7 @@ function keepPairs(g) {
 const pairList = () => [...pairs.keys()].map(k => { const [a, b, c] = k.split("|").map(Number); return [a, b, 1, c]; });
 // auto：跟着游戏画面自己更新的那种，不弹提示、不换页
 async function readTrades(auto = false) {
+  if (swapOn()) return readSwap(auto);
   const g = await readPage("#readTrade", ["trade"]); if (!g) return false;
   book = null; try { const [x] = await chrome.scripting.executeScript({ target: { tabId: g.tab }, func: collectBook }); book = x?.result || null; } catch (e) { console.warn(e); }
   // 剪影不带异色标记：看“你交出…”那边是不是异色

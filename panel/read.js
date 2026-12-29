@@ -47,7 +47,7 @@ function collectGame() {
   // “你交出…”：选了哪一只（公告板只剩它能换到的）；没选时，列表上写着你的每一只有几人想要
   const set = all("#ot-give.set")[0], give = set && idOf(set) ? { id: idOf(set), shiny: !!set.querySelector(".shiny-ico") } : null;
   const wanted = [...document.querySelectorAll("#ot-give .ot-gdd .ot-grow:not(.fav)")].map(e => ({ id: e.dataset.id, shiny: !!e.querySelector(".shiny-ico"), n: +(txt(e.querySelector(".ot-sp-can")).match(/\d+/) || [0])[0] }));
-  const picking = all(".ot-pickdlg").length > 0, species = all(".ot-cell.ot-sp").map((e, i) => ({ at: i + 1, pos: cellAt.get(e), get: side(e.querySelector(".ot-box.get")), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
+  const picking = all(".ot-pickdlg").length > 0, species = all(".ot-cell.ot-sp").map((e, i) => ({ at: i + 1, pos: cellAt.get(e), get: ((b, k) => b && { ...b, shiny: b.shiny || /:1$/.test(k) })(side(e.querySelector(".ot-box.get")), e.dataset.k || ""), note: txt(e.querySelector(".ot-cell-s")), can: e.classList.contains("can") || !!e.querySelector(".ot-box.have") })).filter(o => o.get);
   const scr = document.querySelector(".screen.active");
   const page = { titled: document.body.classList.contains("titled"), id: scr ? scr.id.replace("screen-", "") : "", name: txt(document.querySelector("#tabs [data-screen].active .l")) };
   // 交换页上写着的行情标签：m0 冷清、m1 平稳、m2 活跃、m3 火爆
@@ -81,7 +81,7 @@ function collectSave(evoItems, keyItems = []) {
         ...(() => { const f = b => Object.fromEntries(["taste-spicy", "taste-sour", "taste-dry", "taste-bitter", "taste-sweet", "mystery-candy"].map(k => [k, num(b?.[k])])); return { bag: f(s.items), other: s.link ? f(s.link.stash?.items) : null }; })(),
         foe: (() => { try { const b = JSON.parse(localStorage.getItem("pokecatch.dayfile"))?.bloc; return b?.day ? { day: b.day, id: +b.boss, taste: String(b.taste) } : null; } catch { return null; } })(),
         played: s.bloc?.played || "", runs: num(s.bloc?.runs ?? (s.bloc?.played ? 1 : 0)), last: s.bloc?.last ? { day: s.bloc.last.day, step: num(s.bloc.last.step), g: num(s.bloc.last.got), rb: num(s.bloc.last.rb) } : null, team: (s.eventTeams?.bloc || []).map(String).slice(0, 10) },
-      hunt: { own: [...new Set(list.map(m => +m.id))], tries: { ...s.legTries }, doors: Object.keys(s.zoneDoors || {}).filter(k => s.zoneDoors[k]), badges: s.adv?.badges || [], ko: num(s.stats?.ko), tally: Object.fromEntries(Object.entries(s.stats?.byReg || {}).map(([k, v]) => [k, num(v?.trainers)])), eggs: Number.isFinite(s.adv?.questFrom?.["legend:716"]) ? Math.max(0, num(s.stats?.hatched) - s.adv.questFrom["legend:716"]) : 0,
+      hunt: { fav: mons.filter(m => m?.shiny && m.fav).map(m => String(m.uid)), own: [...new Set(list.map(m => +m.id))], tries: { ...s.legTries }, doors: Object.keys(s.zoneDoors || {}).filter(k => s.zoneDoors[k]), badges: s.adv?.badges || [], ko: num(s.stats?.ko), tally: Object.fromEntries(Object.entries(s.stats?.byReg || {}).map(([k, v]) => [k, num(v?.trainers)])), eggs: Number.isFinite(s.adv?.questFrom?.["legend:716"]) ? Math.max(0, num(s.stats?.hatched) - s.adv.questFrom["legend:716"]) : 0,
         elite: Object.fromEntries(Object.entries(s.elite || {}).map(([k, v]) => [k, num(v?.r ? v.r.t : v?.t)])), keys: Object.fromEntries(keyItems.map(k => [k, num(s.items?.[k]) + num(s.link?.stash?.items?.[k])])),
         // 异色图鉴、今天的团体战、培育屋。蛋只带回来是谁、几点能开，不看也不猜里面是不是异色
         shiny: Object.keys(s.dex || {}).filter(k => s.dex[k]?.shiny).map(Number), held: [...new Set(list.filter(m => m.shiny).map(m => +m.id))],
@@ -105,7 +105,7 @@ function peekTrade() {
 // wants：想要我手上宝可梦的挂单 [得到谁, 给谁, 几单, 异色]，在交换页点过“你交出…”搜索框才有，15 分钟内有效
 // open：最近 5 分钟点开过的宝可梦，每条挂单要什么 [得到谁, 给谁, 几单, 异色]
 function collectBook() {
-  const out = { wants: [], wantsAt: [0, 0], open: [], openAt: 0 }, now = Date.now(), read = head => Object.keys(localStorage).filter(k => k.startsWith(head)).map(k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } });
+  const out = { wants: [], wantsAt: [0, 0], open: [], openAt: 0, board: [], boardAt: 0, deals: [] }, now = Date.now(), read = head => Object.keys(localStorage).filter(k => k.startsWith(head)).map(k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } });
   for (const box of read("pokecatch-trades-w-")) for (const [k, v] of Object.entries(box)) {
     const shiny = k.endsWith(":1") ? 1 : 0; if (!Array.isArray(v?.rows) || !(now - v.at < 15 * 60000)) continue;
     for (const x of v.rows) if (x?.[2] > 0) out.wants.push([+x[0], +x[1], +x[2], shiny]); out.wantsAt[shiny] = Math.max(out.wantsAt[shiny], v.at);
@@ -113,8 +113,12 @@ function collectBook() {
   for (const box of read("pokecatch-trades-sh-")) for (const [k, v] of Object.entries(box)) {
     if (!Array.isArray(v?.offers) || !(now - v.at < 5 * 60000)) continue; const n = {};
     for (const o of v.offers) if (o && !(new Date(o.expires_at) <= now)) n[o.want_id] = (n[o.want_id] || 0) + 1;
-    for (const id in n) out.open.push([parseInt(k), +id, n[id], k.endsWith(":1") ? 1 : 0]); out.openAt = Math.max(out.openAt, v.at);
+    // 异色单里有的不指定要谁，写的是“任意一只他缺的”，这时带上他已经有的那些编号
+    if (k.endsWith(":1")) for (const o of v.offers) if (o && !(new Date(o.expires_at) <= now)) out.deals.push({ get: parseInt(k), want: +o.want_id || 0, have: +o.want_id ? [] : (o.have || []).map(Number) });
+    for (const id in n) if (+id) out.open.push([parseInt(k), +id, n[id], k.endsWith(":1") ? 1 : 0]); out.openAt = Math.max(out.openAt, v.at);
   }
+  // 整块公告板上的异色：[谁, 几单, 其中你现在换得了几单]
+  for (const v of read("pokecatch-trades-sp-")) if (Array.isArray(v.species) && now - v.at < 60 * 60000) { for (const x of v.species) if (x?.[1] && +x[2] > 0) out.board.push([+x[0], +x[2], +x[3] || 0]); out.boardAt = Math.max(out.boardAt, v.at); }
   return out;
 }
 // 读之前先看游戏停在哪一页，不对就在按钮下面说清楚该去哪

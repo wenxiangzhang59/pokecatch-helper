@@ -8,7 +8,7 @@ async function checkGame() {
   if (now !== gameOpen) { gameOpen = now; renderGuide(); }
 }
 function renderGuide() {
-  const hunt = modeNow() === "hunt"; $("#guideLead").textContent = hunt ? "通关以后用的。先点右上角“读取游戏”，再看这四页：“今天”是今天该做的事，“神兽”挑一只去抓，“方块”看每天的方块首领和先喂谁，“异色”看团体战、还缺谁和培育屋。只看不改，也不会替你点游戏。" : "小参谋会读你的游戏存档，帮你挑队伍、挑交换。只看不改，也不会替你点游戏。跟着下面做一遍就会用了。";
+  const hunt = modeNow() === "hunt"; $("#guideLead").textContent = hunt ? "通关以后用的。先点右上角“读取游戏”，再看这四页：“今天”是今天该做的事，“神兽”挑一只去抓，“方块”看每天的方块首领和先喂谁，“异色”看团体战、还缺谁和培育屋。想用多出来的异色去换缺的，看“交换”；想查某一只，看“速查”。只看不改，也不会替你点游戏。" : "小参谋会读你的游戏存档，帮你挑队伍、挑交换。只看不改，也不会替你点游戏。跟着下面做一遍就会用了。";
   if (hunt) return $("#steps").replaceChildren();
   const boxN = Object.keys(state.box).length;
   const steps = [
@@ -30,7 +30,7 @@ function renderGuide() {
 $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
   state.berries.forEach(b => { b.end = 0; delete b.qty; });
-  Object.assign(state, { mons: {}, bloc: null, feed: null, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, candy: "all", keepSix: false, afk: null, xpRate: 1, track: null, seen: null, buddy: null, hunt: null, link: null, huntId: 0, huntGoal: 0, huntPlans: [], diary: null, modeAsk: false }); scheduleAfk();
+  Object.assign(state, { mons: {}, bloc: null, feed: null, sBook: null, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, candy: "all", keepSix: false, afk: null, xpRate: 1, track: null, seen: null, buddy: null, hunt: null, link: null, huntId: 0, huntGoal: 0, huntPlans: [], diary: null, modeAsk: false }); scheduleAfk();
   rebuildBox(); tradeRows = []; pairs.clear(); asked.clear(); wantMe = null; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";
