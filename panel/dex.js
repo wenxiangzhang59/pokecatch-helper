@@ -33,10 +33,21 @@ function whereNode(p) {
 }
 const needTag = (p, q) => { const t = evoNeeds(p, q); return t ? `${q.name}${t}。` : ""; };
 function showDex(p) { if (p.mega) p = byId.get(p.base); if (pageNow !== "dex") { openPage("dex"); dexDirect = true; } $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
+// 神兽和它待的地方：开没开、还差什么。推图、收集两种模式都能看，也能按地名搜
+const zonesOf = p => zoneRows().filter(r => r.z.base === p.id || r.z.id === p.id);
+function zoneNote(r) {
+  const z = r.z; return el("div", { className: "note zoneNote" }, el("p", {}, el("b", { textContent: z.roam ? z.name : `${z.at}：${z.name}` }), el("small", { textContent: `　${z.roam ? placeOf(z) : z.reg}` })),
+    r.own ? el("p", { className: "good", textContent: "已经有了。" }) : r.open ? el("p", { className: "good", textContent: `现在就能去。${whenNote(z)}` }) : [el("p", { className: "mid", textContent: "还没开放，还差：" }), needList(r.needs)], el("button", { textContent: r.own || r.open ? "看怎么抓" : "看它的详情和配队", onclick: () => huntFor(z.id) }));
+}
+function regionZones(region) {
+  const rows = zoneRows().filter(r => r.z.reg === region); if (!rows.length) return null;
+  const rank = r => r.own ? 2 : r.open ? 0 : 1, brief = r => r.own ? "已经有了" : r.open ? "现在就能去" : `差：${r.left.map(n => n.t + (n.need > 1 ? ` ${n.have.toLocaleString()}/${n.need.toLocaleString()}` : "") + (n.miss?.length && n.miss.length <= 4 ? `，缺${n.miss.map(i => byId.get(i)?.name || zoneOf(i)?.name || i).join("、")}` : "")).join("；")}`;
+  return el("details", { className: "fold", id: "regionZones" }, el("summary", { textContent: `${region}的神兽和特殊地点（已有 ${rows.filter(r => r.own).length} / ${rows.length}）` }), el("div", { className: "list" }, rows.sort((a, b) => rank(a) - rank(b) || b.near - a.near).map(r => el("button", { className: "lrow", onclick: () => huntFor(r.z.id) }, pic(r.z.p), el("span", { className: "main" }, el("b", { textContent: r.z.name }), el("small", { textContent: r.z.roam ? placeOf(r.z) : r.z.at }), el("small", { className: r.own || r.open ? "good" : "mid", textContent: brief(r) })), el("span", { className: "arrow", textContent: "›" })))));
+}
 // 收集时想知道的：图鉴登记了没、异色怎么来、神兽在哪抓
 function collectNode(p) {
   const h = huntInfo(); if (!h) return null; const row = (k, v, btn) => el("p", {}, el("b", { textContent: k + "：" }), v, btn || null), link = (t, f) => el("button", { className: "inline", textContent: t, onclick: f });
-  if (p.legend) { const z = zoneRows().find(x => x.z.id === p.id); return el("div", { className: "note", id: "collect" }, row("神兽", state.dex.includes(p.id) ? "抓到过了。" : z ? z.open ? "现在就能去抓。" : `还不能去，${z.needs?.find(n => n.have < n.need)?.t || "条件没齐"}。` : "没有固定的地方。", z ? link("看怎么抓", () => huntFor(p.id)) : null)); }
+  if (p.legend) { const zs = zonesOf(p); if (zs.length) return el("div", { id: "collect" }, zs.map(zoneNote)); const z = zoneRows().find(x => x.z.id === p.id); return el("div", { className: "note", id: "collect" }, row("神兽", state.dex.includes(p.id) ? "抓到过了。" : z ? z.open ? "现在就能去抓。" : `还不能去，${z.needs?.find(n => n.have < n.need)?.t || "条件没齐"}。` : "没有固定的地方。", z ? link("看怎么抓", () => huntFor(p.id)) : null)); }
   const got = shinyBase(h.shiny), held = shinyBase(h.held), boss = raidToday(), lines = [row("普通", state.dex.includes(p.id) ? "图鉴登记过了。" : "图鉴里还没有。")];
   if (got.includes(p.id)) lines.push(row("异色", "已经集到了。")); else if (SHINY_SKIP.has(p.id)) lines.push(row("异色", "这一只不算在异色图鉴里。"));
   else { const w = shinyWays([p], held), g = w.grow[0], e = w.egg[0]; lines.push(row("异色", boss?.id === p.id && !boss.done ? "还缺，今天的团体战就是它。" : g ? `还缺。把手上的异色${g.from.name}养上去就有。` : e ? `还缺。家里有异色${e.kin[0].name}，和百变怪一起能孵。` : "还缺，这一家一只异色都没有。先靠团体战、交换或野外碰。", boss?.id === p.id && !boss.done ? link("看怎么打", () => shinyFor("raid")) : null)); }
@@ -60,23 +71,23 @@ function wildByChapter(region) {
 }
 const haveIds = () => new Set([...Object.keys(state.box), ...Object.keys(state.locked), ...state.team.map(m => m.id), ...Object.values(state.mons).map(m => m.id)].map(Number));
 function drawRegion(out) {
-  const region = dexRegion || (REGIONS.includes(state.region) ? state.region : REGIONS[0]), now = region === state.region ? chapterNow() : 0, wild = wildByChapter(region), have = haveIds(), kin = new Set([...have].map(id => byId.get(id)?.family)); // kin：同一家族里有任何一只就算有
+  const region = dexRegion || (REGIONS.includes(state.region) ? state.region : REGIONS[0]), now = region === state.region ? chapterNow() : 0, wild = wildByChapter(region), have = haveIds(), kin = new Set([...have].map(id => byId.get(id)?.family)), reg = modeNow() === "hunt" && huntInfo() ? new Set(state.dex) : null, had = p => reg ? reg.has(p.id) : kin.has(p.family); // 推图时同一家族里有任何一只就算有；收集时看图鉴登记没登记
   const bosses = no => LEADERS.filter(l => l[0] === region && l[3] === no), nameOfBoss = l => l[1].replace(/^\d+ /, "");
   const body = no => {
-    const ls = bosses(no), ws = wild[no] || [], got = x => kin.has(x.p.family), pick = state.dexOwn || "all", seen = ws.filter(x => pick === "all" || (pick === "yes") === got(x)), n = ws.filter(got).length;
+    const ls = bosses(no), ws = wild[no] || [], got = x => had(x.p), pick = state.dexOwn || "all", seen = ws.filter(x => pick === "all" || (pick === "yes") === got(x)), n = ws.filter(got).length;
     // 筛选也当图例：颜色和卡片底色一样
-    const own = el("fieldset", { className: "seg", id: "dexOwn", onchange: e => { state.dexOwn = e.target.value; save(); drawDexPick(); $(`#dexOwn [value=${state.dexOwn}]`).focus(); } }, [["all", "全部", ws.length], ["no", "还没有", ws.length - n], ["yes", "已有", n]].map(([v, t, k]) => el("label", {}, el("input", { type: "radio", name: "dexown", value: v, checked: v === pick }), el("span", {}, v === "all" ? null : el("i", { className: `key ${v}` }), `${t} ${k}`))));
+    const own = el("fieldset", { className: "seg", id: "dexOwn", onchange: e => { state.dexOwn = e.target.value; save(); drawDexPick(); $(`#dexOwn [value=${state.dexOwn}]`).focus(); } }, [["all", "全部", ws.length], ["no", reg ? "没登记" : "还没有", ws.length - n], ["yes", reg ? "登记过" : "已有", n]].map(([v, t, k]) => el("label", {}, el("input", { type: "radio", name: "dexown", value: v, checked: v === pick }), el("span", {}, v === "all" ? null : el("i", { className: `key ${v}` }), `${t} ${k}`))));
     return [...ls.flatMap(l => [el("h3", { textContent: ls.length > 1 ? `${nameOfBoss(l)}的队伍` : "守关的队伍" }), dexTiles(foesOf(l).filter((f, i, a) => a.findIndex(x => x.p === f.p) === i).map(f => [f.p, `Lv.${f.lv}`, "boss"]))]),
       ws.length ? el("h3", { textContent: "野生的，写着平均多久能抓到" }) : el("p", { className: "hint", textContent: "这一章没有野生宝可梦。" }),
-      ws.length ? own : null, ws.length && !seen.length ? el("p", { className: "hint", textContent: pick === "no" ? "这一章的你都有了。" : "这一章的你一只都还没有。" }) : null,
-      seen.length ? dexTiles(seen.map(x => [x.p, [longText(x.ms), x.any ? "" : x.when[0] ? onlyWhen(x.when[0][0]) : "", have.has(x.p.id) ? "✓ 你有" : kin.has(x.p.family) ? "✓ 有同家族的" : "还没有"].filter(Boolean).join("\n"), kin.has(x.p.family) ? "own" : ""])) : null].filter(Boolean);
+      ws.length ? own : null, ws.length && !seen.length ? el("p", { className: "hint", textContent: pick === "no" ? reg ? "这一章的图鉴都登记过了。" : "这一章的你都有了。" : "这一章的你一只都还没有。" }) : null,
+      seen.length ? dexTiles(seen.map(x => [x.p, [longText(x.ms), x.any ? "" : x.when[0] ? onlyWhen(x.when[0][0]) : "", reg ? had(x.p) ? "✓ 登记过" : "图鉴没登记" : have.has(x.p.id) ? "✓ 你有" : kin.has(x.p.family) ? "✓ 有同家族的" : "还没有"].filter(Boolean).join("\n"), had(x.p) ? "own" : ""])) : null].filter(Boolean);
   };
   const total = CHAPTERS[region], no = dexChap || now || 1, ls = bosses(no);
-  const chip = n => { const miss = (wild[n] || []).filter(x => !kin.has(x.p.family)).length;
-    return el("button", { className: (n === no ? "on" : "") + (n === now ? " now" : "") + (miss ? " miss" : ""), title: [n === now && "正在打", miss && `还有 ${miss} 种你没有`].filter(Boolean).join("，"), ariaPressed: String(n === no), textContent: n, onclick: () => { dexChap = n; drawDexPick(); $("#dexChaps .on").focus(); } }); };
+  const chip = n => { const miss = (wild[n] || []).filter(x => !had(x.p)).length;
+    return el("button", { className: (n === no ? "on" : "") + (n === now ? " now" : "") + (miss ? " miss" : ""), title: [n === now && "正在打", miss && `还有 ${miss} 种${reg ? "没登记" : "你没有"}`].filter(Boolean).join("，"), ariaPressed: String(n === no), textContent: n, onclick: () => { dexChap = n; drawDexPick(); $("#dexChaps .on").focus(); } }); };
   const pick = el("select", { id: "dexRegion", onchange: e => { dexRegion = e.target.value === state.region ? null : e.target.value; dexChap = 0; drawDexPick(); } }, REGIONS.map(r => el("option", { value: r, textContent: r + (r === state.region ? "（正在打）" : ""), selected: r === region })));
-  out.replaceChildren(el("div", { className: "pickRegion" }, pick, el("small", {}, now ? [el("i", { className: "keyNow" }), "正在打　"] : "", el("i", { className: "keyMiss" }), "还有你没有的")),
-    el("div", { id: "dexChaps" }, Array.from({ length: total }, (_, i) => chip(i + 1))),
+  out.replaceChildren(el("div", { className: "pickRegion" }, pick, el("small", {}, now ? [el("i", { className: "keyNow" }), "正在打　"] : "", el("i", { className: "keyMiss" }), reg ? "还有没登记的" : "还有你没有的")),
+    el("div", { id: "dexChaps" }, Array.from({ length: total }, (_, i) => chip(i + 1))), regionZones(region) || "",
     el("h2", { id: "chapName" }, `第${no}章${ls.length ? ` ${ls.map(nameOfBoss).join("、")}` : ""}`, no === now ? el("span", { className: "tag have-yes", textContent: "正在打" }) : null), ...body(no));
 }
 // 不知道名字时：按“这一地区每一章”和“我有的”列出来点
@@ -86,7 +97,8 @@ function drawDexPick() {
   $("#dexView").hidden = !!typed;
   if (typed) { // 只记得一两个字
     const s = norm(typed), hits = DEX.filter(p => p.name.includes(typed) || p.tw.includes(typed) || (s.length > 1 && norm(p.en).includes(s))).sort((a, b) => !!state.box[b.id] - !!state.box[a.id] || a.id - b.id);
-    return out.replaceChildren(hits.length ? el("p", { className: "hint", textContent: `名字里有“${typed}”的 ${hits.length} 只${hits.length > 60 ? "，先列 60 只" : ""}：` }) : el("p", { textContent: `没有名字里带“${typed}”的，换个字试试。` }), dexTiles(hits.slice(0, 60).map(p => [p, state.box[p.id] ? "你有" : ""])));
+    const spots = zoneRows().filter(r => r.z.at?.includes(typed)); if (spots.length && !hits.length) return out.replaceChildren(...spots.slice(0, 8).map(zoneNote));
+    return out.replaceChildren(...spots.slice(0, 4).map(zoneNote), hits.length ? el("p", { className: "hint", textContent: `名字里有“${typed}”的 ${hits.length} 只${hits.length > 60 ? "，先列 60 只" : ""}：` }) : el("p", { textContent: `没有名字里带“${typed}”的，换个字试试。` }), dexTiles(hits.slice(0, 60).map(p => [p, state.box[p.id] ? "你有" : ""])));
   }
   if (state.dexView === "here") return drawRegion(out);
   if (modeNow() === "hunt" && huntInfo() && Object.keys(state.mons).length) return drawRoster(out);
@@ -120,7 +132,7 @@ function renderDex() {
       kv("打谁疼", badges(strongVs(p))), kv("特别怕（4 倍）", badges(d.x4)), kv("怕（2 倍）", badges(d.x2)), kv("抗打", badges(d.half)), kv("完全免疫", badges(d.zero)),
       kv("进化家族", chain.flatMap(([n, k], i) => [i ? (k ? " → " : " / ") : "", n === p ? el("b", { textContent: n.name }) : el("a", { href: "#", textContent: n.name, onclick: e => { e.preventDefault(); showDex(n); } }), n.trade ? "（交换进化）" : "", k && evoNeed(n) ? `（${n.party ? "" : n.item ? "" : `Lv.${n.minLv}，`}${evoNeed(n).replace(/（.*）/, "")}）` : ""])),
       kv("我的盒子", haveTag(p))),
-    modeNow() === "hunt" ? collectNode(p) : versus(p)?.node, minesNode(p), longNode(p), whereNode(p),
+    modeNow() === "hunt" ? collectNode(p) : versus(p)?.node, p.legend && modeNow() !== "hunt" ? zonesOf(p).map(zoneNote) : null, minesNode(p), longNode(p), whereNode(p),
     el("a", { href: `https://wiki.52poke.com/wiki/${encodeURIComponent(p.name)}`, target: "_blank", rel: "noreferrer", textContent: "看图片和详细资料（神奇宝贝百科）" })));
 }
 $("#q").oninput = () => { dexDirect = false; renderDex(); };
