@@ -23,7 +23,7 @@ def moves(i,burst):
         fx=[FX[v['effect']],round(v['chance']*100)] if v.get('effect') in FX else []
         if v['power']>0:
             if k==burst:at=len(out)
-            out.append([T(v['type']),1 if v['cat']=='phys' else 0,round(v['power'],2),round(v['accuracy'],3)]+fx)
+            out.append([T(v['type']),1 if v['cat']=='phys' else 0,round(v['power'],2),round(v['accuracy'],3)]+(fx or ([None,0] if v.get('vary') else []))+([v['vary']] if v.get('vary') else []))
         elif fx:st.append(fx+[T(v['type'])])
     return out,at,st
 Z=[]
@@ -36,5 +36,5 @@ for z in m['zones']+[x for x in m['extraZones'] if x.get('roam')]:
     Z.append(dict(id=i,base=base,name=name,at=where,reg=REG[z['region']],hp=z['hp'],pw=z['power'],lv=z.get('level',100),w=w,when=WHEN.get(i,''),path=[[round(w,2),lo,ids[0] if len(set(ids))==1 else ids] for w,lo,ids in wild['zones'].get(str(i),{}).get('pick',[])],roam=roam,need=C.get(i,[]),types=[T(x) for x in s['types']],stats=[s['base'][k] for k in('hp','atk','def','spa','spd','spe')],burst=at,hit=mv,cast=st))
 assert len(Z)==64,len(Z)
 J=lambda x:json.dumps(x,ensure_ascii=False,separators=(',',':'))
-open('hunt.js','w',encoding='utf8').write('// 由 tools/build-hunt.py 生成：56 处神兽区域和 8 只到处跑的。hp、pw 是血量和攻击倍数；w 场地对各系招式的倍数；when：D 白天 N 晚上 F 满月夜 W 新月夜；path 打首领前那 4 场野生会遇到谁：[几率, 最低等级, 编号]，等级往上浮动 0–6\n// hit：[属性, 物理, 威力, 命中, 附带状态, 几率]，burst 是怒气满时用第几招（-1 就挑对全队最疼的）\nconst ZONES=[\n'+',\n'.join(map(J,Z))+'\n];\n')
+open('hunt.js','w',encoding='utf8').write('// 由 tools/build-hunt.py 生成：56 处神兽区域和 8 只到处跑的。hp、pw 是血量和攻击倍数；w 场地对各系招式的倍数；when：D 白天 N 晚上 F 满月夜 W 新月夜；path 打首领前那 4 场野生会遇到谁：[几率, 最低等级, 编号]，等级往上浮动 0–6\n// hit：[属性, 物理, 威力, 命中, 附带状态, 几率]，最后的字母是威力会变的招式，见 boss.js；burst 是怒气满时用第几招（-1 就挑对全队最疼的）\nconst ZONES=[\n'+',\n'.join(map(J,Z))+'\n];\n')
 print(len(Z));print([ (z['name'],z['at']) for z in Z if z['id']>721 or z['roam']])

@@ -22,7 +22,7 @@ function drawToday() {
   }
   // 2. 培育屋
   const e = eggState(h), first = e.inside.find(m => m.shiny)?.p || e.inside[0]?.p || byId.get(DITTO), full = e.full && e.ready;
-  card(first, e.ready ? `${e.ready} 个蛋能开了` : e.warn ? "放得不太对" : "正在下蛋，不用管", "培育屋", [full && "孵蛋位满了，不开就不会再下蛋。", e.warn, !e.ready && e.next && `下一个蛋 ${clock(e.next.at)} 能开。`], e.warn ? "怎么放" : "看看", () => shinyFor("egg"), !e.ready && !e.warn);
+  card(first, e.ready ? `${e.ready} 个蛋能开了` : e.warn ? "放得不太对" : "正在下蛋，不用管", "培育屋", [full && "窝满了，不开就不会再下蛋。", e.warn, !e.ready && e.next && `下一个蛋 ${clock(e.next.at)} 能开。`], e.warn ? "怎么放" : "看看", () => shinyFor("egg"), !e.ready && !e.warn);
   // 3. 正在抓的神兽
   const rows = zoneRows(), g = rows.find(r => r.z.id === state.huntGoal), see = r => () => huntFor(r.z.id), pickOne = () => { state.legendShow = "open"; state.huntId = 0; save(); switchTab("legend"); };
   if (!g) { const n = rows.filter(r => r.open && !r.own).length; card(byId.get(150), n ? "挑一只神兽来抓" : "现在能去的都有了", "神兽", [n ? `有 ${n} 只能去、你还没有。点开一只，选“就抓它”。` : "看看还没开放的里哪只最近。"], "去挑", n ? pickOne : () => { state.legendShow = "lock"; state.huntId = 0; save(); switchTab("legend"); }); }
@@ -43,7 +43,7 @@ function drawToday() {
 const HUNT_BELLS = { egg: "蛋能开了", raid: "今天的异色团体战快换了，还没抓到", zone: "想抓的神兽开门了" };
 function planHunt() {
   const h = huntInfo(), on = state.huntBell, now = Date.now(), out = []; if (!h || modeNow() !== "hunt") { state.huntPlans = []; return; }
-  const e = eggState(h); if (on.egg && !e.ready && e.next) out.push({ name: "egg", at: e.next.at, title: `培育屋有蛋能开了`, message: `${e.full ? "孵蛋位满了，不开就不会再下蛋。" : ""}开完再放着就行。` });
+  const e = eggState(h); if (on.egg && !e.ready && e.next) out.push({ name: "egg", at: e.next.at, title: `培育屋有蛋能开了`, message: `${e.full ? "窝满了，不开就不会再下蛋。" : ""}开完再放着就行。` });
   const d = h.badges.includes(BADGE.关都) ? raidToday() : null, p = d?.id && byId.get(d.id);
   if (on.raid && p && !d.done && !d.got.has(d.id)) { const z = raidZone(d.id), got = z && huntMemo.get(`raid${d.id}|${poolSign(raidPool(d, matesOf(d)))}|${poolSign(matesOf(d))}`), need = got && got.r.win > 0.005 ? raidMs(got.r, d.tried) : 3 * 36e5, at = now + parisLeft() - Math.max(1.5 * 36e5, Math.min(6 * 36e5, need * 1.3)); if (at > now) out.push({ name: "raid", at, title: `今天的异色${p.name}还没抓到`, message: `你缺这只，${clock(now + parisLeft())} 换下一只。平均要${got ? huntLong(need).replace(/^(?=\d)/, " ") : "几个小时"}，现在开始比较来得及。` }); }
   if (on.zone) for (const r of zoneRows()) if (r.open && !r.own && r.z.when && !zoneOpen(r.z) && (r.z.id === state.huntGoal || "FW".includes(r.z.when))) { const at = zoneNext(r.z); if (at) out.push({ name: `zone${r.z.id}`, at, title: `${r.z.name}那里开门了`, message: `${placeOf(r.z)}，${WHEN_TXT[r.z.when]}。${"FW".includes(r.z.when) ? "错过要再等几天。" : ""}` }); }

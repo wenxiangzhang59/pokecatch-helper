@@ -29,7 +29,7 @@ function whereNode(p) {
     src !== p && el("p", { className: "hint", textContent: `${src.name}在这些章节：` }),
     ...main.map(block), self.length && el("p", { className: "hint", textContent: `${p.name}本身：${self.join("；")}` }), other.length && el("ul", { className: "spots" }, other.map(t => el("li", {}, el("span", { textContent: t })))),
     rest.length && el("details", { className: "elsewhere" }, el("summary", { textContent: `${rest.map(g => g[0]).join("、")}（${rest.reduce((a, g) => a + g[1].length, 0)} 章）` }), ...rest.map(block)),
-    wild.length ? el("p", { className: "hint", textContent: `时间是一直在那一章里挂着，平均多久能抓到一只${src.next.length ? "（抓到它的进化型也算）" : ""}。打赢会自动投球，打倒一次约 ${Math.max(1, Math.round(catchOdds(src) * 100))}% 抓到。运气有好有坏，等两三倍时间也正常。照游戏 v0.6.35 的规则估算，别的地区要先开放才能去。` }) : null].filter(Boolean));
+    wild.length ? el("p", { className: "hint", textContent: `时间是一直在那一章里挂着，平均多久能抓到一只${src.next.length ? "（抓到它的进化型也算）" : ""}。打赢会自动投球，打倒一次约 ${Math.max(1, Math.round(catchOdds(src) * 100))}% 抓到。运气有好有坏，等两三倍时间也正常。照游戏 v0.6.40 的规则估算，别的地区要先开放才能去。` }) : null].filter(Boolean));
 }
 const needTag = (p, q) => { const t = evoNeeds(p, q); return t ? `${q.name}${t}。` : ""; };
 function showDex(p) { if (p.mega) p = byId.get(p.base); if (pageNow !== "dex") { openPage("dex"); dexDirect = true; } $("#q").value = p.name; renderDex(); scrollTo(0, 0); }
@@ -50,7 +50,7 @@ function collectNode(p) {
   if (p.legend) { const zs = zonesOf(p); if (zs.length) return el("div", { id: "collect" }, zs.map(zoneNote)); const z = zoneRows().find(x => x.z.id === p.id); return el("div", { className: "note", id: "collect" }, row("神兽", state.dex.includes(p.id) ? "抓到过了。" : z ? z.open ? "现在就能去抓。" : `还不能去，${z.needs?.find(n => n.have < n.need)?.t || "条件没齐"}。` : "没有固定的地方。", z ? link("看怎么抓", () => huntFor(p.id)) : null)); }
   const got = shinyBase(h.shiny), held = shinyBase(h.held), boss = raidToday(), lines = [row("普通", state.dex.includes(p.id) ? "图鉴登记过了。" : "图鉴里还没有。")];
   if (got.includes(p.id)) lines.push(row("异色", "已经集到了。")); else if (SHINY_SKIP.has(p.id)) lines.push(row("异色", "这一只不算在异色图鉴里。"));
-  else { const w = shinyWays([p], held), g = w.grow[0], e = w.egg[0]; lines.push(row("异色", boss?.id === p.id && !boss.done ? "还缺，今天的团体战就是它。" : g ? `还缺。把手上的异色${g.from.name}养上去就有。` : e ? `还缺。家里有异色${e.kin[0].name}，和百变怪一起能孵。` : "还缺，这一家一只异色都没有。先靠团体战、交换或野外碰。", boss?.id === p.id && !boss.done ? link("看怎么打", () => shinyFor("raid")) : null)); }
+  else { const w = shinyWays([p], held), g = w.grow[0], e = w.egg[0]; lines.push(row("异色", boss?.id === p.id && !boss.done ? "还缺，今天的团体战就是它。" : g ? `还缺。把手上的异色${g.from.name}养上去就有。` : e ? `还缺。家里有异色${e.kin[0].name}，，百变怪做辅助就能孵。` : "还缺，这一家一只异色都没有。先靠团体战、交换或野外碰。", boss?.id === p.id && !boss.done ? link("看怎么打", () => shinyFor("raid")) : null)); }
   if (swapOk(p)) { const b = state.sBook?.board.find(x => x[0] === p.id); lines.push(row("交换", `稀有度是${TIERS[tierOf(p)]}，异色只能换同一档的。${b && Date.now() - state.sBook.at < 36e5 ? `上次看公告板有 ${b[1]} 单异色。` : ""}`)); }
   return el("div", { className: "note", id: "collect" }, lines);
 }

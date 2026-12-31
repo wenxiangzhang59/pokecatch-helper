@@ -12,7 +12,7 @@ for b in sorted(m['bosses'],key=lambda b:b['id']):
         fx=[FX[v['effect']],round(v['chance']*100)] if v.get('effect') in FX else []
         if not v['power'] and not fx:continue
         if k not in ix:
-            ix[k]=len(mv);mv.append([T(v['type']),1 if v['cat']=='phys' else 0,round(v['power'],2),round(v['accuracy'],3)]+fx)
+            ix[k]=len(mv);mv.append([T(v['type']),1 if v['cat']=='phys' else 0,round(v['power'],2),round(v['accuracy'],3)]+(fx or ([None,0] if v.get('vary') else []))+([v['vary']] if v.get('vary') else []))
         out+=C[ix[k]//62]+C[ix[k]%62]
     txt.append(f"{b['id']}:{out}")
 # 第一种有场地的属性决定天气；天气对各系的倍数。首领自己的属性再乘 1.2

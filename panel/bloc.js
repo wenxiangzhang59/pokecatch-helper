@@ -54,7 +54,7 @@ function feedPool() {
   return [...best.values()];
 }
 const feedZones = () => { const r = zoneRows(), left = r.filter(x => !x.own); return (left.length ? left : r).map(x => x.z); };
-const feedSign = (pool, zones) => { let h = 7; for (const c of poolSign(pool) + zones.map(z => z.id).join()) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return h; };
+const feedSign = (pool, zones) => { let h = 7; for (const c of poolSign(pool) + zones.map(z => [z.id, z.hp, z.pw]).join()) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return h; }; // 带上血量和攻击：游戏改了神兽的数值，旧结果就要重算
 let feeding = null; // 正在算的那次：{ text, pct }
 async function runFeed() {
   const pool = feedPool(), zones = feedZones(), me = feeding = { pct: 0 }, draw = () => { const n = $("#feedNow"); if (n) { n.style.width = `${Math.round(me.pct * 100)}%`; $("#feedSay").textContent = me.pct < 0.35 ? "先看每一场最该带谁" : "再给每一只换着口味试"; } };

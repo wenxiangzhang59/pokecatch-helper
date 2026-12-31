@@ -35,7 +35,7 @@ $("#names").append(...DEX.map(p => el("option", { value: p.name, label: p.en }))
   state.team = state.team.slice(0, 6);
   rebuildBox();
   thumbs = (await chrome.storage.local.get("thumbs")).thumbs || {};
-  $("#ver").textContent = `小参谋 ${chrome.runtime.getManifest().version}，按游戏 v0.6.35 适配，核对到 v0.6.354`;
+  $("#ver").textContent = `小参谋 ${chrome.runtime.getManifest().version}，按游戏 v0.6.40 适配`;
   state.berries ??= [{ id: "exp", key: "pinap-berry", name: "经验果子（凰梨果）", end: 0 }, { id: "coin", key: "lansat-berry", name: "金币果子（兰萨果）", end: 0 }];
   for (const b of state.berries) b.key ??= { exp: "pinap-berry", coin: "lansat-berry" }[b.id]; // 旧版本存下的数据补上编号
   state.berries = state.berries.filter(b => b.key);

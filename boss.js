@@ -9,16 +9,20 @@ const zoneOf = id => ZONES.find(z => z.id === id);
 const bossStat = (z, i) => Math.floor((Math.floor(2 * z.stats[i] * z.lv / 100) + (i ? 5 : z.lv + 10)) * (z.k || 1));
 // 神兽区域里，自己的血没有平时冒险那 1.1 倍；到处跑的是在路上打，有
 const allyHp = (p, lv, road) => { const b = Math.floor((Math.floor(2 * p.stats[0] * lv / 100) + lv + 10) * (p.mul ? p.mul[0] : 1)); return p.id === 292 ? 1 : Math.floor(b * Math.min(2.5, 1 + 1.5 * lv / 100) * (road ? 1.1 : 1)); };
+// 威力会变的招式这一下是平时的几倍。me、foe 是双方剩几成血，sm、sf 是双方的异常（1 睡 2 冻 3 麻 4 灼伤 5 毒）
+// h 自己血越多越疼，c 对手血越多越疼，l 自己血越少越疼，x 对手有异常翻倍，v 对手中毒翻倍，a 自己灼伤中毒麻痹翻倍（灼伤也不减攻击），b 对手半血以下翻倍
+const LOW_HP = [[1, 200], [4, 150], [9, 100], [16, 80], [32, 40], [48, 20]];
+const varyOf = (v, me, foe, sm, sf) => v === "h" ? Math.max(0.01, me) : v === "c" ? Math.max(0.01, foe) : v === "l" ? LOW_HP.find(x => Math.floor(48 * me) <= x[0])[1] / 40 : v === "x" ? (sf ? 2 : 1) : v === "v" ? (sf === 5 ? 2 : 1) : v === "a" ? (sm === 4 ? 2 / 0.75 : sm === 3 || sm === 5 ? 2 : 1) : v === "b" ? (foe <= 0.5 ? 2 : 1) : 1;
 // 自己这一只对这个首领：打它多疼、它各招打我多疼
 function versusBoss(z, m) {
   const p = m.p, lv = m.lv, w = t => z.w[t] || 1, hurt = (L, t, ph, pw, A, D, mine, foe, gap) => ({ base: L * pw * A / D / 50, k: (mine.includes(t) ? 1.5 : 1) * w(t) * eff(t, foe) * gap, ph });
   const L = 2 * lv / 5 + 2, LB = 2 * z.lv / 5 + 2, out = [], gap = 1.06 ** (lv - z.lv);
-  for (const x of MOVES[p.n].hit) if (x.lv <= lv && eff(x.t, z.types)) { const h = hurt(L, x.t, x.ph, x.pw, stat(p, lv, x.ph ? 1 : 3), bossStat(z, x.ph ? 2 : 4), p.types, z.types, gap); out.push({ ...h, ac: x.ac, s: (h.base + 2) * h.k * x.ac, fx: x.fx, t: x.t }); }
+  for (const x of MOVES[p.n].hit) if (x.lv <= lv && eff(x.t, z.types)) { const h = hurt(L, x.t, x.ph, x.raw, stat(p, lv, x.ph ? 1 : 3), bossStat(z, x.ph ? 2 : 4), p.types, z.types, gap); out.push({ ...h, ac: x.ac, vary: x.vary, s: (h.base * varyOf(x.vary, 1, 1, 0, 0) + 2) * h.k * x.ac, fx: x.fx, t: x.t }); }
   if (!out.length) out.push({ base: L * 50 * stat(p, lv, 1) / bossStat(z, 2) / 50, k: gap, ph: true, ac: 0.98, s: 1, fx: null, t: -1 });
   const main = out.reduce((a, b) => b.s > a.s ? b : a);
-  const inc = z.hit.map(([t, ph, pw, ac, fx, fp], i) => { const h = hurt(LB, t, ph, pw, bossStat(z, ph ? 1 : 3), stat(p, lv, ph ? 2 : 4), z.types, p.types, 1 / gap); return { ...h, ac, i, t, pw, s: h.k ? (h.base + 2) * h.k * ac : 0, fx: fx && (fx === "t" || canSick(p, SICK[fx])) ? SICK[fx] : 0, fp: (fp || 0) / 100 }; });
+  const inc = z.hit.map(([t, ph, pw, ac, fx, fp, vary], i) => { const h = hurt(LB, t, ph, pw, bossStat(z, ph ? 1 : 3), stat(p, lv, ph ? 2 : 4), z.types, p.types, 1 / gap); return { ...h, ac, i, t, pw, vary, s: h.k ? (h.base * varyOf(vary, 1, 1, 0, 0) + 2) * h.k * ac : 0, fx: fx && (fx === "t" || canSick(p, SICK[fx])) ? SICK[fx] : 0, fp: (fp || 0) / 100 }; });
   const can = inc.filter(x => x.k > 0), worst = can.reduce((a, b) => !a || b.s > a.s ? b : a, null) || { base: LB * bossStat(z, 1) / stat(p, lv, 2), k: 1 / gap, ph: true, ac: 0.98, s: 1, fx: 0, pw: 50, t: -1 }, stab = can.filter(x => z.types.includes(x.t)).sort((a, b) => a.pw - b.pw), rest = can.filter(x => x !== worst).sort((a, b) => z.types.includes(a.t) - z.types.includes(b.t) || a.pw - b.pw);
-  return { hp: allyHp(p, lv, z.roam || z.raid), spe: stat(p, lv, 5), self: Math.floor((2 * lv / 5 + 2) * 40 * stat(p, lv, 1) / stat(p, lv, 2) / 50 + 2), main, out, inc, worst, back: (z.roam || z.raid ? rest[0] : stab[(stab.length - 1) >> 1] || rest[0]) || worst,
+  return { hp: allyHp(p, lv, z.roam || z.raid), spe: stat(p, lv, 5), self: Math.floor((2 * lv / 5 + 2) * 40 * stat(p, lv, 1) / stat(p, lv, 2) / 50 + 2), main, out, inc, worst, moody: out.some(x => x.vary), back: (z.roam || z.raid ? rest[0] : stab[(stab.length - 1) >> 1] || rest[0]) || worst,
     casts: MOVES[p.n].cast.filter(x => x.lv <= lv && eff(x.t, z.types)).reverse().map(x => [SICK[x.fx[0]], x.fx[1]]).filter(x => !z.types.some(t => SICK_NO[x[0]].includes(t))), hexes: z.cast.filter(x => eff(x[2], p.types)).map(([f, c]) => [SICK[f], c / 100]).filter(x => canSick(p, x[0])).reverse() };
 }
 const auraOf = t => t.reduce((a, m) => a + (m.shiny || m.bot ? 1 : Math.max(1, m.lv / 100 * 1.15 ** (m.p.rank || 0))), 0) / t.length;
@@ -51,12 +55,13 @@ function bossRate(team, z, n = 1000) {
     if (st[i] || r() >= c * (s < 4 ? Math.max(0.25, 0.6 ** tr[i]) : 1)) return; st[i] = s; age[i] = 0; nn[i] = s === 1 ? 1 + Math.floor(r() * 3) : 0; if (s < 4) tr[i]++;
   };
   const wake = () => { bs = 0; block = 3; }, modB = ph => (bs === (ph ? 4 : 5) ? 0.75 : 1), modA = (i, ph) => (st[i] === (ph ? 4 : 5) ? 0.75 : 1), softB = ph => bs === (ph ? 1 : 2) ? 1 / 0.75 : 1, softA = (i, ph) => st[i] === (ph ? 1 : 2) ? 1 / 0.75 : 1;
-  const strike = (i, h, f) => { hp[i] -= roll(h, modB(h.ph) * softA(i, h.ph), f); if (hp[i] <= 0) { hp[i] = 0; alive--; } };
+  const moodyB = z.hit.some(x => x[6]), va = (i, x) => x.vary ? varyOf(x.vary, hp[i] / A[i].hp, B / MAX, st[i], bs) : 1, vb = (i, x) => x.vary ? varyOf(x.vary, B / MAX, hp[i] / A[i].hp, bs, st[i]) : 1;
+  const strike = (i, h, f) => { hp[i] -= roll(h, modB(h.ph) * softA(i, h.ph) * vb(i, h), f); if (hp[i] <= 0) { hp[i] = 0; alive--; } };
   const back = () => { // 还手
     if (bs === 1 || bs === 2 || bs === 3 && r() < 0.2) return; rage += 6 / Math.max(1, alive);
     if (rage < BOSS_RAGE - 1e-9) { const i = live(), h = A[i].back; if (!h) return; if (!bmiss && r() > h.ac) { bmiss = 1; return; } bmiss = 0; strike(i, h, PW * 0.3); return; }
     rage = 0; let no = z.burst;
-    if (no < 0) { let top = -1; for (let k = 0; k < z.hit.length; k++) { let sum = 0; for (let i = 0; i < T; i++) if (hp[i] > 0) { const x = A[i].inc[k]; if (x.k) sum += bs >= 4 || st[i] === 1 || st[i] === 2 ? (x.base * modB(x.ph) * softA(i, x.ph) + 2) * x.k * x.ac : x.s; } if (sum > top) { top = sum; no = k; } } }
+    if (no < 0) { let top = -1; for (let k = 0; k < z.hit.length; k++) { let sum = 0; for (let i = 0; i < T; i++) if (hp[i] > 0) { const x = A[i].inc[k]; if (x.k) sum += moodyB || bs >= 4 || st[i] === 1 || st[i] === 2 ? (x.base * modB(x.ph) * softA(i, x.ph) * vb(i, x) + 2) * x.k * x.ac : x.s; } if (sum > top) { top = sum; no = k; } } }
     for (let i = 0; i < T; i++) if (hp[i] > 0) { let h = no < 0 ? A[i].worst : A[i].inc[no]; if (!h.k) { if (z.burst < 0) { bmiss = !bmiss && r() > h.ac ? 1 : 0; continue; } h = A[i].worst; if (!h) continue; } if (!bmiss && r() > h.ac) { bmiss = 1; continue; } bmiss = 0; strike(i, h, PW); }
   };
   // 首领前的 4 场野生：一次上一只，派最合适的；掉的血和中的异常都带进首领战
@@ -108,11 +113,11 @@ function bossRate(team, z, n = 1000) {
           if (s === 1) { if (age[u] < nn[u]) { age[u]++; skip = true; } else st[u] = 0; } else if (s === 2) { if (r() >= 0.2) skip = true; else st[u] = 0; } else if (s === 3) { age[u]++; if (r() < 0.25) skip = true; }
           if (!skip && cf[u] && --cf[u] > 0 && r() < 0.33) { hp[u] -= me.self; skip = true; }
           if (!skip) {
-            let h = me.main; if (st[u] || bs) { let top = 0; for (const x of me.out) { const v = (x.base * modA(u, x.ph) * softB(x.ph) + 2) * x.k * x.ac; if (v > top) { top = v; h = x; } } }
+            let h = me.main; if (st[u] || bs || me.moody) { let top = 0; for (const x of me.out) { const v = (x.base * modA(u, x.ph) * softB(x.ph) * va(u, x) + 2) * x.k * x.ac; if (v > top) { top = v; h = x; } } }
             const spell = me.casts.length ? me.casts.find(x => x[0] === 6 ? !bcf : !bs && !(block && x[0] < 3)) : null;
             if (spell && r() < 0.3) hex(spell[0], spell[1]);
             else if (!miss[u] && r() > h.ac) miss[u] = 1;
-            else { miss[u] = 0; B -= roll(h, modA(u, h.ph) * softB(h.ph), 1); dealt = true; if (B > 0) { if (bs === 2 && h.t === 9) wake(); if (h.fx) { const f = SICK[h.fx[0]]; if (f === 7 || !z.types.some(t => SICK_NO[f].includes(t))) hex(f, h.fx[1]); } } }
+            else { miss[u] = 0; B -= roll(h, modA(u, h.ph) * softB(h.ph) * va(u, h), 1); dealt = true; if (B > 0) { if (bs === 2 && h.t === 9) wake(); if (h.fx) { const f = SICK[h.fx[0]]; if (f === 7 || !z.types.some(t => SICK_NO[f].includes(t))) hex(f, h.fx[1]); } } }
           }
           if (hp[u] > 0 && B > 0) { if (st[u] >= 4) { hp[u] -= Math.max(1, Math.floor(me.hp / 8)); if (++age[u] >= 5) st[u] = 0; } else if (st[u] === 3 && age[u] >= 3) st[u] = 0; }
           if (hp[u] <= 0) { hp[u] = 0; alive--; }
@@ -123,8 +128,8 @@ function bossRate(team, z, n = 1000) {
           if (!skip && bcf && --bcf > 0 && r() < 0.33) { B -= SELF; skip = true; }
           if (!skip) {
             const i = live(), me = A[i], spell = me.hexes.length ? me.hexes.find(x => x[0] === 6 ? !cf[i] : !st[i]) : null; let h = me.worst;
-            if (h && (bs || st[i])) { let top = 0; for (const x of me.inc) if (x.k) { const v = (x.base * modB(x.ph) * softA(i, x.ph) + 2) * x.k * x.ac; if (v > top) { top = v; h = x; } } }
-            let kill = null; for (const x of me.inc) if (x.k && Math.round(Math.max(1, Math.floor((x.base * modB(x.ph) * softA(i, x.ph) + 2) * x.k * 0.85)) * NORMAL) >= hp[i] && (!kill || x.ac > kill.ac || x.ac === kill.ac && x.pw > kill.pw)) kill = x; // 打得死就挑最稳的一招
+            if (h && (bs || st[i] || moodyB)) { let top = 0; for (const x of me.inc) if (x.k) { const v = (x.base * modB(x.ph) * softA(i, x.ph) * vb(i, x) + 2) * x.k * x.ac; if (v > top) { top = v; h = x; } } }
+            let kill = null; for (const x of me.inc) if (x.k && Math.round(Math.max(1, Math.floor((x.base * modB(x.ph) * softA(i, x.ph) * vb(i, x) + 2) * x.k * 0.85)) * NORMAL) >= hp[i] && (!kill || x.ac > kill.ac || x.ac === kill.ac && x.pw > kill.pw)) kill = x; // 打得死就挑最稳的一招
             if (kill) h = kill; else if (spell && r() < 0.3) { harm(i, spell[0], spell[1]); h = null; }
             if (h) { if (!bmiss && r() > h.ac) bmiss = 1; else { bmiss = 0; strike(i, h, NORMAL); if (hp[i] > 0) { if (st[i] === 2 && h.t === 9) st[i] = 0; if (h.fx) harm(i, h.fx, h.fp); } } }
           }
