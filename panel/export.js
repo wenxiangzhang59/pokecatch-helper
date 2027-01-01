@@ -30,11 +30,23 @@ function boxForGuide() {
       autoSwitch: s.autoSwitch !== false, linkTo: s.link?.to ?? null, ...(u ? { underground: { extra, slots, best: int(u.best, 0, 1e6), ...(u.top !== undefined ? { top: int(u.top, 0, 1e6) } : {}), assignments: { road: mine(s.road), raid: [...new Set(Object.entries(obj(s.eventTeams)).flatMap(([k, t]) => k.startsWith("raid:") ? mine(t) : []))], drafts: Array.from({ length: slots }, (_, i) => mine(s.eventTeams?.["under:" + i])) } } } : {}), ...(busy ? { factoryIndices: busy } : {}) };
   } catch { return null; }
 }
+// 存档原文，一个字不改。里面有训练家名字和编号，所以只在点“复制存档”时读，放进剪贴板就算完，小参谋自己不留
+function rawSave() { try { const t = localStorage.getItem("gachamon-save-v1"); return t && /"(mons|mz)"/.test(t) ? t : null; } catch { return null; } }
+const exportSay = t => { $("#exportNote").textContent = t; };
+// 在开着的游戏页面里跑一下 func，拿到第一个有内容的
+async function fromGame(func, good) {
+  const tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || "")); if (!tabs.length) { exportSay("没找到游戏页面。先打开游戏，进到你的存档里，再点一次。"); return null; }
+  for (const t of tabs.sort((a, b) => b.active - a.active)) { let x = null; try { x = (await chrome.scripting.executeScript({ target: { tabId: t.id }, func }))[0]?.result; } catch { /* 这一页读不了就试下一页 */ } if (good(x)) return x; }
+  exportSay("没读到存档。等游戏完全打开后再点一次。"); return null;
+}
 $("#exportBox").onclick = async () => {
-  const say = t => { $("#exportNote").textContent = t; }, tabs = (await chrome.tabs.query({})).filter(t => HOSTS.test(t.url || "")); if (!tabs.length) return say("没找到游戏页面。先打开游戏，进到你的存档里，再点一次。");
-  let box = null; for (const t of tabs.sort((a, b) => b.active - a.active)) { try { box = (await chrome.scripting.executeScript({ target: { tabId: t.id }, func: boxForGuide }))[0]?.result; } catch { /* 这一页读不了就试下一页 */ } if (box?.mons.length) break; }
-  if (!box?.mons.length) return say("没读到存档。等游戏完全打开后再点一次。");
+  const box = await fromGame(boxForGuide, x => x?.mons.length); if (!box) return;
   const d = new Date(), name = `pokecatch-box-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.json`, a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(box)], { type: "application/json" })), download: name });
-  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); $("#openBox").hidden = false; say(`已导出 ${box.mons.length} 只，文件在“下载”里：${name}。在攻略站点“导入 JSON 文件”，选它就行。`);
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); $("#openBox").hidden = false; exportSay(`已导出 ${box.mons.length} 只，文件在“下载”里：${name}。在攻略站点“导入 JSON 文件”，选它就行。`);
+};
+$("#copySave").onclick = async () => {
+  const text = await fromGame(rawSave, x => !!x); if (!text) return;
+  try { await navigator.clipboard.writeText(text); } catch { const box = el("textarea", { value: text }); document.body.append(box); box.select(); const ok = document.execCommand("copy"); box.remove(); if (!ok) return exportSay("没复制成功。点一下小参谋的空白处，再点一次。"); }
+  $("#openBox").hidden = false; exportSay("存档已复制。在攻略站展开“已有 JSON 或无法使用书签”，粘贴进去，点“读取并预览”。里面有你的训练家名字和编号，别发给别人。");
 };
 $("#openBox").onclick = () => chrome.tabs.create({ url: "https://eeeeeeeedison.github.io/pokecatch-online-guide/tools/box" });
