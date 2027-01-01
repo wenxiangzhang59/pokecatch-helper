@@ -12,7 +12,7 @@ function findWay(p, h, team) {
   const line = []; for (let q = p; q; q = byId.get(q.from)) line.push(q); const from = line.slice(1).find(q => h.own.includes(q.id));
   if (from) { const path = pathTo(from, p).slice(1), item = path.find(q => q.item); return { ease: item ? 2 : 1, grow: true, text: `手上的${from.name}${item ? `用${EVO_ITEMS[item.item][0]}` : "养上去"}就有${item || !evoNeeds(from, p) ? "" : `（${evoNeeds(from, p)}）`}` }; }
   let best = null; for (const q of line) for (const c of whereChapters(q, team, state.region)) if (regOpen(c.region, h)) { const x = catchRow(c), ms = x.any ? x.ms : x.sort; if (ms < Infinity && (!best || ms < best.ms * (q === p || best.q === q ? 1 : 0.5))) best = { ms, q, c }; }
-  if (best) return { ease: best.ms < 36e5 ? 2 : best.ms < 4 * 36e5 ? 4 : best.ms < 24 * 36e5 ? 6 : 8, text: `自己抓${best.q === p ? "" : best.q.name}要${longText(best.ms)}（${best.c.region}第${best.c.chapter}章）${best.q === p ? "" : "，再养"}` };
+  if (best) return { ms: best.ms, ease: best.ms < 36e5 ? 2 : best.ms < 4 * 36e5 ? 4 : best.ms < 24 * 36e5 ? 6 : 8, text: `自己抓${best.q === p ? "" : best.q.name}要${longText(best.ms)}（${best.c.region}第${best.c.chapter}章）${best.q === p ? "" : "，再养"}` };
   const kin = h.own.map(id => byId.get(id)).find(q => q?.family === p.family && canEgg(q)); if (kin) return { ease: 4, text: `也能用${kin.name}孵蛋` };
   const other = line.flatMap(whereOther)[0]; return other ? { ease: 8, text: `野外碰不到，自己只能靠${other}` } : { ease: 10, text: "野外碰不到，靠换最省事" };
 }

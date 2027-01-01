@@ -30,7 +30,7 @@ function renderGuide() {
 $("#reset").onclick = async () => {
   if (!confirm("清空小参谋读过的所有内容？\n包括盒子、队伍、章节、交换列表、果子时间和图片。\n排序、通知这些设置会保留，游戏存档不受影响。")) return;
   state.berries.forEach(b => { b.end = 0; delete b.qty; });
-  Object.assign(state, { mons: {}, bloc: null, feed: null, sBook: null, gemBag: {}, use: null, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, candy: "all", keepSix: false, afk: null, xpRate: 1, track: null, seen: null, buddy: null, hunt: null, link: null, huntId: 0, huntGoal: 0, huntPlans: [], diary: null, modeAsk: false }); scheduleAfk();
+  Object.assign(state, { mons: {}, bloc: null, feed: null, sBook: null, gemBag: {}, use: null, route: null, leagueTop: null, mood: null, team: [], cap: null, follow: false, title: "", done: {}, region: "关都", leader: 0, items: {}, itemsAt: 0, found: [], far: null, money: null, budget: null, thrift: false, candy: "all", keepSix: false, afk: null, xpRate: 1, track: null, seen: null, buddy: null, hunt: null, link: null, huntId: 0, huntGoal: 0, huntPlans: [], diary: null, modeAsk: false }); scheduleAfk();
   rebuildBox(); tradeRows = []; pairs.clear(); asked.clear(); wantMe = null; pickRows = pickOf = null; setTradeView("all"); drawPick(); thumbs = {};
   await chrome.storage.local.remove("thumbs"); await save();
   $("#region").value = state.region; $("#custom").value = ""; $("#q").value = $("#give").value = $("#get").value = "";

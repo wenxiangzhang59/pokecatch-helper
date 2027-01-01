@@ -209,8 +209,8 @@ function huntNeeds(z, h) {
     if (k === "ko") return { t: `一共打倒 ${a} 只宝可梦`, have: Math.min(h.ko, a), need: a };
     if (k === "eggs") return { t: `打通卡洛斯联盟后孵 ${a} 个蛋`, have: Math.min(h.eggs, a), need: a };
     if (k === "elite") return { t: `打赢精英 I 的${byId.get(a).name}`, have: +(h.elite[a] >= 1), need: 1 };
-    if (k === "door") return { t: "解开谜题", have: +h.doors.includes(a), need: 1, how: DOORS[a] };
-    const n = b || 1, [name, how] = HUNT_ITEMS[a]; return { t: n > 1 ? `${name} ${n} 个` : name, have: Math.min(h.keys[a] || 0, n), need: n, how };
+    if (k === "door") return { key: a, t: "解开谜题", have: +h.doors.includes(a), need: 1, how: DOORS[a] };
+    const n = b || 1, [name, how] = HUNT_ITEMS[a]; return { key: a, t: n > 1 ? `${name} ${n} 个` : name, have: Math.min(h.keys[a] || 0, n), need: n, how };
   });
 }
 // 什么时候开门。晚上是电脑时间 20:00–8:00；月相 8 天一轮（按巴黎日期，早上 8 点前算前一天）
