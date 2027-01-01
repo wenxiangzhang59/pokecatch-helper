@@ -1,4 +1,4 @@
-# 游戏 v0.6.40 改过的数值：把攻略站 v0.6.342 的规则改成新的，再重做 game.js 里的招式表、data.js 里的能力值。
+# 游戏 v0.6.40 改过的数值：把攻略站的规则（v0.6.401 起的都行，升级招式也取自它）改成插件要的样子，再重做 game.js 里的招式表、data.js 里的能力值。
 # 用法：python3 tools/rules-0640.py 攻略站的 docs 目录 输出目录 ；之后 build-hunt.py、build-raid.py 用输出目录
 import json,re,sys,os,shutil
 D,O=sys.argv[1:3];V='/.vitepress/data/';os.makedirs(O+V,exist_ok=True);os.makedirs(O+'/reference',exist_ok=True)

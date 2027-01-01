@@ -82,7 +82,7 @@ function drawShiny() {
     boss && el("div", { className: "note" }, el("b", { textContent: `今天的团体战就是异色${boss.name}` }), el("p", {}, el("button", { textContent: "看怎么打", onclick: () => shinyFor("raid") }))),
     w.grow.length && el("h2", { textContent: `把手上的异色养上去就有，${w.grow.length} 种` }), w.grow.length && el("div", { className: "list" }, w.grow.map(g => line(g.p, g.p.name, `从异色${g.from.name}${evo(g) ? "：" + evo(g) : "进化"}`))),
     w.grow.some(a => w.grow.some(b => a !== b && a.from === b.from && !isFrom(a.p, b.p.id) && !isFrom(b.p, a.p.id))) ? el("p", { className: "hint", textContent: "同一只只能进化成一种，分叉的要多孵几只。" }) : null,
-    w.egg.length && el("h2", { textContent: `家里有异色，孵一只再养，${w.egg.reduce((a, g) => a + g.miss.length, 0)} 种` }), w.egg.length && el("p", { className: "hint", textContent: "把那只异色寄放到培育屋，百变怪放辅助位，每个蛋 1/16 是异色，平均不到三天一只。能补得多的排前面。" }),
+    w.egg.length && el("h2", { textContent: `家里有异色，孵一只再养，${w.egg.reduce((a, g) => a + g.miss.length, 0)} 种` }), w.egg.length && el("p", { className: "hint", textContent: "把那只异色寄放到培育屋，百变怪放它的专属位置，每个蛋 1/16 是异色，平均不到三天一只。能补得多的排前面。" }),
     w.egg.length && el("div", { className: "list" }, w.egg.map(g => line(g.root, `孵${g.root.name}`, `放异色${names(g.kin)}`, `能补：${names(g.miss)}`))),
     rare.length && el("h2", { textContent: `这一家还没有异色，${rare.reduce((a, g) => a + g.miss.length, 0)} 种` }), rare.length && el("p", { className: "hint", textContent: "先弄到一家里的任意一只，别的就能孵。最快是等它当上每日团体战的首领，或者拿多出来的异色去换。下面写的是在野外一直打，平均多久碰上并抓到，快的在前。" }),
     rare.length && el("div", { className: "list" }, rare.slice(0, shinyAll ? 999 : 12).map(g => line(g.root, g.root.name, g.miss.length > 1 || g.miss[0] !== g.root ? `缺：${names(g.miss)}` : "", g.ms < Infinity ? `野外约 ${huntLong(g.ms)}` : "野外碰不到或说不准"))),
@@ -91,37 +91,36 @@ function drawShiny() {
 let shinyAll = false;
 
 function eggState(h) {
-  const n = h.pension, now = Date.now(), at = id => byId.get(baseId(id)), all = n.in.map(m => ({ ...m, p: at(m.id) })).filter(m => m.p), inside = all.filter(m => !m.help), helps = all.filter(m => m.help), dit = helps.find(m => m.p.id === DITTO), ditto = !!dit, lay = inside.filter(m => canEgg(m.p)), good = lay.filter(m => m.shiny), up = dit?.shiny ? DITTO_UP[Math.min(6, dit.rank || 0)] : 1, rate = lay.length ? (good.length / lay.length / EGG_SHINY + (lay.length - good.length) / lay.length / EGG_PLAIN) * up : 0;
+  const n = h.pension, now = Date.now(), at = id => byId.get(baseId(id)), all = n.in.map(m => ({ ...m, p: at(m.id) })).filter(m => m.p), inside = all.filter(m => !m.help && !m.lay), helps = all.filter(m => m.help), dit = helps.find(m => m.p.id === DITTO && m.shiny), layer = all.find(m => m.lay), ditto = !!(layer || helps.find(m => m.p.id === DITTO)), lay = inside.filter(m => canEgg(m.p)), good = lay.filter(m => m.shiny), up = dit ? DITTO_UP[Math.min(6, dit.rank || 0)] : 1, rate = lay.length ? (good.length / lay.length / EGG_SHINY + (lay.length - good.length) / lay.length / EGG_PLAIN) * up : 0;
   // 只有一个窝时，要等这个孵完开掉才下得了下一个
   const every = n.slots > 1 ? EGG_MS : HATCH_MS, ready = n.eggs.filter(e => e.at <= now).length, next = n.eggs.filter(e => e.at > now).sort((a, b) => a.at - b.at)[0], full = n.eggs.length >= n.slots, fast = n.berry || h.keys["belue-berry"], got = new Set(shinyBase(h.shiny)), days = every / rate / 864e5;
-  const warn = !all.length ? "培育屋是空的。寄放一只异色，再把百变怪放到辅助位，就会一直下蛋。" : !ditto ? inside.some(m => m.p.id === DITTO) ? "百变怪要放到“辅助”那一栏才会下蛋，现在它在寄放的位置。" : "辅助位没有百变怪就不会下蛋，放一只进去，普通的就行。" : !lay.length ? "没有寄放会下蛋的，再寄放一只异色。" : good.length && good.length < lay.length ? `每个蛋随机是其中一只下的。想要异色，就把不是异色的${lay.filter(m => !m.shiny).map(m => m.p.name).join("、")}拿出来。` : !good.length ? "寄放的没有异色，每个蛋只有 1/512。换成异色的话是 1/16，快 32 倍。" : "";
-  return { n, all, inside, helps, dit, ditto, lay, good, up, rate, every, ready, next, full, fast, got, days, warn };
+  const warn = !all.length ? "培育屋是空的。寄放一只异色，再把百变怪放到它的专属位置，就会一直下蛋。" : !ditto ? inside.some(m => m.p.id === DITTO) ? "百变怪要放到它的专属位置才会下蛋，现在它在寄放的位置。" : "百变怪的专属位置空着，不会下蛋。放一只进去，普通的就行。" : !lay.length ? "没有寄放会下蛋的，再寄放一只异色。" : good.length && good.length < lay.length ? `每个蛋随机是其中一只下的。想要异色，就把不是异色的${lay.filter(m => !m.shiny).map(m => m.p.name).join("、")}拿出来。` : !good.length ? "寄放的没有异色，每个蛋只有 1/512。换成异色的话是 1/16，快 32 倍。" : "";
+  return { n, all, inside, helps, dit, layer, ditto, lay, good, up, rate, every, ready, next, full, fast, got, days, warn };
 }
 // 培育屋等级：下一级开什么，还差多少点
 const PEN_LEVELS = [[60, "寄放位"], [800, "窝"], [2500, "辅助位"], [6000, "寄放位"], [13000, "窝"], [25000, "寄放位"], [44000, "窝"]];
 // 手上有谁能做辅助：帮孵蛋的在前，每种用处留等阶最高的一只
 function helperRows(h, e) {
-  const mine = Object.values(state.mons).filter(m => m.lv && !m.mega).map(m => ({ m, id: baseId(m.id), rank: m.rank || 0 })), used = new Set(e.helps.map(x => helperOf(x.p.id)).filter(x => x && ["egg", "level", "juice"].includes(x.k)));
-  return HELPERS.filter(x => !used.has(x)).map(x => { const c = mine.filter(y => x.ids.includes(y.id) && !e.helps.some(z => z.p.id === y.id)).sort((a, b) => b.rank - a.rank)[0]; return c && { p: byId.get(c.id), rank: c.rank, say: x.say(c.rank, c.id), k: x.k }; }).filter(Boolean);
+  const mine = Object.values(state.mons).filter(m => m.lv && !m.mega).map(m => ({ m, id: baseId(m.id), rank: m.rank || 0 })), used = new Set(e.helps.map(x => helperOf(x.p.id)).filter(x => x && ["shiny", "egg", "level", "juice"].includes(x.k)));
+  return HELPERS.filter(x => !used.has(x)).map(x => { const c = mine.filter(y => x.ids.includes(y.id) && (y.id !== DITTO || y.m.shiny) && !e.helps.some(z => z.p.id === y.id)).sort((a, b) => b.rank - a.rank)[0]; return c && { p: byId.get(c.id), rank: c.rank, say: x.say(c.rank, c.id), k: x.k }; }).filter(Boolean);
 }
 function eggBox(h, dex, held) {
-  const e = eggState(h), { n, all, inside, helps, dit, ditto, lay, good, up, rate, every, ready, next, full, fast, got, days, warn } = e, label = m => (m.shiny ? "异色" : "") + m.p.name;
+  const e = eggState(h), { n, all, inside, helps, layer, ditto, lay, good, up, rate, every, ready, next, full, fast, got, days, warn } = e, label = m => (m.shiny ? "异色" : "") + m.p.name;
   // 推荐孵谁：一个蛋能补的种类多的在前，差一点就能升加成的地区加分
   const best = Object.entries(dex).flatMap(([r, x]) => shinyWays(x.miss, held).egg.map(g => ({ ...g, r, near: x.need && x.need <= g.gain ? 1 : 0 }))).sort((a, b) => b.gain + b.near - a.gain - a.near || longOf(finals(b.root)[0]) - longOf(finals(a.root)[0])).slice(0, 6);
   const plan = good.filter(m => !best.some(g => g.root.family === m.p.family)).map(m => m.p).filter(p => DEX.filter(q => q.family === p.family && !q.legend).every(q => got.has(q.id)));
-  const shinyDitto = held.includes(DITTO) && !dit?.shiny, rows = helperRows(h, e), lv = 1 + PEN_LEVELS.filter(x => n.pts >= x[0]).length, up1 = PEN_LEVELS[lv - 1], spare = n.helpers - helps.length;
-  return [el("div", { className: "score" }, el("div", {}, el("b", { textContent: all.length ? `寄放：${inside.map(label).join("、") || "没有"}；辅助：${helps.map(label).join("、") || "没有"}` : "现在是空的" }),
+  const rows = helperRows(h, e), lv = 1 + PEN_LEVELS.filter(x => n.pts >= x[0]).length, up1 = PEN_LEVELS[lv - 1], spare = n.helpers - helps.length;
+  return [el("div", { className: "score" }, el("div", {}, el("b", { textContent: all.length ? `寄放：${inside.map(label).join("、") || "没有"}；下蛋位：${layer ? label(layer) : "空"}；辅助：${helps.map(label).join("、") || "没有"}` : "现在是空的" }),
     ditto && lay.length ? el("p", { textContent: `每 ${every / 36e5} 小时一个蛋，每个蛋约 1/${Math.round(1 / rate)} 是异色${up > 1 ? "（异色百变怪的加成算进去了）" : ""}，平均${days < 3 ? "不到三天" : ` ${Math.round(days)} 天`}孵出一只。` }) : null,
     n.eggs.length ? el("small", { textContent: `窝 ${n.eggs.length} / ${n.slots}${ready ? `，${ready} 个能开了` : ""}${next ? `，下一个 ${clock(next.at)} 能开` : ""}` }) : null,
     el("small", { textContent: `培育屋 ${lv} 级，寄放位 ${n.room}、窝 ${n.slots}、辅助位 ${n.helpers}。${up1 ? `再要 ${(up1[0] - n.pts).toLocaleString()} 点，多开一个${up1[1]}。` : "全开了。"}` }))),
     warn && el("div", { className: "note" }, el("p", { textContent: warn })),
     full && ready ? el("p", { className: "hint", textContent: "窝满了就不会再下蛋，先去把能开的开掉。" }) : null,
     plan.length && ditto ? el("p", { className: "hint", textContent: `${plan.map(p => p.name).join("、")}这一家的异色你已经齐了，可以换成下面的。` }) : null,
-    shinyDitto ? el("p", { className: "hint", textContent: "你有异色百变怪，用它做辅助，异色蛋的几率再多 3%，进阶后最多 30%。" }) : null,
-    el("h2", { textContent: "接下来孵谁" }), best.length ? el("p", { className: "hint", textContent: "寄放这只异色，辅助位放百变怪。一个蛋能补的种类多的排前面。" }) : el("p", { textContent: held.length ? "手上有异色的那几家都齐了。先靠团体战或交换弄到新的一家。" : "你还没有异色。先靠团体战或野外弄到第一只，再拿它来孵。" }),
+    el("h2", { textContent: "接下来孵谁" }), best.length ? el("p", { className: "hint", textContent: "寄放这只异色，百变怪放它的专属位置。一个蛋能补的种类多的排前面。" }) : el("p", { textContent: held.length ? "手上有异色的那几家都齐了。先靠团体战或交换弄到新的一家。" : "你还没有异色。先靠团体战或野外弄到第一只，再拿它来孵。" }),
     best.length && el("div", { className: "list" }, best.map(g => el("button", { className: "lrow", onclick: () => { state.shinyShow = "gap"; state.shinyReg = g.r; save(); drawShiny(); } }, pic(g.root), el("span", { className: "main" }, el("b", { textContent: `放异色${g.kin[0].name}${state.team.some(m => m.id === g.kin[0].id && m.shiny) ? "（先从队伍里拿出来）" : ""}` }), el("small", { textContent: `孵出异色${g.root.name}，一路养上去能补 ${g.gain} 种` }), el("small", { textContent: g.near ? `${g.r}，补上能力加成就升一档` : g.r }))))),
-    el("h2", { textContent: "谁来做辅助" }), el("p", { className: "hint", textContent: `辅助的不拿经验，但一直帮忙，等阶越高越有用。一个位给百变怪，不然不下蛋${n.helpers > 1 ? spare > 0 && ditto ? "；你还空着一个，从下面挑" : "；另一个从下面挑" : "；第二个位要培育屋 4 级（2,500 点）"}。放上去至少待 6 小时。` }),
-    rows.length ? el("div", { className: "list" }, rows.slice(0, 5).map(x => el("div", { className: "lrow plain" }, pic(x.p), el("span", { className: "main" }, el("b", { textContent: x.p.name }), x.rank ? el("span", { className: "tag", textContent: `${x.rank} 阶` }) : null, x.k === "egg" ? el("span", { className: "tag best", textContent: "孵蛋首选" }) : null, el("small", { textContent: x.say }))))) : el("p", { textContent: "手上还没有别的能做辅助的。想孵蛋快一点，找吉利蛋。" }),
+    el("h2", { textContent: "谁来做辅助" }), el("p", { className: "hint", textContent: `辅助的不拿经验，但一直帮忙，等阶越高越有用。百变怪有自己的位置，不占这里。${n.helpers > 1 ? `你有 2 个辅助位${spare > 0 ? `，还空着 ${spare} 个` : ""}。` : `你有 1 个辅助位${spare > 0 ? "，还空着" : ""}，第二个要培育屋 4 级（2,500 点）。`}帮孵蛋的放上去至少待 4 小时，别的随时能换，但找东西的进度会从头来。` }),
+    rows.length ? el("div", { className: "list" }, rows.slice(0, 5).map(x => el("div", { className: "lrow plain" }, pic(x.p), el("span", { className: "main" }, el("b", { textContent: (x.k === "shiny" ? "异色" : "") + x.p.name }), x.rank ? el("span", { className: "tag", textContent: `${x.rank} 阶` }) : null, x.k === "egg" || x.k === "shiny" ? el("span", { className: "tag best", textContent: "帮孵异色" }) : null, el("small", { textContent: x.say }))))) : el("p", { textContent: "手上还没有别的能做辅助的。想孵蛋快一点，找吉利蛋。" }),
     rows.length > 5 ? el("details", { className: "fold" }, el("summary", { textContent: `另外 ${rows.length - 5} 种` }), el("div", { className: "list" }, rows.slice(5).map(x => el("div", { className: "lrow plain" }, pic(x.p), el("span", { className: "main" }, el("b", { textContent: x.p.name }), el("small", { textContent: x.say })))))) : null,
     el("details", { className: "fold" }, el("summary", { textContent: "孵蛋怎么更快" }), el("ul", {},
       el("li", { textContent: "喂树果让下一个蛋早点下：橙橙果早 5 分钟，桃桃果 15 分钟，文柚果 30 分钟。" }),

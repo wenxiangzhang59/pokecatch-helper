@@ -93,11 +93,11 @@ function collectSave(evoItems, keyItems = []) {
             const gone = u => { const from = u.slice(0, u.lastIndexOf(":") + 1); return used[u] || Object.keys(used).filter(k => k.startsWith(from)).length >= 3; };
             for (const [k, v] of Object.entries(s.eventTeams || {})) if (k.startsWith("raid:") && Array.isArray(v)) { const r = k.slice(5), ids = v.map(String); own[r] = ids.filter(u => !u.startsWith("f:")).slice(0, 2); lent[r] = ids.filter(u => u.startsWith("f:") && fl.copies?.[u] && !gone(u)).slice(0, 4).map(u => mate(fl.copies[u], true)); } return { own, lent }; })(),
           allies: (() => { const pals = new Set((s.raids?.allyFrom || []).filter(a => String(a?.key).startsWith("f-")).flatMap(a => a.mons || [])); return (s.raids?.allies || []).map(m => mate(m, pals.has(m?.uid))).slice(0, 4); })() },
-        // v0.6.40 起：寄放的和辅助的分开放；开几个位看培育屋等级（点数），老存档没有点数就按孵过几个蛋算。还没搬过的老存档，第一只百变怪算辅助，和游戏搬的时候一样
-        pension: (() => { const P = s.pension || {}, all = (P.mons || []).filter(x => x?.mon), old = !P.supIn && !all.some(x => x.sup) && (all.find(x => +x.mon.id === 132 && x.mon.shiny) || all.find(x => +x.mon.id === 132)), pts = Number.isFinite(P.pts) ? P.pts : num(s.stats?.hatched) * 500, helps = x => !!x.sup || x === old;
+        // v0.6.40 起寄放的和辅助的分开放，v0.6.41 起百变怪另有专属的下蛋位；开几个位看培育屋等级（点数），老存档没有点数就按孵过几个蛋算。还没搬过的老存档按游戏搬的办法算：普通百变怪去下蛋位，异色的当辅助
+        pension: (() => { const P = s.pension || {}, all = (P.mons || []).filter(x => x?.mon), dit = all.filter(x => +x.mon.id === 132 && (x.sup || !P.supIn)), lay = all.find(x => x.lay) || dit.find(x => !x.mon.shiny), old = !P.supIn && !all.some(x => x.sup && !x.lay) && dit.find(x => x.mon.shiny), pts = Number.isFinite(P.pts) ? P.pts : num(s.stats?.hatched) * 500, helps = x => x !== lay && (!!x.sup || x === old);
           const spots = (k, at, used) => Math.min(k === "support" ? 2 : 4, Math.max(num(P.open?.[k]) || 1, 1 + at.filter(v => pts >= v).length, used));
-          return { in: all.map(x => ({ id: +x.mon.id, shiny: !!x.mon.shiny, rank: num(+x.mon.rank), help: helps(x) })), eggs: (P.eggs || []).map(e => ({ id: +e?.id, at: num(e?.hatchAt) })).filter(e => e.id), pts, berry: num(+P.bx),
-            slots: spots("eggs", [800, 13000, 44000], (P.eggs || []).length), room: spots("slots", [60, 6000, 25000], all.filter(x => !helps(x)).length), helpers: spots("support", [2500], all.filter(helps).length) }; })() } }; // found：哪些进化道具已经在冒险里找到过，找到过商店才卖
+          return { in: all.map(x => ({ id: +x.mon.id, shiny: !!x.mon.shiny, rank: num(+x.mon.rank), help: helps(x), lay: x === lay })), eggs: (P.eggs || []).map(e => ({ id: +e?.id, at: num(e?.hatchAt) })).filter(e => e.id), pts, berry: num(+P.bx),
+            slots: spots("eggs", [800, 13000, 44000], (P.eggs || []).length), room: spots("slots", [60, 6000, 25000], all.filter(x => !helps(x) && x !== lay).length), helpers: spots("support", [2500], all.filter(helps).length) }; })() } }; // found：哪些进化道具已经在冒险里找到过，找到过商店才卖
   } catch { return null; }
 }
 // 只看交换页有没有变（选了哪只、列了几个、点开了谁），变了才认真读一遍

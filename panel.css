@@ -70,7 +70,7 @@ ul{padding-left:18px;font-size:13px;margin:6px 0}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px;margin:10px 0}.kv>span:nth-child(odd){color:var(--mute);white-space:nowrap}
 .time{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}.time.idle{font-size:13px;font-weight:400;color:var(--mute)}
 .item.plain button{padding:3px 9px;font-size:13px}
-footer{text-align:center;color:var(--mute);font-size:12px;padding:0 0 16px}
+footer{text-align:center;color:var(--mute);font-size:12px;padding:0 14px 16px}#exportNote:not(:empty){margin:8px 0}
 #toast{position:fixed;left:14px;right:14px;bottom:14px;background:var(--text);color:var(--bg);padding:9px 12px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
